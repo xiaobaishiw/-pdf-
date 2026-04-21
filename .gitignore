@@ -1,0 +1,15 @@
+bin/
+obj/
+buildtmp/
+_buildtemp/
+artifacts/
+src/**/bin/
+src/**/obj/
+src/**/artifacts/
+.appdata/
+.dotnet-cli/
+.dotnet-home/
+.edge-profile/
+.edge-profile-test/
+.nuget/
+backups/*.zip

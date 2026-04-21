@@ -1,0 +1,934 @@
+﻿<Window x:Class="InkboardPdfStudio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        mc:Ignorable="d"
+        Title="{Binding AppTitle}"
+        Height="900"
+        Width="1440"
+        MinWidth="1100"
+        MinHeight="700"
+        WindowStartupLocation="CenterScreen">
+    <Window.DataContext>
+        <vm:MainWindowViewModel />
+    </Window.DataContext>
+
+    <Window.Resources>
+        <DataTemplate x:Key="DocumentTabContentTemplate">
+            <TextBlock Text="{Binding TabLabel}"
+                       Foreground="{Binding RelativeSource={RelativeSource AncestorType=Button}, Path=Foreground}"
+                       TextAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       TextWrapping="NoWrap" />
+        </DataTemplate>
+
+        <Style x:Key="DocumentTabButtonStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="MinWidth" Value="128" />
+            <Setter Property="MaxWidth" Value="240" />
+            <Setter Property="Background" Value="{DynamicResource PanelSubtleBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="ContentTemplate" Value="{StaticResource DocumentTabContentTemplate}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="TabShell"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="14"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabShell" Property="Background" Value="{DynamicResource PanelBackgroundBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="TabShell" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter TargetName="TabShell" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="TabShell" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="{DynamicResource AppBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                BorderBrush="{DynamicResource AccentSoftBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,7">
+            <DockPanel LastChildFill="False">
+                <ScrollViewer DockPanel.Dock="Left"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              CanContentScroll="False">
+                    <ItemsControl ItemsSource="{Binding OpenDocuments}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Content="{Binding}"
+                                        Style="{StaticResource DocumentTabButtonStyle}"
+                                        ToolTip="{Binding TabTooltip}"
+                                        Click="DocumentTabButton_OnClick" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <Button DockPanel.Dock="Right"
+                        Content="＋"
+                        Command="{Binding OpenPdfCommand}"
+                        Background="{DynamicResource PanelSubtleBackgroundBrush}"
+                        BorderBrush="{DynamicResource AccentSoftBrush}"
+                        BorderThickness="1"
+                        Foreground="{DynamicResource TextPrimaryBrush}"
+                        FontWeight="SemiBold"
+                        Cursor="Hand"
+                        Padding="12,7"
+                        MinWidth="40" />
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="StandardCompactRibbon"
+                Grid.Row="1"
+                Visibility="{Binding StandardRibbonVisibility}"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                Padding="6,0"
+                BorderBrush="{DynamicResource AccentSoftBrush}"
+                BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button Command="{Binding ShowHomeTabCommand}" Background="{Binding HomeTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                        <TextBlock Text="{Binding HomeTabLabel}" Foreground="{Binding HomeTabForegroundBrush}" />
+                    </Button>
+                    <Button Command="{Binding ShowDocumentTabCommand}" Background="{Binding DocumentTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                        <TextBlock Text="{Binding DocumentTabLabel}" Foreground="{Binding DocumentTabForegroundBrush}" />
+                    </Button>
+                    <Button Command="{Binding ShowViewTabCommand}" Background="{Binding ViewTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                        <TextBlock Text="{Binding ViewTabLabel}" Foreground="{Binding ViewTabForegroundBrush}" />
+                    </Button>
+                    <Button Command="{Binding ShowSettingsTabCommand}" Background="{Binding SettingsTabBrush}" Padding="12,3" FontSize="11" MinWidth="58">
+                        <TextBlock Text="{Binding SettingsTabLabel}" Foreground="{Binding SettingsTabForegroundBrush}" />
+                    </Button>
+                </StackPanel>
+
+                <TextBlock Text="{Binding DocumentBreadcrumb}"
+                           DockPanel.Dock="Right"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right"
+                           FontSize="11" />
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="StandardRibbonDetails"
+                Grid.Row="2"
+                Visibility="{Binding StandardRibbonDetailsVisibility}"
+                Background="{DynamicResource PanelBackgroundBrush}"
+                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                Padding="8,0"
+                BorderBrush="{DynamicResource AccentSoftBrush}"
+                BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid Visibility="{Binding HomeTabVisibility}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding ToolsGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <Button x:Name="ToolsMenuButton" Content="{Binding ToolsMenuLabel}" Click="ToolsMenuButton_OnClick">
+                            <Button.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="{Binding HandLabel}" Click="HandMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding PenLabel}" Click="PenMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding HighlighterLabel}" Click="HighlighterMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding EraserLabel}" Click="EraserMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding LassoLabel}" Click="LassoMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding TextToolLabel}" Click="TextMenuItem_OnClick" />
+                                    <MenuItem Header="{Binding SignatureLabel}" Click="SignatureMenuItem_OnClick" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding NavigationGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <Button x:Name="NavigationMenuButton" Content="{Binding NavigationMenuLabel}" Click="NavigationMenuButton_OnClick">
+                            <Button.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="{Binding PreviousPageLabel}" Click="PreviousPageButton_OnClick" />
+                                    <MenuItem Header="{Binding NextPageLabel}" Click="NextPageButton_OnClick" />
+                                    <Separator />
+                                    <MenuItem Header="{Binding UndoLabel}" Click="UndoButton_OnClick" />
+                                    <MenuItem Header="{Binding RedoLabel}" Click="RedoButton_OnClick" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+
+                </Grid>
+
+                <Grid Visibility="{Binding DocumentTabVisibility}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding ImportExportGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <WrapPanel>
+                            <Button Content="保存到源文件" Click="SaveSourceButton_OnClick" />
+                            <Button Content="{Binding ImportPdfLabel}" Command="{Binding OpenPdfCommand}" />
+                            <Button Content="{Binding ExportPdfLabel}" Click="ExportPdfButton_OnClick" />
+                            <Button Content="{Binding MergeFlattenedLabel}" Click="CommitPdfButton_OnClick" Style="{StaticResource AccentButtonStyle}" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding DocumentInfoGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <TextBlock Text="{Binding DocumentSummary}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="240" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid Visibility="{Binding ViewTabVisibility}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding ZoomGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <WrapPanel>
+                            <Button Content="{Binding ZoomOutLabel}" Click="ZoomOutButton_OnClick" />
+                            <Button Content="{Binding ZoomInLabel}" Click="ZoomInButton_OnClick" />
+                            <Button Content="{Binding ResetZoomLabel}" Click="ResetZoomButton_OnClick" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding ViewGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <TextBlock Text="{Binding ViewHintText}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="380" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid Visibility="{Binding SettingsTabVisibility}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding LanguageGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <WrapPanel>
+                            <Button Content="{Binding LanguageChineseLabel}" Command="{Binding SwitchToChineseCommand}" />
+                            <Button Content="{Binding LanguageEnglishLabel}" Command="{Binding SwitchToEnglishCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding ThemeGroupLabel}" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <TextBlock Text="{Binding ThemeModeLabel}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" />
+                        <ComboBox Width="166"
+                                  ItemsSource="{Binding ThemeModeOptions}"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="Mode"
+                                  SelectedValue="{Binding SelectedThemeMode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <WrapPanel Visibility="{Binding ScheduledThemeVisibility}" Margin="0,2,0,2">
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="{Binding ThemeDarkStartLabel}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,0,2" />
+                                <ComboBox Width="90"
+                                          ItemsSource="{Binding ThemeTimeOptions}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Minutes"
+                                          SelectedValue="{Binding ScheduledDarkStartMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{Binding ThemeLightStartLabel}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,0,2" />
+                                <ComboBox Width="90"
+                                          ItemsSource="{Binding ThemeTimeOptions}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Minutes"
+                                          SelectedValue="{Binding ScheduledLightStartMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding ThemeStatusText}"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   TextWrapping="Wrap"
+                                   Width="240"
+                                   MaxHeight="48"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding SettingsGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <TextBlock Text="{Binding SettingsHintText}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="380" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="3">
+                        <TextBlock Text="{Binding PropertiesLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                        <Button Content="{Binding PropertiesLabel}"
+                                Click="PropertiesButton_OnClick"
+                                HorizontalAlignment="Left"
+                                Padding="12,5"
+                                Margin="0,0,0,6" />
+                        <Border x:Name="SettingsPropertiesPanel"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource PanelSubtleBackgroundBrush}"
+                                TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                BorderBrush="{DynamicResource AccentSoftBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="10"
+                                Width="360">
+                            <StackPanel>
+                                <TextBlock Text="{Binding PropertiesWindowTitle}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding DocumentSummary}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PressureSupportStatus}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ExportModeStatus}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PenTelemetry}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border x:Name="PdfWorkspaceBorder"
+                Grid.Row="3"
+                Margin="12,-1,12,10"
+                Background="{DynamicResource WorkspaceSurfaceBrush}"
+                CornerRadius="28"
+                BorderBrush="{DynamicResource AccentSoftBrush}"
+                BorderThickness="2"
+                Padding="2"
+                SizeChanged="PdfWorkspaceBorder_OnSizeChanged"
+                PreviewTouchDown="PdfTouchSurface_OnPreviewTouchDown"
+                PreviewTouchMove="PdfTouchSurface_OnPreviewTouchMove"
+                PreviewTouchUp="PdfTouchSurface_OnPreviewTouchUp">
+            <Grid>
+                <wv2:WebView2CompositionControl x:Name="PdfWebView"
+                                               HorizontalAlignment="Stretch"
+                                               VerticalAlignment="Stretch"
+                                               Background="Transparent" />
+
+                <Grid>
+                    <ScrollViewer x:Name="PdfScrollViewer"
+                                  Visibility="Collapsed"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Background="{Binding WorkspaceChromeBrush}"
+                                  ScrollChanged="PdfScrollViewer_OnScrollChanged"
+                                  PreviewMouseLeftButtonDown="PdfScrollViewer_OnPreviewMouseLeftButtonDown"
+                                  PreviewMouseLeftButtonUp="PdfScrollViewer_OnPreviewMouseLeftButtonUp"
+                                  PreviewMouseMove="PdfScrollViewer_OnPreviewMouseMove"
+                                  PreviewMouseWheel="PdfScrollViewer_OnPreviewMouseWheel"
+                                  MouseLeave="PdfScrollViewer_OnMouseLeave">
+                        <Grid Margin="{Binding SurfaceMargin}">
+                            <ItemsControl x:Name="ContinuousPagesItemsControl"
+                                          Visibility="{Binding ContinuousPdfViewVisibility}"
+                                          ItemsSource="{Binding ContinuousPdfPages}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,10"
+                                                HorizontalAlignment="Center"
+                                                Background="Transparent"
+                                                Tag="{Binding PageNumber}">
+                                                <Grid Width="{Binding Width}"
+                                                  Height="{Binding Height}">
+                                                <Grid.RenderTransform>
+                                                    <ScaleTransform ScaleX="{Binding DataContext.ZoomFactor, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    ScaleY="{Binding DataContext.ZoomFactor, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                </Grid.RenderTransform>
+                                                <Border Background="{DynamicResource WorkspaceSurfaceBrush}"
+                                                        CornerRadius="18"
+                                                        BorderBrush="{DynamicResource AccentSoftBrush}"
+                                                        BorderThickness="1.5" />
+                                                <Image Source="{Binding Preview}"
+                                                       Stretch="Fill"
+                                                       IsHitTestVisible="False" />
+                                                <InkCanvas Background="Transparent"
+                                                           IsHitTestVisible="True"
+                                                           Strokes="{Binding Ink}"
+                                                           Loaded="ContinuousPageInkCanvas_OnLoaded"
+                                                           StrokeCollected="EditorInkCanvas_OnStrokeCollected"
+                                                           StylusDown="EditorInkCanvas_OnStylusDown"
+                                                           StylusMove="EditorInkCanvas_OnStylusMove"
+                                                           StylusUp="EditorInkCanvas_OnStylusUp"
+                                                           StylusInAirMove="EditorInkCanvas_OnStylusInAirMove"
+                                                           StylusLeave="EditorInkCanvas_OnStylusLeave"
+                                                           MouseLeave="EditorInkCanvas_OnMouseLeave" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </ScrollViewer>
+
+                    <Grid x:Name="WorkspaceOverlayLayer"
+                          Panel.ZIndex="5"
+                          Background="{x:Null}"
+                          ClipToBounds="True">
+                                <Border x:Name="PdfEditableOverlayHost"
+                                        Panel.ZIndex="0"
+                                        Width="{Binding SurfaceWidth}"
+                                        Height="{Binding SurfaceHeight}"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        Background="{x:Null}"
+                                        CornerRadius="{Binding EditingSurfaceCornerRadius}"
+                                        BorderBrush="Transparent"
+                                        BorderThickness="0"
+                                        RenderTransformOrigin="0,0"
+                                        ClipToBounds="False"
+                                        UseLayoutRounding="True"
+                                        SnapsToDevicePixels="True"
+                                        Visibility="Collapsed"
+                                        PreviewMouseLeftButtonDown="PdfScrollViewer_OnPreviewMouseLeftButtonDown"
+                                        PreviewMouseLeftButtonUp="PdfScrollViewer_OnPreviewMouseLeftButtonUp"
+                                        PreviewMouseMove="PdfScrollViewer_OnPreviewMouseMove"
+                                        MouseLeave="PdfScrollViewer_OnMouseLeave"
+                                        PreviewTouchDown="PdfTouchSurface_OnPreviewTouchDown"
+                                        PreviewTouchMove="PdfTouchSurface_OnPreviewTouchMove"
+                                        PreviewTouchUp="PdfTouchSurface_OnPreviewTouchUp">
+                                <Border.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="PdfEditableOverlayScaleTransform" ScaleX="1" ScaleY="1" />
+                                        <TranslateTransform x:Name="PdfEditableOverlayOffsetTransform" />
+                                    </TransformGroup>
+                                </Border.RenderTransform>
+                                <Grid x:Name="PdfEditableOverlayLayer"
+                                      Width="{Binding SurfaceWidth}"
+                                      Height="{Binding SurfaceHeight}"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Top"
+                                      UseLayoutRounding="True"
+                                      SnapsToDevicePixels="True">
+
+                                    <InkCanvas x:Name="EditorInkCanvas"
+                                               Background="Transparent"
+                                               EditingMode="Ink"
+                                               StrokeCollected="EditorInkCanvas_OnStrokeCollected"
+                                               StylusDown="EditorInkCanvas_OnStylusDown"
+                                               StylusMove="EditorInkCanvas_OnStylusMove"
+                                               StylusUp="EditorInkCanvas_OnStylusUp"
+                                               StylusInAirMove="EditorInkCanvas_OnStylusInAirMove"
+                                               StylusLeave="EditorInkCanvas_OnStylusLeave"
+                                               MouseLeave="EditorInkCanvas_OnMouseLeave" />
+
+                                </Grid>
+                            </Border>
+
+                            <Canvas x:Name="FloatingOverlayCanvas"
+                                    Panel.ZIndex="10"
+                                    Visibility="{Binding WorkspaceOverlayVisibility}"
+                                    SizeChanged="FloatingOverlayCanvas_OnSizeChanged">
+                                <Border x:Name="FloatingToolPalette"
+                                        Canvas.Left="1020"
+                                        Canvas.Top="0"
+                                        Background="{DynamicResource FloatingPanelBrush}"
+                                        BorderBrush="{DynamicResource AccentSoftBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="16"
+                                        Padding="4">
+                                    <StackPanel x:Name="FloatingToolPalettePanel" Orientation="Horizontal">
+                                        <Thumb x:Name="ToolPaletteDragThumb"
+                                               Width="14"
+                                               Height="30"
+                                               Margin="0,0,3,0"
+                                               DragDelta="ToolPaletteDragThumb_OnDragDelta"
+                                               DragCompleted="ToolPaletteDragThumb_OnDragCompleted">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="{DynamicResource GripBrush}" CornerRadius="9">
+                                                        <TextBlock Text="鈰嫯"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource TextMutedBrush}" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                        <Button x:Name="HandToolButton" Width="32" Height="32" Click="HandToolButton_OnClick" ToolTip="{Binding HandLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8C8;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="PenToolButton" Width="32" Height="32" Click="PenToolButton_OnClick" ToolTip="{Binding PenLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE70F;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="HighlighterToolButton" Width="32" Height="32" Click="HighlighterToolButton_OnClick" ToolTip="{Binding HighlighterLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE790;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="EraserToolButton" Width="32" Height="32" Click="EraserToolButton_OnClick" ToolTip="{Binding EraserLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE75C;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="LassoToolButton" Width="32" Height="32" Click="LassoToolButton_OnClick" ToolTip="{Binding LassoLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE1CE;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="TextToolButton" Width="32" Height="32" Click="TextToolButton_OnClick" ToolTip="{Binding TextToolLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8D2;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="SignatureToolButton" Width="32" Height="32" Click="SignatureToolButton_OnClick" ToolTip="{Binding SignatureLabel}">
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8E5;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button x:Name="ToolOptionsButton" Width="28" Height="32" Click="ToolOptionsButton_OnClick" ToolTip="{Binding ToolSettingsTitle}">
+                                            <TextBlock Text="{Binding ToolSettingsButtonLabel}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Button>
+                                        <Border x:Name="PdfNavigationClusterBorder"
+                                                Visibility="Collapsed"
+                                                Background="{DynamicResource FloatingPanelAltBrush}"
+                                                BorderBrush="{DynamicResource AccentSoftBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="12"
+                                                Padding="3"
+                                                Margin="4,0,0,0">
+                                            <StackPanel x:Name="PdfNavigationClusterPanel" Orientation="Horizontal">
+                                                <Button Width="28"
+                                                        Height="28"
+                                                        Click="PreviousPageButton_OnClick"
+                                                        IsEnabled="{Binding CanGoToPreviousPage}"
+                                                        ToolTip="{Binding PreviousPageLabel}">
+                                                    <TextBlock FontFamily="Segoe MDL2 Assets"
+                                                               Text="&#xE76B;"
+                                                               FontSize="12"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Button>
+                                                <Button Width="28"
+                                                        Height="28"
+                                                        Click="NextPageButton_OnClick"
+                                                        IsEnabled="{Binding CanGoToNextPage}"
+                                                        ToolTip="{Binding NextPageLabel}">
+                                                    <TextBlock FontFamily="Segoe MDL2 Assets"
+                                                               Text="&#xE76C;"
+                                                               FontSize="12"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <StackPanel Canvas.Left="20"
+                                            Canvas.Bottom="20">
+                                    <Border HorizontalAlignment="Left"
+                                            Background="{DynamicResource GlassPanelBrush}"
+                                            BorderBrush="{DynamicResource AccentSoftBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="16"
+                                            Padding="6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" Content="-" Width="42" Height="32" Click="ZoomOutButton_OnClick" />
+                                            <Border Grid.Column="1" Background="Transparent" Padding="14,0">
+                                            <TextBlock Text="{Binding ZoomLabel}" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            </Border>
+                                            <Button Grid.Column="2" Content="+" Width="42" Height="32" Click="ZoomInButton_OnClick" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Canvas.Right="20"
+                                            Canvas.Bottom="20"
+                                            Visibility="Collapsed">
+                                    <Border Background="{DynamicResource GlassPanelBrush}"
+                                            BorderBrush="{DynamicResource AccentSoftBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="16"
+                                            Padding="6"
+                                            Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0"
+                                                    Width="34"
+                                                    Height="32"
+                                                    Click="PreviousPageButton_OnClick"
+                                                    IsEnabled="{Binding CanGoToPreviousPage}"
+                                                    ToolTip="{Binding PreviousPageLabel}">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE76B;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Button>
+                                            <Button Grid.Column="1"
+                                                    Width="34"
+                                                    Height="32"
+                                                    Click="NextPageButton_OnClick"
+                                                    IsEnabled="{Binding CanGoToNextPage}"
+                                                    ToolTip="{Binding NextPageLabel}">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE76C;" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Canvas>
+
+                            <Border x:Name="SaveToastBorder"
+                                    Panel.ZIndex="20"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Margin="0,14,0,0"
+                                    Padding="14,10"
+                                    Background="{DynamicResource ToastBackgroundBrush}"
+                                    BorderBrush="{DynamicResource AccentSoftBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="16"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"
+                                    Visibility="{Binding SaveToastVisibility}">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="SaveToastTranslate" Y="-18" />
+                                </Border.RenderTransform>
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="18" Height="18" Margin="0,0,10,0">
+                                        <Ellipse x:Name="SaveToastSpinner"
+                                                 Stroke="{DynamicResource AccentBrush}"
+                                                 StrokeThickness="2"
+                                                 StrokeDashArray="2 3"
+                                                 StrokeDashCap="Round"
+                                                 Visibility="Collapsed">
+                                            <Ellipse.RenderTransform>
+                                                <RotateTransform x:Name="SaveToastSpinnerRotate" CenterX="9" CenterY="9" />
+                                            </Ellipse.RenderTransform>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSaveToastInProgress}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding SaveToastSymbol}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSaveToastInProgress}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <TextBlock Text="{Binding SaveToastMessage}"
+                                               VerticalAlignment="Center"
+                                               FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Border>
+                    </Grid>
+
+                    <Border x:Name="FocusTopHotspot"
+                            Visibility="Collapsed"
+                            Background="Transparent"
+                            Height="18"
+                            VerticalAlignment="Top"
+                            MouseEnter="FocusTopHotspot_OnMouseEnter" />
+
+                    <Border x:Name="FocusRibbonOverlay"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Margin="0,10,0,0"
+                            Opacity="0"
+                            MouseEnter="FocusRibbonOverlay_OnMouseEnter"
+                            MouseLeave="FocusRibbonOverlay_OnMouseLeave">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="FocusRibbonTranslate" Y="-22" />
+                        </Border.RenderTransform>
+                        <StackPanel>
+                            <Border Background="{DynamicResource FocusPanelBrush}"
+                                    BorderBrush="{DynamicResource AccentSoftBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="18"
+                                    Padding="8,6">
+                                <DockPanel LastChildFill="True">
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                                        <Button Command="{Binding ShowHomeTabCommand}" Background="{Binding HomeTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                                            <TextBlock Text="{Binding HomeTabLabel}" Foreground="{Binding HomeTabForegroundBrush}" />
+                                        </Button>
+                                        <Button Command="{Binding ShowDocumentTabCommand}" Background="{Binding DocumentTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                                            <TextBlock Text="{Binding DocumentTabLabel}" Foreground="{Binding DocumentTabForegroundBrush}" />
+                                        </Button>
+                                        <Button Command="{Binding ShowViewTabCommand}" Background="{Binding ViewTabBrush}" Padding="12,3" Margin="0,0,4,0" FontSize="11" MinWidth="58">
+                                            <TextBlock Text="{Binding ViewTabLabel}" Foreground="{Binding ViewTabForegroundBrush}" />
+                                        </Button>
+                                        <Button Command="{Binding ShowSettingsTabCommand}" Background="{Binding SettingsTabBrush}" Padding="12,3" FontSize="11" MinWidth="58">
+                                            <TextBlock Text="{Binding SettingsTabLabel}" Foreground="{Binding SettingsTabForegroundBrush}" />
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding DocumentBreadcrumb}"
+                                               DockPanel.Dock="Right"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Right"
+                                               FontSize="11" />
+                                </DockPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource FocusDetailPanelBrush}"
+                                    BorderBrush="{DynamicResource AccentSoftBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="20"
+                                    Padding="12,10"
+                                    Margin="0,8,0,0"
+                                    MinHeight="68"
+                                    TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Visibility="{Binding RibbonDetailsVisibility}">
+                                <Grid MinWidth="760">
+                                    <Grid Visibility="{Binding HomeTabVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding ToolsGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <Button Content="{Binding ToolsMenuLabel}" Click="ToolsMenuButton_OnClick">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="{Binding PenLabel}" Click="PenMenuItem_OnClick" />
+                                                        <MenuItem Header="{Binding HighlighterLabel}" Click="HighlighterMenuItem_OnClick" />
+                                                        <MenuItem Header="{Binding EraserLabel}" Click="EraserMenuItem_OnClick" />
+                                                        <MenuItem Header="{Binding LassoLabel}" Click="LassoMenuItem_OnClick" />
+                                                        <MenuItem Header="{Binding TextToolLabel}" Click="TextMenuItem_OnClick" />
+                                                        <MenuItem Header="{Binding SignatureLabel}" Click="SignatureMenuItem_OnClick" />
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding NavigationGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <Button Content="{Binding NavigationMenuLabel}" Click="NavigationMenuButton_OnClick">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="{Binding PreviousPageLabel}" Click="PreviousPageButton_OnClick" />
+                                                        <MenuItem Header="{Binding NextPageLabel}" Click="NextPageButton_OnClick" />
+                                                        <Separator />
+                                                        <MenuItem Header="{Binding UndoLabel}" Click="UndoButton_OnClick" />
+                                                        <MenuItem Header="{Binding RedoLabel}" Click="RedoButton_OnClick" />
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </StackPanel>
+
+                                    </Grid>
+
+                                    <Grid Visibility="{Binding DocumentTabVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding ImportExportGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <WrapPanel>
+                                                <Button Content="保存到源文件" Click="SaveSourceButton_OnClick" />
+                                                <Button Content="{Binding ImportPdfLabel}" Command="{Binding OpenPdfCommand}" />
+                                                <Button Content="{Binding ExportPdfLabel}" Click="ExportPdfButton_OnClick" />
+                                                <Button Content="{Binding MergeFlattenedLabel}" Click="CommitPdfButton_OnClick" Style="{StaticResource AccentButtonStyle}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding DocumentInfoGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <TextBlock Text="{Binding DocumentSummary}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="240" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Visibility="{Binding ViewTabVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding ZoomGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <WrapPanel>
+                                                <Button Content="{Binding ZoomOutLabel}" Click="ZoomOutButton_OnClick" />
+                                                <Button Content="{Binding ZoomInLabel}" Click="ZoomInButton_OnClick" />
+                                                <Button Content="{Binding ResetZoomLabel}" Click="ResetZoomButton_OnClick" />
+                                            </WrapPanel>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding ViewGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <TextBlock Text="{Binding ViewHintText}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="380" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Visibility="{Binding SettingsTabVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding LanguageGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <WrapPanel>
+                                                <Button Content="{Binding LanguageChineseLabel}" Command="{Binding SwitchToChineseCommand}" />
+                                                <Button Content="{Binding LanguageEnglishLabel}" Command="{Binding SwitchToEnglishCommand}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding ThemeGroupLabel}" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <ComboBox Width="154"
+                                                      ItemsSource="{Binding ThemeModeOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="Mode"
+                                                      SelectedValue="{Binding SelectedThemeMode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <WrapPanel Visibility="{Binding ScheduledThemeVisibility}">
+                                                <ComboBox Width="90"
+                                                          ItemsSource="{Binding ThemeTimeOptions}"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValuePath="Minutes"
+                                                          SelectedValue="{Binding ScheduledDarkStartMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                <ComboBox Width="90"
+                                                          ItemsSource="{Binding ThemeTimeOptions}"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedValuePath="Minutes"
+                                                          SelectedValue="{Binding ScheduledLightStartMinutes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding ThemeStatusText}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="220" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="{Binding SettingsGroupLabel}" FontWeight="SemiBold" Margin="0,0,0,3" FontSize="11" />
+                                            <TextBlock Text="{Binding SettingsHintText}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Width="380" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="ToolSettingsPanel"
+                            Canvas.Left="0"
+                            Canvas.Top="0"
+                            Visibility="Collapsed"
+                            Panel.ZIndex="30"
+                            Background="{DynamicResource ToolSettingsPanelBrush}"
+                            TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+                            BorderBrush="{DynamicResource AccentSoftBrush}"
+                            BorderThickness="1"
+                            CornerRadius="20"
+                            Padding="12"
+                            Width="230">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ToolSettingsTitle}" FontWeight="SemiBold" FontSize="14" />
+                                <Border Height="1" Background="{DynamicResource AccentSoftBrush}" Margin="0,10,0,10" />
+
+                                <TextBlock Text="{Binding CommonColorsLabel}" FontWeight="SemiBold" />
+                                <WrapPanel Margin="0,6,0,8">
+                                    <Button Width="24" Height="24" Tag="#1E3A34" Click="ColorSwatchButton_OnClick" Background="#FF1E3A34" />
+                                    <Button Width="24" Height="24" Tag="#C53030" Click="ColorSwatchButton_OnClick" Background="#FFC53030" />
+                                    <Button Width="24" Height="24" Tag="#1D4ED8" Click="ColorSwatchButton_OnClick" Background="#FF1D4ED8" />
+                                    <Button Width="24" Height="24" Tag="#9333EA" Click="ColorSwatchButton_OnClick" Background="#FF9333EA" />
+                                    <Button Width="24" Height="24" Tag="#D97706" Click="ColorSwatchButton_OnClick" Background="#FFD97706" />
+                                    <Button Width="24" Height="24" Tag="#111827" Click="ColorSwatchButton_OnClick" Background="#FF111827" />
+                                </WrapPanel>
+
+                                <TextBlock Text="{Binding StandardColorsLabel}" FontWeight="SemiBold" />
+                                <WrapPanel Margin="0,6,0,8">
+                                    <Button Width="24" Height="24" Tag="#F8E748" Click="ColorSwatchButton_OnClick" Background="#FFF8E748" />
+                                    <Button Width="24" Height="24" Tag="#22C55E" Click="ColorSwatchButton_OnClick" Background="#FF22C55E" />
+                                    <Button Width="24" Height="24" Tag="#06B6D4" Click="ColorSwatchButton_OnClick" Background="#FF06B6D4" />
+                                    <Button Width="24" Height="24" Tag="#F97316" Click="ColorSwatchButton_OnClick" Background="#FFF97316" />
+                                    <Button Width="24" Height="24" Tag="#EC4899" Click="ColorSwatchButton_OnClick" Background="#FFEC4899" />
+                                    <Button Width="24" Height="24" Tag="#94A3B8" Click="ColorSwatchButton_OnClick" Background="#FF94A3B8" />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="{Binding ColorWheelLabel}" Click="ColorWheelButton_OnClick" HorizontalAlignment="Left" />
+                                    <Border Background="{DynamicResource InfoChipBrush}" CornerRadius="10" Padding="8,4" Margin="6,0,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding ThicknessLabel}" Foreground="{DynamicResource TextMutedBrush}" />
+                                            <TextBlock Text=" " />
+                                            <TextBlock Text="{Binding SelectedToolThickness, StringFormat=F0}" />
+                                        </StackPanel>
+                                    </Border>
+                                </WrapPanel>
+
+                                <TextBlock Text="{Binding ThicknessLabel}" FontWeight="SemiBold" Margin="0,6,0,4" />
+                                <Slider x:Name="ThicknessSlider"
+                                        Minimum="1"
+                                        Maximum="48"
+                                        Value="{Binding SelectedToolThickness, Mode=OneWay}"
+                                        ValueChanged="ThicknessSlider_OnValueChanged" />
+
+                                <WrapPanel Margin="0,10,0,4">
+                                    <TextBlock Text="{Binding OpacityLabel}" FontWeight="SemiBold" />
+                                    <TextBlock Text=" " />
+                                    <TextBlock Text="{Binding SelectedToolOpacity, StringFormat=P0}" Foreground="{DynamicResource TextMutedBrush}" />
+                                </WrapPanel>
+                                <Slider x:Name="OpacitySlider"
+                                        Minimum="0.05"
+                                        Maximum="1"
+                                        SmallChange="0.05"
+                                        LargeChange="0.1"
+                                        Value="{Binding SelectedToolOpacity, Mode=OneWay}"
+                                        ValueChanged="OpacitySlider_OnValueChanged" />
+                            </StackPanel>
+                    </Border>
+                        </Grid>
+                </Grid>
+        </Border>
+    </Grid>
+</Window>
+
+
