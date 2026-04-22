@@ -13,3 +13,4 @@ src/**/artifacts/
 .edge-profile-test/
 .nuget/
 backups/*.zip
+.worktrees/
