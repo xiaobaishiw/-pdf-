@@ -1,0 +1,497 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.RibbonToolbar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:InkboardPdfStudio.Editor.Core">
+    <UserControl.Resources>
+        <Style x:Key="RibbonBadge" TargetType="Border">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Background" Value="#EEF2F7" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="3" />
+        </Style>
+
+        <Style x:Key="RibbonCompactBadge"
+               TargetType="Border"
+               BasedOn="{StaticResource RibbonBadge}">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+
+        <Style x:Key="RibbonGroupTitleText" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+        </Style>
+
+        <Style x:Key="RibbonPanelShellStyle" TargetType="Border">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+        </Style>
+
+        <Style x:Key="RibbonPictogramIcon" TargetType="Image">
+            <Setter Property="Width" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Stretch" Value="Uniform" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource AppSurfaceBrush}"
+            BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="0,0,0,1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <WrapPanel Grid.Row="0"
+                       Margin="12,4,12,0">
+                <RadioButton Content="&#x6587;&#x4EF6;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.File}}" />
+                <RadioButton Content="&#x5F00;&#x59CB;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Start}}" />
+                <RadioButton Content="&#x7F16;&#x8F91;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Edit}}" />
+                <RadioButton Content="&#x6CE8;&#x91CA;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Comment}}" />
+                <RadioButton Content="&#x9875;&#x9762;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Page}}" />
+                <RadioButton Content="&#x63D2;&#x5165;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Insert}}" />
+                <RadioButton Content="&#x89C6;&#x56FE;"
+                             Style="{StaticResource RibbonTabButton}"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.View}}" />
+                <RadioButton Content="&#x4FDD;&#x62A4;"
+                             Style="{StaticResource RibbonTabButton}"
+                             Margin="0"
+                             IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Protect}}" />
+            </WrapPanel>
+
+            <Grid Grid.Row="1"
+                  Margin="12,0,12,0"
+                  ClipToBounds="True">
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Start}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Viewbox HorizontalAlignment="Left"
+                             Stretch="Uniform"
+                             StretchDirection="DownOnly">
+                <WrapPanel>
+                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
+                        Margin="0,0,6,0"
+                        MinWidth="112">
+                    <StackPanel>
+                        <TextBlock Text="&#x7F16;&#x8F91;"
+                                   Style="{StaticResource RibbonGroupTitleText}" />
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-text.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x6587;&#x672C;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-underline.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x4E0B;&#x5212;&#x7EBF;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
+                        Margin="0,0,6,0"
+                        MinWidth="112">
+                    <StackPanel>
+                        <TextBlock Text="&#x63D2;&#x5165;"
+                                   Style="{StaticResource RibbonGroupTitleText}" />
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-picture.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x56FE;&#x7247;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-link.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x94FE;&#x63A5;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
+                        Margin="0,0,6,0"
+                        MinWidth="258">
+                    <StackPanel>
+                        <TextBlock Text="&#x9875;&#x9762;&#x5904;&#x7406;"
+                                   Style="{StaticResource RibbonGroupTitleText}" />
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Command="{Binding DataContext.ToggleRecognitionModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource RibbonCompactActionButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.IsRecognitionModeEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource AppSoftBlueBrush}" />
+                                                <Setter Property="BorderBrush" Value="#B7D0F2" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-ocr.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x8BC6;&#x522B;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-export-pdf.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x5BFC;&#x51FA;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-rotate.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x65CB;&#x8F6C;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-crop.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x88C1;&#x526A;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-split.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x62C6;&#x5206;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding DataContext.MergeDocumentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-merge.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x5408;&#x5E76;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
+                        MinWidth="112">
+                    <StackPanel>
+                        <TextBlock Text="&#x8F93;&#x51FA;"
+                                   Style="{StaticResource RibbonGroupTitleText}" />
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Style="{DynamicResource RibbonCompactActionButton}">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-delete-page.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x5220;&#x9664;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding DataContext.SaveDocumentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
+                                <StackPanel>
+                                    <Image Source="pack://application:,,,/assets/icon-save.png"
+                                           Style="{StaticResource RibbonPictogramIcon}" />
+                                    <TextBlock Text="&#x4FDD;&#x5B58;"
+                                               FontSize="10"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                </WrapPanel>
+                    </Viewbox>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.File}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Edit}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Comment}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Viewbox HorizontalAlignment="Left"
+                             Stretch="Uniform"
+                             StretchDirection="DownOnly">
+                        <WrapPanel>
+                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
+                                    Margin="0,0,6,0"
+                                    MinWidth="420">
+                                <StackPanel>
+                                    <TextBlock Text="&#x6CE8;&#x91CA;"
+                                               Style="{StaticResource RibbonGroupTitleText}" />
+                                    <WrapPanel Margin="0,4,0,0">
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Select}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-select.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x9009;&#x62E9;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Pen}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-pen.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x94C5;&#x7B14;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Highlighter}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-highlighter.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x9AD8;&#x4EAE;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Eraser}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-eraser.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x6A61;&#x76AE;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Shape}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-shape.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x5F62;&#x72B6;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Lasso}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-lasso.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x5957;&#x7D22;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Comment}"
+                                                Style="{DynamicResource RibbonCompactActionButton}">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-comment.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x6279;&#x6CE8;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Signature}"
+                                                Style="{DynamicResource RibbonCompactActionButton}"
+                                                Margin="0">
+                                            <StackPanel>
+                                                <Image Source="pack://application:,,,/assets/icon-signatur.png"
+                                                       Style="{StaticResource RibbonPictogramIcon}" />
+                                                <TextBlock Text="&#x7B7E;&#x540D;"
+                                                           FontSize="10"
+                                                           HorizontalAlignment="Center"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource AppTextBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+                    </Viewbox>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Page}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Insert}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.View}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <Border>
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedRibbonTab}" Value="{x:Static core:EditorRibbonTab.Protect}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

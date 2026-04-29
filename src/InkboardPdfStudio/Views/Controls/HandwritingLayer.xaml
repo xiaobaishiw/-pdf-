@@ -1,0 +1,14 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.HandwritingLayer"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="Transparent">
+        <Grid.LayoutTransform>
+            <ScaleTransform ScaleX="{Binding DisplayScale, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            ScaleY="{Binding DisplayScale, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+        </Grid.LayoutTransform>
+        <InkCanvas x:Name="InkSurface"
+                   Background="Transparent"
+                   EditingMode="Ink"
+                   ClipToBounds="True" />
+    </Grid>
+</UserControl>

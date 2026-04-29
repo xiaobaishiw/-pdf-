@@ -1,0 +1,7 @@
+namespace InkboardPdfStudio.Editor.Ink;
+
+public sealed record HandwritingDocumentState(
+    string SourcePath,
+    IReadOnlyList<HandwritingPageState> Pages,
+    IReadOnlyList<HandwritingCommentState>? Comments = null,
+    IReadOnlyList<HandwritingShapeState>? Shapes = null);
