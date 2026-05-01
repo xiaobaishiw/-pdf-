@@ -52,78 +52,135 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="DocumentTabAddButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="4,1,0,2" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="11,11,0,0">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EEF4FF" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#DCEAFE" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#6A9CFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Border Background="{DynamicResource AppSurfaceBrush}"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="0,0,0,1"
             Padding="12,8,12,0">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Disabled"
-                      CanContentScroll="False">
-            <ItemsControl ItemsSource="{Binding DocumentTabs}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type vm:DocumentTabViewModel}">
-                        <Border Margin="0,0,8,0"
-                                Padding="3,3,6,0"
-                                CornerRadius="12,12,0,0"
-                                BorderBrush="{DynamicResource AppBorderBrush}"
-                                BorderThickness="3,3,3,0"
-                                Background="{DynamicResource AppSoftSurfaceBrush}">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-                                    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                            <Setter Property="Background" Value="White" />
-                                            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
-                                            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <Grid MinWidth="170" Height="32">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                                <Button Style="{StaticResource DocumentTabButtonStyle}"
-                                        Tag="{Binding}"
-                                        Click="TabButton_Click"
-                                        HorizontalContentAlignment="Stretch">
-                                    <TextBlock Text="{Binding DisplayTitle}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource AppTextBrush}"
-                                               TextTrimming="CharacterEllipsis"
-                                               VerticalAlignment="Center"
-                                               Margin="10,0,0,0" />
-                                </Button>
+            <ScrollViewer Grid.Column="0"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Disabled"
+                          CanContentScroll="False">
+                <ItemsControl ItemsSource="{Binding DocumentTabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:DocumentTabViewModel}">
+                            <Border Margin="0,0,8,0"
+                                    Padding="3,3,6,0"
+                                    CornerRadius="12,12,0,0"
+                                    BorderBrush="{DynamicResource AppBorderBrush}"
+                                    BorderThickness="3,3,3,0"
+                                    Background="{DynamicResource AppSoftSurfaceBrush}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                <Setter Property="Background" Value="White" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid MinWidth="170" Height="32">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                                <Button Grid.Column="1"
-                                        Style="{StaticResource DocumentTabCloseButtonStyle}"
-                                        Tag="{Binding}"
-                                        Click="CloseButton_Click">
-                                    <TextBlock Text="&#x2715;"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" />
-                                </Button>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                                    <Button Style="{StaticResource DocumentTabButtonStyle}"
+                                            Tag="{Binding}"
+                                            Click="TabButton_Click"
+                                            HorizontalContentAlignment="Stretch">
+                                        <TextBlock Text="{Binding DisplayTitle}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AppTextBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0,0,0" />
+                                    </Button>
+
+                                    <Button Grid.Column="1"
+                                            Style="{StaticResource DocumentTabCloseButtonStyle}"
+                                            Tag="{Binding}"
+                                            Click="CloseButton_Click">
+                                        <TextBlock Text="&#x2715;"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Button Grid.Column="1"
+                    Style="{StaticResource DocumentTabAddButtonStyle}"
+                    Command="{Binding OpenPdfCommand}"
+                    ToolTip="打开新文档">
+                <TextBlock Text="+"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="0,-2,0,0" />
+            </Button>
+        </Grid>
     </Border>
 </UserControl>

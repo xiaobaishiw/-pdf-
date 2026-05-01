@@ -101,9 +101,11 @@
                                 <Button>
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource FloatingToolbarButton}">
-                                            <Setter Property="Command" Value="{Binding DataContext.OnSelectTool, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Setter Property="Command" Value="{Binding OnSelectTool, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Setter Property="CommandParameter" Value="{Binding Tool}" />
                                             <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Setter Property="BorderThickness" Value="3" />
                                             <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
                                             <Setter Property="Margin" Value="0,0,0,6" />
                                             <Style.Triggers>
@@ -123,14 +125,16 @@
                                                     <Setter Property="Margin" Value="0,0,4,0" />
                                                 </MultiDataTrigger>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
-                                                    <Setter Property="Tag" Value="{DynamicResource AppSurfaceBrush}" />
+                                                    <Setter Property="Background" Value="#EAF3FF" />
+                                                    <Setter Property="BorderBrush" Value="#8EB8FF" />
+                                                    <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSettingsButton}" Value="True">
-                                                    <Setter Property="Command" Value="{Binding DataContext.OnOpenSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                    <Setter Property="Command" Value="{Binding OnOpenSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     <Setter Property="CommandParameter" Value="{Binding}" />
-                                                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
-                                                    <Setter Property="Tag" Value="{DynamicResource AppSurfaceBrush}" />
+                                                    <Setter Property="Background" Value="#EAF3FF" />
+                                                    <Setter Property="BorderBrush" Value="#8EB8FF" />
+                                                    <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -163,10 +167,11 @@
 
                 <Popup x:Name="SettingsPopup"
                        IsOpen="{Binding IsSettingsOpen, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
+                       Placement="Right"
                        PlacementTarget="{Binding ElementName=Chrome}"
                        StaysOpen="False">
                     <Border Margin="8,0,0,0">
-                        <controls:ToolSettingsPopover />
+                        <controls:ToolSettingsPopover DataContext="{Binding DataContext.ActiveToolSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                     </Border>
                 </Popup>
             </Grid>

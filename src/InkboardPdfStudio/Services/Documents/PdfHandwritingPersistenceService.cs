@@ -6,6 +6,7 @@ using iText.Kernel.Pdf.Extgstate;
 using iText.Kernel.Pdf.Filespec;
 using iText.Kernel.Pdf.Xobject;
 using iText.Kernel.Colors;
+using InkboardPdfStudio.Editor.Core;
 using InkboardPdfStudio.Editor.Ink;
 using PdfRectangle = iText.Kernel.Geom.Rectangle;
 
@@ -331,7 +332,7 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
             .SetFillOpacity(Math.Clamp((float)stroke.Opacity, 0.05f, 1f))
             .SetStrokeOpacity(Math.Clamp((float)stroke.Opacity, 0.05f, 1f));
 
-        var vectorSamples = BuildVectorStrokeSamples(points, stroke.SmoothLines, baseThickness);
+        var vectorSamples = BuildVectorStrokeSamples(points, stroke.SmoothLines, baseThickness, stroke.Tool == EditorToolKind.Highlighter);
         if (vectorSamples.Count == 0)
         {
             return;
@@ -340,6 +341,14 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         canvas.SaveState();
         canvas.SetExtGState(extGState);
         canvas.SetFillColor(new DeviceRgb(stroke.Color.R, stroke.Color.G, stroke.Color.B));
+
+        if (stroke.Tool == EditorToolKind.Highlighter)
+        {
+            var averageRadius = vectorSamples.Average(sample => sample.Radius);
+            vectorSamples = vectorSamples
+                .Select(sample => new VectorStrokeSample(sample.X, sample.Y, averageRadius))
+                .ToList();
+        }
 
         foreach (var sample in vectorSamples)
         {
@@ -351,7 +360,7 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         canvas.RestoreState();
     }
 
-    private static List<VectorStrokeSample> BuildVectorStrokeSamples(IReadOnlyList<ProjectedStrokePoint> points, bool smoothLines, double baseThickness)
+    private static List<VectorStrokeSample> BuildVectorStrokeSamples(IReadOnlyList<ProjectedStrokePoint> points, bool smoothLines, double baseThickness, bool forceUniformWidth = false)
     {
         if (points.Count == 0)
         {
@@ -384,17 +393,18 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
                 var x = CatmullRom(p0.X, p1.X, p2.X, p3.X, t);
                 var y = CatmullRom(p0.Y, p1.Y, p2.Y, p3.Y, t);
                 var pressure = CatmullRom(p0.Pressure, p1.Pressure, p2.Pressure, p3.Pressure, t);
-                AddDistinctSample(samples, CreateVectorStrokeSample(x, y, pressure, baseThickness));
+                AddDistinctSample(samples, CreateVectorStrokeSample(x, y, pressure, baseThickness, forceUniformWidth));
             }
         }
 
-        AddDistinctSample(samples, CreateVectorStrokeSample(points[^1].X, points[^1].Y, points[^1].Pressure, baseThickness));
+        AddDistinctSample(samples, CreateVectorStrokeSample(points[^1].X, points[^1].Y, points[^1].Pressure, baseThickness, forceUniformWidth));
         return samples;
     }
 
-    private static VectorStrokeSample CreateVectorStrokeSample(double x, double y, double pressure, double baseThickness)
+    private static VectorStrokeSample CreateVectorStrokeSample(double x, double y, double pressure, double baseThickness, bool forceUniformWidth = false)
     {
-        var radius = Math.Max(0.06, (baseThickness * PressureWidthFactor(pressure)) / 2.0);
+        var widthFactor = forceUniformWidth ? 0.92 : PressureWidthFactor(pressure);
+        var radius = Math.Max(0.06, (baseThickness * widthFactor) / 2.0);
         return new VectorStrokeSample(x, y, radius);
     }
 
@@ -414,6 +424,8 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
 
         samples.Add(sample);
     }
+
+
 
     private static ProjectedStrokePoint GetSplinePoint(IReadOnlyList<ProjectedStrokePoint> points, int index)
     {
@@ -531,12 +543,33 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
     private static double PressureWidthFactor(double pressure)
     {
         var clamped = Math.Clamp(pressure, 0.0, 1.0);
-        return 0.3 + (0.7 * clamped);
+        return 0.45 + (0.55 * clamped);
     }
 
     private static double Lerp(double start, double end, double t)
     {
         return start + ((end - start) * t);
+    }
+
+    private static double DistanceToSegment(double pointX, double pointY, double startX, double startY, double endX, double endY)
+    {
+        var segmentX = endX - startX;
+        var segmentY = endY - startY;
+        var segmentLengthSquared = (segmentX * segmentX) + (segmentY * segmentY);
+        if (segmentLengthSquared <= double.Epsilon)
+        {
+            var deltaX = pointX - startX;
+            var deltaY = pointY - startY;
+            return Math.Sqrt((deltaX * deltaX) + (deltaY * deltaY));
+        }
+
+        var projection = ((pointX - startX) * segmentX + (pointY - startY) * segmentY) / segmentLengthSquared;
+        var clampedProjection = Math.Clamp(projection, 0.0, 1.0);
+        var projectedX = startX + (segmentX * clampedProjection);
+        var projectedY = startY + (segmentY * clampedProjection);
+        var projectedDeltaX = pointX - projectedX;
+        var projectedDeltaY = pointY - projectedY;
+        return Math.Sqrt((projectedDeltaX * projectedDeltaX) + (projectedDeltaY * projectedDeltaY));
     }
 
     private static Dictionary<int, (double LayoutWidth, double LayoutHeight)> BuildPageLayoutMetrics(HandwritingDocumentState state)

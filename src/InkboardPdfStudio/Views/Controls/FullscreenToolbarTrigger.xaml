@@ -18,14 +18,7 @@
                     <Border CornerRadius="10"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}">
-                        <Path Width="9"
-                              Height="5"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              Fill="{DynamicResource AppTextBrush}"
-                              Data="M 0 5 L 4.5 0 L 9 5 Z" />
-                    </Border>
+                            BorderThickness="{TemplateBinding BorderThickness}" />
                 </ControlTemplate>
             </ToggleButton.Template>
         </ToggleButton>

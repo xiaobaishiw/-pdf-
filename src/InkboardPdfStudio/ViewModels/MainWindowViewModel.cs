@@ -51,6 +51,10 @@ public sealed class MainWindowViewModel : ObservableObject
         OpenEditorCommand = new RelayCommand(OpenEditorCommandExecute);
         OpenPdfCommand = new RelayCommand(OpenPdf);
         BackToHomeCommand = new RelayCommand(BackToHome);
+        NextTabCommand = new RelayCommand(_ => SelectNextTab());
+        PreviousTabCommand = new RelayCommand(_ => SelectPreviousTab());
+        ActivateTabCommand = new RelayCommand(ActivateTabByIndex);
+        SaveActiveDocumentCommand = new RelayCommand(SaveActiveDocument, () => ActiveTab?.Editor.HasDocument == true);
         _currentViewModel = Home;
 
         DocumentTabs.CollectionChanged += DocumentTabs_CollectionChanged;
@@ -92,6 +96,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
                 RaisePropertyChanged(nameof(WindowTitle));
                 RaisePropertyChanged(nameof(HasOpenTabs));
+                SaveActiveDocumentCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -100,6 +105,10 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand OpenEditorCommand { get; }
     public RelayCommand OpenPdfCommand { get; }
     public RelayCommand BackToHomeCommand { get; }
+    public RelayCommand NextTabCommand { get; }
+    public RelayCommand PreviousTabCommand { get; }
+    public RelayCommand ActivateTabCommand { get; }
+    public RelayCommand SaveActiveDocumentCommand { get; }
 
     public object CurrentViewModel
     {
@@ -116,6 +125,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private void DocumentTabs_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         RaisePropertyChanged(nameof(HasOpenTabs));
+        SaveActiveDocumentCommand.RaiseCanExecuteChanged();
 
         if (DocumentTabs.Count == 0 && ActiveTab is null)
         {
@@ -129,6 +139,23 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             RaisePropertyChanged(nameof(WindowTitle));
         }
+
+        if (sender == ActiveTab && e.PropertyName is nameof(DocumentTabViewModel.FilePath) or nameof(DocumentTabViewModel.Title) or nameof(DocumentTabViewModel.DisplayTitle))
+        {
+            SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public void SaveActiveDocument()
+    {
+        if (ActiveTab?.Editor.HasDocument != true)
+        {
+            return;
+        }
+
+        ActiveTab.Editor.SaveDocument();
+        SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+        RaisePropertyChanged(nameof(WindowTitle));
     }
 
     private void EditorPrototypeOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -172,7 +199,7 @@ public sealed class MainWindowViewModel : ObservableObject
         CurrentViewModel = Editor;
     }
 
-    public void OpenPdf()
+    public async void OpenPdf()
     {
         try
         {
@@ -182,7 +209,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            OpenDocument(selectedPath);
+            await OpenDocumentAsync(selectedPath);
         }
         catch (Exception exception)
         {
@@ -208,6 +235,11 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     public void OpenDocument(string path)
+    {
+        OpenDocumentAsync(path).GetAwaiter().GetResult();
+    }
+
+    public async Task OpenDocumentAsync(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -243,10 +275,11 @@ public sealed class MainWindowViewModel : ObservableObject
         var previousActiveTab = ActiveTab;
 
         DocumentTabs.Add(tab);
+        ActivateTab(tab, persistSession: false);
 
         try
         {
-            editor.OpenDocument(normalizedPath);
+            await editor.OpenDocumentDeferredAsync(normalizedPath, deferEditableState: true, deferThumbnailRefresh: true);
             ActivateTab(tab);
             PersistSession();
         }
@@ -372,6 +405,62 @@ public sealed class MainWindowViewModel : ObservableObject
         OpenEditor();
     }
 
+    private void SelectNextTab()
+    {
+        if (DocumentTabs.Count == 0)
+        {
+            return;
+        }
+
+        var currentIndex = ActiveTab is null ? -1 : DocumentTabs.IndexOf(ActiveTab);
+        var nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % DocumentTabs.Count;
+        ActivateTab(DocumentTabs[nextIndex]);
+    }
+
+    private void SelectPreviousTab()
+    {
+        if (DocumentTabs.Count == 0)
+        {
+            return;
+        }
+
+        var currentIndex = ActiveTab is null ? 0 : DocumentTabs.IndexOf(ActiveTab);
+        var previousIndex = currentIndex <= 0 ? DocumentTabs.Count - 1 : currentIndex - 1;
+        ActivateTab(DocumentTabs[previousIndex]);
+    }
+
+    private void ActivateTabByIndex(object? parameter)
+    {
+        if (DocumentTabs.Count == 0)
+        {
+            return;
+        }
+
+        var tabIndex = parameter switch
+        {
+            int value => value,
+            string text when int.TryParse(text, out var parsed) => parsed,
+            _ => -1,
+        };
+
+        if (tabIndex < 1)
+        {
+            return;
+        }
+
+        if (tabIndex == 9)
+        {
+            tabIndex = DocumentTabs.Count;
+        }
+
+        if (tabIndex > DocumentTabs.Count)
+        {
+            return;
+        }
+
+        ActivateTab(DocumentTabs[tabIndex - 1]);
+    }
+
     private DocumentTabViewModel? FindTab(string normalizedPath)
         => DocumentTabs.FirstOrDefault(tab => PathsEqual(tab.FilePath, normalizedPath));
 
@@ -396,12 +485,59 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         var activePath = NormalizePathOrNull(snapshot.ActiveDocumentPath);
+        var normalizedPaths = snapshot.OpenDocumentPaths
+            .Select(NormalizePathOrNull)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (normalizedPaths.Count == 0)
+        {
+            CurrentViewModel = Home;
+            return;
+        }
+
+        var orderedPaths = !string.IsNullOrWhiteSpace(activePath) && normalizedPaths.Any(path => PathsEqual(path!, activePath))
+            ? normalizedPaths.OrderByDescending(path => PathsEqual(path!, activePath)).ToList()
+            : normalizedPaths;
+
         var restoredTabs = new List<DocumentTabViewModel>();
 
-        foreach (var documentPath in snapshot.OpenDocumentPaths
-                     .Select(NormalizePathOrNull)
-                     .Where(path => !string.IsNullOrWhiteSpace(path))
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        var firstPath = orderedPaths[0]!;
+        var firstEditor = _editorPrototype.CreateDetachedCopy();
+        var firstTab = new DocumentTabViewModel(Guid.NewGuid(), firstEditor);
+        DocumentTabs.Add(firstTab);
+
+        try
+        {
+            firstEditor.OpenDocument(firstPath);
+            restoredTabs.Add(firstTab);
+        }
+        catch (Exception exception)
+        {
+            DocumentTabs.Remove(firstTab);
+            firstTab.Dispose();
+            DebugLog.WriteException(FormattableString.Invariant($"Restoring document session failed for {firstPath}"), exception);
+        }
+
+        if (restoredTabs.Count == 0)
+        {
+            CurrentViewModel = Home;
+            return;
+        }
+
+        ActivateTab(firstTab, persistSession: false);
+        PersistSession();
+
+        if (orderedPaths.Count > 1)
+        {
+            _ = RestoreRemainingSessionTabsAsync(orderedPaths.Skip(1).OfType<string>().ToArray());
+        }
+    }
+
+    private async Task RestoreRemainingSessionTabsAsync(IReadOnlyList<string> documentPaths)
+    {
+        foreach (var documentPath in documentPaths)
         {
             var editor = _editorPrototype.CreateDetachedCopy();
             var tab = new DocumentTabViewModel(Guid.NewGuid(), editor);
@@ -409,8 +545,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
             try
             {
-                editor.OpenDocument(documentPath!);
-                restoredTabs.Add(tab);
+                await editor.OpenDocumentDeferredAsync(documentPath, deferEditableState: true, deferThumbnailRefresh: true);
             }
             catch (Exception exception)
             {
@@ -420,17 +555,6 @@ public sealed class MainWindowViewModel : ObservableObject
             }
         }
 
-        if (restoredTabs.Count == 0)
-        {
-            CurrentViewModel = Home;
-            return;
-        }
-
-        var tabToActivate = !string.IsNullOrWhiteSpace(activePath)
-            ? restoredTabs.FirstOrDefault(tab => PathsEqual(tab.FilePath, activePath))
-            : null;
-
-        ActivateTab(tabToActivate ?? restoredTabs[^1], persistSession: false);
         PersistSession();
     }
 

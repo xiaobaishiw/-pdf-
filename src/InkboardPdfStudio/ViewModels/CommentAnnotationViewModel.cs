@@ -20,9 +20,9 @@ public sealed class CommentAnnotationViewModel : ObservableObject
 
     public int PageNumber { get; }
 
-    public double BaseX { get; }
+    public double BaseX { get; private set; }
 
-    public double BaseY { get; }
+    public double BaseY { get; private set; }
 
     public double X
     {
@@ -61,5 +61,18 @@ public sealed class CommentAnnotationViewModel : ObservableObject
         var scale = pageScale > 0 ? pageScale : 1.0;
         X = BaseX * scale;
         Y = BaseY * scale;
+    }
+
+    public void MoveByDisplayDelta(Vector displayDelta, double pageScale, Size basePageSize, Size displaySize)
+    {
+        var scale = pageScale > 0 ? pageScale : 1.0;
+        var commentBaseWidth = Math.Max(0, displaySize.Width / scale);
+        var commentBaseHeight = Math.Max(0, displaySize.Height / scale);
+        var maxBaseX = Math.Max(0, basePageSize.Width - commentBaseWidth);
+        var maxBaseY = Math.Max(0, basePageSize.Height - commentBaseHeight);
+
+        BaseX = Math.Clamp(BaseX + (displayDelta.X / scale), 0, maxBaseX);
+        BaseY = Math.Clamp(BaseY + (displayDelta.Y / scale), 0, maxBaseY);
+        UpdateDisplayPosition(scale);
     }
 }

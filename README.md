@@ -43,3 +43,11 @@ For Wacom support with full pressure levels, the application should avoid relyin
 ## Current state
 
 This repository currently contains the first project skeleton and shell UI so the app can be expanded into a full editor.
+
+## OpenAI model config
+
+If you later wire an OpenAI-powered feature into this app, the shared model default is `gpt-5.5`.
+
+- Override with the `OPENAI_MODEL` environment variable
+- The helper lives in `src/InkboardPdfStudio/Services/OpenAI/OpenAiSettings.cs`
+- The model resolver falls back to `gpt-5.5` when nothing is configured

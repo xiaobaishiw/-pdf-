@@ -25,6 +25,7 @@ public sealed class EditorViewModel : ObservableObject
     private readonly IPdfOfflineOcrService _offlineOcrService;
     private readonly IClipboardService _clipboardService;
     private readonly IHandwritingPersistenceService _handwritingPersistenceService;
+    private readonly Dictionary<EditorToolKind, EditorToolSettingsViewModel> _toolSettings = new();
     private EditorToolKind _selectedTool = EditorToolKind.Select;
     private EditorRibbonTab _selectedRibbonTab = EditorRibbonTab.Start;
     private bool _isFullscreenFocusMode;
@@ -37,6 +38,10 @@ public sealed class EditorViewModel : ObservableObject
     private double _currentPageLayoutWidth;
     private double _currentPageLayoutHeight;
     private readonly Dictionary<int, (double LayoutWidth, double LayoutHeight)> _pageLayoutMetrics = new();
+    private readonly Dictionary<int, (double LayoutWidth, double LayoutHeight)> _pageDocumentLayoutMetrics = new();
+    private readonly Dictionary<int, bool> _pageHasNativeText = new();
+    private readonly Dictionary<int, PdfTextSelectionState> _pageTextSelections = new();
+    private bool _currentPageHasNativeText;
     private string _selectedText = string.Empty;
     private IReadOnlyList<Rect> _selectedTextHighlightSourceBounds = Array.Empty<Rect>();
     private Size _selectedTextHighlightSourceDisplaySize;
@@ -58,6 +63,7 @@ public sealed class EditorViewModel : ObservableObject
     private string _currentPageRenderErrorMessage = string.Empty;
     private bool _hasUnsavedChanges;
     private int _documentVersion;
+    private int _deferredOpenVersion;
     private bool _initialDocumentLoadRequested;
     private Task? _initialDocumentLoadTask;
     private CancellationTokenSource? _currentPageRenderCancellationSource;
@@ -70,6 +76,7 @@ public sealed class EditorViewModel : ObservableObject
     private readonly HashSet<StrokeCollection> _trackedStrokeCollections = new();
     private readonly HashSet<CommentAnnotationViewModel> _trackedComments = new();
     private IRecentDocumentsService _recentDocumentsService = new RecentDocumentsService();
+    private EditorToolSettingsViewModel? _activeToolSettings;
 
     public EditorViewModel()
         : this(new PdfDocumentService(), new PdfFileDialogService(), new PdfThumbnailService(), new PdfPageImageService(), new PdfTextSelectionService(), new WindowsOfflineOcrService(), new ClipboardService(), new PdfHandwritingPersistenceService())
@@ -120,6 +127,17 @@ public sealed class EditorViewModel : ObservableObject
         ToolbarEntries = new ObservableCollection<EditorToolbarEntryViewModel>();
         Thumbnails = new ObservableCollection<ThumbnailItem>();
         SelectedTextHighlights = new ObservableCollection<Rect>();
+        PresetColors = new ObservableCollection<Color>
+        {
+            (Color)ColorConverter.ConvertFromString("#111827"),
+            (Color)ColorConverter.ConvertFromString("#DC2626"),
+            (Color)ColorConverter.ConvertFromString("#2563EB"),
+            (Color)ColorConverter.ConvertFromString("#059669"),
+            (Color)ColorConverter.ConvertFromString("#D97706"),
+            (Color)ColorConverter.ConvertFromString("#7C3AED"),
+            (Color)ColorConverter.ConvertFromString("#FACC15"),
+            (Color)ColorConverter.ConvertFromString("#FFFFFF"),
+        };
 
         SelectToolCommand = new RelayCommand(parameter =>
         {
@@ -128,6 +146,7 @@ public sealed class EditorViewModel : ObservableObject
                 SelectTool(tool);
             }
         });
+        CopySelectedTextCommand = new RelayCommand(CopySelectedText, () => !string.IsNullOrWhiteSpace(SelectedText));
         ToggleFullscreenCommand = new RelayCommand(ToggleFullscreen);
         ToggleRecognitionModeCommand = new RelayCommand(ToggleRecognitionMode);
         ToggleThumbnailSidebarCommand = new RelayCommand(ToggleThumbnailSidebar);
@@ -138,12 +157,16 @@ public sealed class EditorViewModel : ObservableObject
         ZoomOutCommand = new RelayCommand(ZoomOut);
         ResetZoomCommand = new RelayCommand(ResetZoom);
         OpenDocumentCommand = new RelayCommand(_ => OpenDocumentFromDialog());
+        EscapeCommand = new RelayCommand(HandleEscape);
         SelectThumbnailCommand = new RelayCommand(SelectThumbnail);
         PreviousPageCommand = new RelayCommand(GoToPreviousPage, () => CanGoToPreviousPage);
         NextPageCommand = new RelayCommand(GoToNextPage, () => CanGoToNextPage);
         SaveDocumentCommand = new RelayCommand(_ => SaveDocument());
         MergeDocumentCommand = new RelayCommand(_ => MergeDocument());
+        ApplyPresetColorCommand = new RelayCommand(ApplyPresetColor);
+        ApplyRgbColorCommand = new RelayCommand(ApplyRgbColorText);
 
+        InitializeToolSettings();
         RebuildToolbarEntries();
     }
 
@@ -338,6 +361,17 @@ public sealed class EditorViewModel : ObservableObject
 
     public double CurrentPageDisplayWidth => CurrentPageLayoutWidth * PageScale;
     public double CurrentPageDisplayHeight => CurrentPageLayoutHeight * PageScale;
+    public bool CurrentPageHasNativeText
+    {
+        get => _currentPageHasNativeText;
+        private set
+        {
+            if (SetProperty(ref _currentPageHasNativeText, value))
+            {
+                RaisePropertyChanged(nameof(CanPanPageWithTouch));
+            }
+        }
+    }
 
     public string CurrentPageDisplay => TotalPages == 0
         ? "--/--"
@@ -350,6 +384,7 @@ public sealed class EditorViewModel : ObservableObject
     public bool CanGoToPreviousPage => CurrentPageNumber > 1;
     public bool CanGoToNextPage => CurrentPageNumber < TotalPages;
     public bool HasDocument => !string.IsNullOrWhiteSpace(DocumentPath) && TotalPages > 0;
+    public bool CanPanPageWithTouch => HasDocument && SelectedTool == EditorToolKind.Select;
     public bool HasUnsavedChanges
     {
         get => _hasUnsavedChanges;
@@ -358,6 +393,8 @@ public sealed class EditorViewModel : ObservableObject
     public bool HasDocumentLoadError => !string.IsNullOrWhiteSpace(DocumentLoadErrorMessage);
     public bool HasCurrentPageRenderError => !string.IsNullOrWhiteSpace(CurrentPageRenderErrorMessage);
     public bool ShowWorkspacePlaceholder => !HasDocument || IsInitializingDocument || HasDocumentLoadError || IsCurrentPageRendering || HasCurrentPageRenderError || CurrentPageImage is null;
+    public bool HasSelectedAnnotations => CurrentPageCommentAnnotations.Any(comment => comment.IsSelected) ||
+                                          CurrentPageShapeAnnotations.Any(shape => shape.IsSelected);
     public string WorkspaceStatusTitle => IsInitializingDocument
         ? "\u6B63\u5728\u51C6\u5907\u793A\u4F8B PDF"
         : IsCurrentPageRendering
@@ -384,6 +421,7 @@ public sealed class EditorViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedTool, value))
             {
+                RaisePropertyChanged(nameof(CanPanPageWithTouch));
                 RebuildToolbarEntries();
             }
         }
@@ -437,7 +475,14 @@ public sealed class EditorViewModel : ObservableObject
 
     public ObservableCollection<ThumbnailItem> Thumbnails { get; }
     public ObservableCollection<EditorToolbarEntryViewModel> ToolbarEntries { get; }
+    public ObservableCollection<Color> PresetColors { get; }
+    public EditorToolSettingsViewModel? ActiveToolSettings
+    {
+        get => _activeToolSettings;
+        private set => SetProperty(ref _activeToolSettings, value);
+    }
     public RelayCommand SelectToolCommand { get; }
+    public RelayCommand CopySelectedTextCommand { get; }
     public RelayCommand ToggleFullscreenCommand { get; }
     public RelayCommand ToggleRecognitionModeCommand { get; }
     public RelayCommand ToggleThumbnailSidebarCommand { get; }
@@ -448,13 +493,21 @@ public sealed class EditorViewModel : ObservableObject
     public RelayCommand ZoomOutCommand { get; }
     public RelayCommand ResetZoomCommand { get; }
     public RelayCommand OpenDocumentCommand { get; }
+    public RelayCommand EscapeCommand { get; }
     public RelayCommand SelectThumbnailCommand { get; }
     public RelayCommand PreviousPageCommand { get; }
     public RelayCommand NextPageCommand { get; }
     public RelayCommand SaveDocumentCommand { get; }
     public RelayCommand MergeDocumentCommand { get; }
+    public RelayCommand ApplyPresetColorCommand { get; }
+    public RelayCommand ApplyRgbColorCommand { get; }
 
-    public void SelectTool(EditorToolKind tool) => SelectedTool = tool;
+    public void SelectTool(EditorToolKind tool)
+    {
+        SelectedTool = tool;
+        ActiveToolSettings = ResolveToolSettings(tool);
+        ApplyCurrentToolSettingsToWorkspace();
+    }
 
     public void SelectRibbonTab(EditorRibbonTab tab) => SelectedRibbonTab = tab;
 
@@ -557,11 +610,94 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
+    public int DeleteSelectedAnnotations()
+    {
+        var deletedCount = 0;
+
+        for (var index = CurrentPageCommentAnnotations.Count - 1; index >= 0; index--)
+        {
+            if (!CurrentPageCommentAnnotations[index].IsSelected)
+            {
+                continue;
+            }
+
+            CurrentPageCommentAnnotations.RemoveAt(index);
+            deletedCount++;
+        }
+
+        for (var index = CurrentPageShapeAnnotations.Count - 1; index >= 0; index--)
+        {
+            if (!CurrentPageShapeAnnotations[index].IsSelected)
+            {
+                continue;
+            }
+
+            CurrentPageShapeAnnotations.RemoveAt(index);
+            deletedCount++;
+        }
+
+        if (deletedCount > 0)
+        {
+            MarkDocumentDirty();
+        }
+
+        return deletedCount;
+    }
+
+    public bool IsSelectedAnnotationAt(Point displayPoint)
+    {
+        return CurrentPageCommentAnnotations.Any(comment =>
+                comment.IsSelected &&
+                new Rect(comment.X, comment.Y, 220, 140).Contains(displayPoint)) ||
+            CurrentPageShapeAnnotations.Any(shape =>
+                shape.IsSelected &&
+                new Rect(shape.X, shape.Y, shape.Width, shape.Height).Contains(displayPoint));
+    }
+
+    public int MoveSelectedAnnotations(Vector displayDelta)
+    {
+        if (CurrentPageNumber <= 0 || CurrentPageLayoutWidth <= 0 || CurrentPageLayoutHeight <= 0)
+        {
+            return 0;
+        }
+
+        if (Math.Abs(displayDelta.X) < 0.001 && Math.Abs(displayDelta.Y) < 0.001)
+        {
+            return 0;
+        }
+
+        var movedCount = 0;
+        var basePageSize = new Size(CurrentPageLayoutWidth, CurrentPageLayoutHeight);
+
+        foreach (var comment in CurrentPageCommentAnnotations.Where(comment => comment.IsSelected))
+        {
+            comment.MoveByDisplayDelta(displayDelta, PageScale, basePageSize, new Size(220, 140));
+            movedCount++;
+        }
+
+        foreach (var shape in CurrentPageShapeAnnotations.Where(shape => shape.IsSelected))
+        {
+            shape.MoveByDisplayDelta(displayDelta, PageScale, basePageSize);
+            movedCount++;
+        }
+
+        if (movedCount > 0)
+        {
+            MarkDocumentDirty();
+        }
+
+        return movedCount;
+    }
+
+    public void MarkCurrentPageInkEdited()
+    {
+        MarkDocumentDirty();
+    }
+
     public void ToggleFullscreen()
     {
-        IsFullscreenFocusMode = !IsFullscreenFocusMode;
+        SetFullscreenFocusMode(!IsFullscreenFocusMode);
         CloseSettings();
-        RaisePropertyChanged(nameof(ShowFullscreenTrigger));
     }
 
     public void ToggleRecognitionMode()
@@ -574,9 +710,27 @@ public sealed class EditorViewModel : ObservableObject
         IsThumbnailSidebarVisible = !IsThumbnailSidebarVisible;
     }
 
-    public void OpenSettings() => IsSettingsOpen = true;
+    public void OpenSettings()
+    {
+        ActiveToolSettings = ResolveToolSettings(SelectedTool);
+        IsSettingsOpen = true;
+    }
 
     public void CloseSettings() => IsSettingsOpen = false;
+
+    private void HandleEscape()
+    {
+        if (IsSettingsOpen)
+        {
+            CloseSettings();
+            return;
+        }
+
+        if (IsFullscreenFocusMode)
+        {
+            SetFullscreenFocusMode(false);
+        }
+    }
 
     public void ZoomIn() => SetPageZoom(PageZoom * 1.15);
 
@@ -596,6 +750,14 @@ public sealed class EditorViewModel : ObservableObject
         RefreshCurrentPageForScaleChange();
     }
 
+    private void SetFullscreenFocusMode(bool value)
+    {
+        if (SetProperty(ref _isFullscreenFocusMode, value))
+        {
+            RaisePropertyChanged(nameof(ShowFullscreenTrigger));
+        }
+    }
+
     public async Task<string> SelectTextAsync(Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
     {
         if (_currentDocument is null || CurrentPageNumber <= 0 || displaySize.Width <= 0 || displaySize.Height <= 0)
@@ -613,26 +775,114 @@ public sealed class EditorViewModel : ObservableObject
         var selection = await _textSelectionService
             .SelectTextAsync(_currentDocument, CurrentPageNumber, selectionBounds, displaySize, cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(selection.Text) && _currentPageImage is BitmapSource currentPageBitmap)
+        RunOnUiThread(() =>
         {
-            var ocrSelection = await _offlineOcrService
-                .RecognizeAsync(currentPageBitmap, selectionBounds, displaySize, cancellationToken);
-
-            if (!string.IsNullOrWhiteSpace(ocrSelection.Text))
-            {
-                selection = ocrSelection;
-            }
-        }
-
-        SelectedText = selection.Text;
-        UpdateSelectedTextHighlights(selection.HighlightBounds, displaySize);
+            SetSelectedText(selection.Text);
+            UpdateSelectedTextHighlights(selection.HighlightBounds, displaySize);
+            SaveSelectedTextStateForCurrentPage();
+        });
 
         return selection.Text;
     }
 
+    public async Task<bool> HasTextAtAsync(Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
+    {
+        if (_currentDocument is null || CurrentPageNumber <= 0 || displaySize.Width <= 0 || displaySize.Height <= 0)
+        {
+            return false;
+        }
+
+        if (!CurrentPageHasNativeText || selectionBounds.Width <= 0 || selectionBounds.Height <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var text = await _textSelectionService
+                .ExtractTextAsync(_currentDocument, CurrentPageNumber, selectionBounds, displaySize, cancellationToken)
+                .ConfigureAwait(false);
+
+            return !string.IsNullOrWhiteSpace(text);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            DebugLog.WriteException("Native text probe failed", exception);
+            return false;
+        }
+    }
+
     public void ClearSelectedText()
     {
-        SelectedText = string.Empty;
+        RunOnUiThread(ClearSelectedTextStateForCurrentPage);
+    }
+
+    public void CopySelectedText()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedText))
+        {
+            return;
+        }
+
+        _clipboardService.CopyText(SelectedText);
+    }
+
+    private void SetSelectedText(string text)
+    {
+        if (SetProperty(ref _selectedText, text))
+        {
+            CopySelectedTextCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private void SaveSelectedTextStateForCurrentPage()
+    {
+        if (CurrentPageNumber <= 0)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(SelectedText) ||
+            _selectedTextHighlightSourceBounds.Count == 0 ||
+            _selectedTextHighlightSourceDisplaySize.Width <= 0 ||
+            _selectedTextHighlightSourceDisplaySize.Height <= 0)
+        {
+            _pageTextSelections.Remove(CurrentPageNumber);
+            return;
+        }
+
+        _pageTextSelections[CurrentPageNumber] = new PdfTextSelectionState(
+            SelectedText,
+            _selectedTextHighlightSourceBounds.ToArray(),
+            _selectedTextHighlightSourceDisplaySize);
+    }
+
+    private void ApplySelectedTextStateForCurrentPage()
+    {
+        if (CurrentPageNumber <= 0 || !_pageTextSelections.TryGetValue(CurrentPageNumber, out var textSelectionState))
+        {
+            ClearSelectedTextStateForCurrentPage();
+            return;
+        }
+
+        SetSelectedText(textSelectionState.Text);
+        _selectedTextHighlightSourceBounds = textSelectionState.HighlightBounds;
+        _selectedTextHighlightSourceDisplaySize = textSelectionState.DisplaySize;
+        RefreshSelectedTextHighlights();
+    }
+
+    private void ClearSelectedTextStateForCurrentPage()
+    {
+        if (CurrentPageNumber > 0)
+        {
+            _pageTextSelections.Remove(CurrentPageNumber);
+        }
+
+        SetSelectedText(string.Empty);
         _selectedTextHighlightSourceBounds = Array.Empty<Rect>();
         _selectedTextHighlightSourceDisplaySize = Size.Empty;
         SelectedTextHighlights.Clear();
@@ -692,6 +942,7 @@ public sealed class EditorViewModel : ObservableObject
         if (HasDocument)
         {
             HasUnsavedChanges = true;
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -762,6 +1013,7 @@ public sealed class EditorViewModel : ObservableObject
     public void OpenDocument(string path)
     {
         _documentVersion++;
+        _deferredOpenVersion++;
         IsInitializingDocument = false;
         DocumentLoadErrorMessage = string.Empty;
         ApplyDocument(_documentService.LoadDocument(path));
@@ -774,6 +1026,7 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
+        SaveSelectedTextStateForCurrentPage();
         ClearAnnotationSelections();
         var nextPage = Math.Max(1, Math.Min(pageNumber, TotalPages));
         CurrentPageNumber = nextPage;
@@ -785,10 +1038,14 @@ public sealed class EditorViewModel : ObservableObject
             CurrentPageLayoutWidth = 0;
             CurrentPageLayoutHeight = 0;
         }
+        else
+        {
+            ApplyPageNativeTextState(nextPage);
+        }
         TrackCurrentPageStateForDirtyTracking();
         RefreshCurrentPageCommentPositions();
         RefreshCurrentPageShapePositions();
-        ClearSelectedText();
+        ApplySelectedTextStateForCurrentPage();
         UpdateThumbnailSelection();
         StartCurrentPageRefresh(nextPage);
     }
@@ -801,7 +1058,58 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         _handwritingPersistenceService.SaveEditableState(DocumentPath, BuildHandwritingDocumentState());
+        if (_currentDocument is not null)
+        {
+            _recentDocumentsService.RecordOpened(_currentDocument);
+        }
         ClearUnsavedChanges();
+    }
+
+    public async Task OpenDocumentDeferredAsync(string path, bool deferEditableState = true, bool deferThumbnailRefresh = true)
+    {
+        _documentVersion++;
+        var openVersion = ++_deferredOpenVersion;
+        IsInitializingDocument = false;
+        DocumentLoadErrorMessage = string.Empty;
+
+        var document = await Task.Run(() => _documentService.LoadDocument(path)).ConfigureAwait(false);
+        RunOnUiThread(() => ApplyDocument(document, skipEditableStateLoad: deferEditableState, skipThumbnailRefresh: deferThumbnailRefresh));
+
+        if (openVersion != _deferredOpenVersion || !HasDocument || !string.Equals(DocumentPath, document.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (deferEditableState)
+        {
+            await Task.Run(() => LoadEditableStateIfAvailable(document.FilePath)).ConfigureAwait(false);
+        }
+
+        if (openVersion != _deferredOpenVersion || !HasDocument || !string.Equals(DocumentPath, document.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        RunOnUiThread(() =>
+        {
+            CurrentPageInkStrokes = GetOrCreatePageInkStrokes(CurrentPageNumber);
+            CurrentPageCommentAnnotations = GetOrCreatePageCommentAnnotations(CurrentPageNumber);
+            CurrentPageShapeAnnotations = GetOrCreatePageShapeAnnotations(CurrentPageNumber);
+            TrackCurrentPageStateForDirtyTracking();
+            RefreshCurrentPageCommentPositions();
+            RefreshCurrentPageShapePositions();
+        });
+
+        if (deferThumbnailRefresh)
+        {
+            RunOnUiThread(() =>
+            {
+                if (_currentDocument is not null)
+                {
+                    StartThumbnailRefresh(_currentDocument);
+                }
+            });
+        }
     }
 
     public void MergeDocument()
@@ -890,9 +1198,11 @@ public sealed class EditorViewModel : ObservableObject
                     ? ConvertStrokeCollection(pageStrokes, pageNumber)
                     : Array.Empty<HandwritingStroke>();
 
-                var (layoutWidth, layoutHeight) = TryGetPageLayoutMetrics(pageNumber, out var cachedLayoutWidth, out var cachedLayoutHeight)
-                    ? (cachedLayoutWidth, cachedLayoutHeight)
-                    : (0d, 0d);
+                var (layoutWidth, layoutHeight) = TryGetDocumentPageLayoutMetrics(pageNumber, out var documentLayoutWidth, out var documentLayoutHeight)
+                    ? (documentLayoutWidth, documentLayoutHeight)
+                    : TryGetPageLayoutMetrics(pageNumber, out var cachedLayoutWidth, out var cachedLayoutHeight)
+                        ? (cachedLayoutWidth, cachedLayoutHeight)
+                        : (0d, 0d);
                 return new HandwritingPageState(pageNumber, strokes, layoutWidth, layoutHeight);
             })
             .ToArray();
@@ -936,8 +1246,10 @@ public sealed class EditorViewModel : ObservableObject
             for (var index = 0; index < stroke.StylusPoints.Count; index++)
             {
                 var point = stroke.StylusPoints[index];
-                points.Add(new HandwritingPoint(point.X, point.Y, point.PressureFactor, index * 16L));
+                points.Add(new HandwritingPoint(point.X, point.Y, point.PressureFactor));
             }
+
+            var optimizedPoints = HandwritingStrokeOptimizer.OptimizeForPersistence(points);
 
             convertedStrokes.Add(new HandwritingStroke(
                 pageNumber,
@@ -946,7 +1258,7 @@ public sealed class EditorViewModel : ObservableObject
                 thickness,
                 opacity,
                 stroke.DrawingAttributes.FitToCurve,
-                points));
+                optimizedPoints));
         }
 
         return convertedStrokes;
@@ -964,6 +1276,94 @@ public sealed class EditorViewModel : ObservableObject
                 ToolbarEntries.Add(new EditorToolbarEntryViewModel(tool, true, false));
             }
         }
+    }
+
+    private void InitializeToolSettings()
+    {
+        _toolSettings[EditorToolKind.Select] = new EditorToolSettingsViewModel(EditorToolKind.Select, Colors.Black, 2.5, 1.0, true);
+        _toolSettings[EditorToolKind.Pen] = new EditorToolSettingsViewModel(EditorToolKind.Pen, Color.FromRgb(17, 24, 39), 2.5, 1.0, true);
+        _toolSettings[EditorToolKind.Highlighter] = new EditorToolSettingsViewModel(EditorToolKind.Highlighter, Color.FromRgb(250, 204, 21), 12, 0.26, true);
+        _toolSettings[EditorToolKind.Eraser] = new EditorToolSettingsViewModel(EditorToolKind.Eraser, Colors.White, 12, 1.0, false);
+        _toolSettings[EditorToolKind.Shape] = new EditorToolSettingsViewModel(EditorToolKind.Shape, Color.FromRgb(37, 99, 235), 2.5, 1.0, true);
+        _toolSettings[EditorToolKind.Lasso] = new EditorToolSettingsViewModel(EditorToolKind.Lasso, Colors.Black, 2.5, 1.0, true);
+        _toolSettings[EditorToolKind.Comment] = new EditorToolSettingsViewModel(EditorToolKind.Comment, Color.FromRgb(220, 38, 38), 2.5, 1.0, true);
+        _toolSettings[EditorToolKind.Signature] = new EditorToolSettingsViewModel(EditorToolKind.Signature, Colors.Black, 2.8, 1.0, true);
+
+        foreach (var settings in _toolSettings.Values)
+        {
+            settings.PropertyChanged += (_, _) =>
+            {
+                if (ReferenceEquals(settings, ActiveToolSettings) || settings.Tool == SelectedTool)
+                {
+                    ApplyCurrentToolSettingsToWorkspace();
+                }
+            };
+        }
+
+        ActiveToolSettings = ResolveToolSettings(SelectedTool);
+    }
+
+    private EditorToolSettingsViewModel ResolveToolSettings(EditorToolKind tool)
+    {
+        if (_toolSettings.TryGetValue(tool, out var settings))
+        {
+            return settings;
+        }
+
+        var fallback = new EditorToolSettingsViewModel(tool, Colors.Black, 2.5, 1.0, true);
+        _toolSettings[tool] = fallback;
+        return fallback;
+    }
+
+    private void ApplyPresetColor(object? parameter)
+    {
+        if (parameter is Color color)
+        {
+            ActiveToolSettings?.ApplyPresetColor(color);
+            ApplyCurrentToolSettingsToWorkspace();
+        }
+    }
+
+    private void ApplyRgbColorText(object? parameter)
+    {
+        if (parameter is string rgbText)
+        {
+            ActiveToolSettings?.ApplyRgbText(rgbText);
+            ApplyCurrentToolSettingsToWorkspace();
+        }
+    }
+
+    public DrawingAttributes CurrentDrawingAttributes
+    {
+        get
+        {
+            var settings = ResolveToolSettings(SelectedTool);
+            var attributes = new DrawingAttributes
+            {
+                Color = settings.Color,
+                Width = Math.Max(0.5, settings.Thickness),
+                Height = Math.Max(0.5, settings.Thickness),
+                FitToCurve = settings.SmoothLines,
+                IsHighlighter = SelectedTool == EditorToolKind.Highlighter,
+                IgnorePressure = SelectedTool == EditorToolKind.Highlighter,
+            };
+
+            if (SelectedTool == EditorToolKind.Highlighter)
+            {
+                attributes.StylusTip = StylusTip.Rectangle;
+                attributes.Width = Math.Max(4, settings.Thickness * 0.42);
+                attributes.Height = Math.Max(14, settings.Thickness * 1.95);
+                attributes.StylusTipTransform = new Matrix(1, -0.12, 0, 1, 0, 0);
+                attributes.FitToCurve = true;
+            }
+
+            return attributes;
+        }
+    }
+
+    private void ApplyCurrentToolSettingsToWorkspace()
+    {
+        RaisePropertyChanged(nameof(CurrentDrawingAttributes));
     }
 
     private void BeginInitialDocumentLoad()
@@ -1007,7 +1407,7 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
-    private void ApplyDocument(PdfDocumentInfo document)
+    private void ApplyDocument(PdfDocumentInfo document, bool skipEditableStateLoad = false, bool skipThumbnailRefresh = false)
     {
         _documentVersion++;
         _currentDocument = document;
@@ -1015,6 +1415,9 @@ public sealed class EditorViewModel : ObservableObject
         _pageCommentAnnotations.Clear();
         _pageShapeAnnotations.Clear();
         _pageLayoutMetrics.Clear();
+        _pageDocumentLayoutMetrics.Clear();
+        _pageHasNativeText.Clear();
+        _pageTextSelections.Clear();
         _trackedStrokeCollections.Clear();
         _trackedComments.Clear();
         ClearAnnotationSelections();
@@ -1026,7 +1429,7 @@ public sealed class EditorViewModel : ObservableObject
         IsSampleDocument = document.IsSampleDocument;
         IsInitializingDocument = false;
         DocumentLoadErrorMessage = string.Empty;
-        ClearSelectedText();
+        ClearSelectedTextStateForCurrentPage();
         CurrentPageLayoutWidth = 0;
         CurrentPageLayoutHeight = 0;
         CurrentPageImage = null;
@@ -1034,9 +1437,16 @@ public sealed class EditorViewModel : ObservableObject
         TotalPages = document.PageCount;
         CurrentPageNumber = 0;
         RebuildThumbnails();
-        LoadEditableStateIfAvailable(document.FilePath);
+        SeedPageLayoutMetrics(document);
+        if (!skipEditableStateLoad)
+        {
+            LoadEditableStateIfAvailable(document.FilePath);
+        }
         SelectPage(1);
-        StartThumbnailRefresh(document);
+        if (!skipThumbnailRefresh)
+        {
+            StartThumbnailRefresh(document);
+        }
         ClearUnsavedChanges();
         _recentDocumentsService.RecordOpened(document);
         RaiseWorkspaceStatePropertiesChanged();
@@ -1051,6 +1461,9 @@ public sealed class EditorViewModel : ObservableObject
         _pageCommentAnnotations.Clear();
         _pageShapeAnnotations.Clear();
         _pageLayoutMetrics.Clear();
+        _pageDocumentLayoutMetrics.Clear();
+        _pageHasNativeText.Clear();
+        _pageTextSelections.Clear();
         _trackedStrokeCollections.Clear();
         _trackedComments.Clear();
         ClearAnnotationSelections();
@@ -1064,10 +1477,11 @@ public sealed class EditorViewModel : ObservableObject
         CurrentPageNumber = 0;
         CurrentPageLayoutWidth = 0;
         CurrentPageLayoutHeight = 0;
+        CurrentPageHasNativeText = false;
         Thumbnails.Clear();
         CurrentPageImage = null;
         CurrentPageRenderErrorMessage = string.Empty;
-        ClearSelectedText();
+        ClearSelectedTextStateForCurrentPage();
         ClearUnsavedChanges();
         RaiseWorkspaceStatePropertiesChanged();
     }
@@ -1134,7 +1548,6 @@ public sealed class EditorViewModel : ObservableObject
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
         _pageShapeAnnotations.Clear();
-        _pageLayoutMetrics.Clear();
         ClearAnnotationSelections();
 
         foreach (var pageState in state.Pages)
@@ -1209,7 +1622,16 @@ public sealed class EditorViewModel : ObservableObject
                 Height = Math.Max(0.5, stroke.Thickness),
                 FitToCurve = stroke.SmoothLines,
                 IsHighlighter = stroke.Tool == EditorToolKind.Highlighter,
+                IgnorePressure = stroke.Tool == EditorToolKind.Highlighter,
             };
+
+            if (stroke.Tool == EditorToolKind.Highlighter)
+            {
+                drawingAttributes.StylusTip = StylusTip.Rectangle;
+                drawingAttributes.Width = Math.Max(4, stroke.Thickness * 0.42);
+                drawingAttributes.Height = Math.Max(14, stroke.Thickness * 1.95);
+                drawingAttributes.StylusTipTransform = new Matrix(1, -0.12, 0, 1, 0, 0);
+            }
 
             var restoredStroke = new Stroke(stylusPoints)
             {
@@ -1307,6 +1729,7 @@ public sealed class EditorViewModel : ObservableObject
     private void RaiseWorkspaceStatePropertiesChanged()
     {
         RaisePropertyChanged(nameof(HasDocument));
+        RaisePropertyChanged(nameof(CanPanPageWithTouch));
         RaisePropertyChanged(nameof(HasUnsavedChanges));
         RaisePropertyChanged(nameof(HasDocumentLoadError));
         RaisePropertyChanged(nameof(HasCurrentPageRenderError));
@@ -1318,6 +1741,7 @@ public sealed class EditorViewModel : ObservableObject
         RaisePropertyChanged(nameof(CanGoToPreviousPage));
         RaisePropertyChanged(nameof(CanGoToNextPage));
         RaisePropertyChanged(nameof(ShowFullscreenTrigger));
+        RaisePropertyChanged(nameof(CurrentPageHasNativeText));
     }
 
     private void RaisePageScalePropertiesChanged()
@@ -1574,6 +1998,11 @@ public sealed class EditorViewModel : ObservableObject
 
     private void UpdateCurrentPageLayoutMetrics(ImageSource? image)
     {
+        if (CurrentPageNumber > 0 && TryGetPageLayoutMetrics(CurrentPageNumber, out var existingLayoutWidth, out var existingLayoutHeight) && existingLayoutWidth > 0 && existingLayoutHeight > 0)
+        {
+            return;
+        }
+
         if (image is not BitmapSource bitmapSource || bitmapSource.PixelWidth <= 0 || bitmapSource.PixelHeight <= 0)
         {
             SetPageLayoutMetrics(CurrentPageNumber, 0, 0);
@@ -1584,15 +2013,33 @@ public sealed class EditorViewModel : ObservableObject
         SetPageLayoutMetrics(CurrentPageNumber, bitmapSource.PixelWidth / scale, bitmapSource.PixelHeight / scale);
     }
 
+    private void SeedPageLayoutMetrics(PdfDocumentInfo document)
+    {
+        if (document.PageLayouts is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < document.PageLayouts.Count; index++)
+        {
+            var layout = document.PageLayouts[index];
+            _pageDocumentLayoutMetrics[index + 1] = (layout.Width, layout.Height);
+            SetPageLayoutMetrics(index + 1, layout.Width, layout.Height);
+            SetPageNativeTextState(index + 1, layout.HasNativeText);
+        }
+    }
+
     private bool ApplyPageLayoutMetrics(int pageNumber)
     {
         if (TryGetPageLayoutMetrics(pageNumber, out var layoutWidth, out var layoutHeight))
         {
             CurrentPageLayoutWidth = layoutWidth;
             CurrentPageLayoutHeight = layoutHeight;
+            ApplyPageNativeTextState(pageNumber);
             return true;
         }
 
+        CurrentPageHasNativeText = false;
         return false;
     }
 
@@ -1617,6 +2064,32 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
+    private void SetPageNativeTextState(int pageNumber, bool hasNativeText)
+    {
+        if (pageNumber < 1)
+        {
+            return;
+        }
+
+        _pageHasNativeText[pageNumber] = hasNativeText;
+
+        if (pageNumber == CurrentPageNumber)
+        {
+            CurrentPageHasNativeText = hasNativeText;
+        }
+    }
+
+    private void ApplyPageNativeTextState(int pageNumber)
+    {
+        if (_pageHasNativeText.TryGetValue(pageNumber, out var hasNativeText))
+        {
+            CurrentPageHasNativeText = hasNativeText;
+            return;
+        }
+
+        CurrentPageHasNativeText = false;
+    }
+
     private bool TryGetPageLayoutMetrics(int pageNumber, out double layoutWidth, out double layoutHeight)
     {
         if (_pageLayoutMetrics.TryGetValue(pageNumber, out var metrics))
@@ -1630,6 +2103,22 @@ public sealed class EditorViewModel : ObservableObject
         layoutHeight = 0;
         return false;
     }
+
+    private bool TryGetDocumentPageLayoutMetrics(int pageNumber, out double layoutWidth, out double layoutHeight)
+    {
+        if (_pageDocumentLayoutMetrics.TryGetValue(pageNumber, out var metrics))
+        {
+            layoutWidth = metrics.LayoutWidth;
+            layoutHeight = metrics.LayoutHeight;
+            return true;
+        }
+
+        layoutWidth = 0;
+        layoutHeight = 0;
+        return false;
+    }
+
+    private sealed record PdfTextSelectionState(string Text, IReadOnlyList<Rect> HighlightBounds, Size DisplaySize);
 
     private static void RunOnUiThread(Action action)
     {

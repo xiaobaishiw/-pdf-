@@ -1,7 +1,7 @@
-using InkboardPdfStudio.Tests;
-using InkboardPdfStudio.ViewModels;
 using InkboardPdfStudio.Models;
 using InkboardPdfStudio.Services.Documents;
+using InkboardPdfStudio.Tests;
+using InkboardPdfStudio.ViewModels;
 
 namespace InkboardPdfStudio.Tests.ViewModels;
 
@@ -16,14 +16,14 @@ public static class MainWindowViewModelTests
 
     private static void Constructor_ShouldStartOnHomeView()
     {
-        var viewModel = new MainWindowViewModel(new HomeViewModel(), TestEditorViewModelFactory.Create());
+        var viewModel = new MainWindowViewModel(new HomeViewModel(), TestEditorViewModelFactory.Create(), sessionStore: new EmptyDocumentSessionStore());
 
         TestAssert.Same(viewModel.Home, viewModel.CurrentViewModel);
     }
 
     private static void OpenEditor_ShouldSwitchToEditorView()
     {
-        var viewModel = new MainWindowViewModel(new HomeViewModel(), TestEditorViewModelFactory.Create());
+        var viewModel = new MainWindowViewModel(new HomeViewModel(), TestEditorViewModelFactory.Create(), sessionStore: new EmptyDocumentSessionStore());
 
         viewModel.OpenEditor();
 
@@ -42,7 +42,7 @@ public static class MainWindowViewModelTests
         var home = new HomeViewModel(recentDocumentsService: recentDocumentsService);
         var editor = TestEditorViewModelFactory.Create();
         editor.SetRecentDocumentsService(recentDocumentsService);
-        var viewModel = new MainWindowViewModel(home, editor);
+        var viewModel = new MainWindowViewModel(home, editor, sessionStore: new EmptyDocumentSessionStore());
 
         editor.OpenDocument("C:\\docs\\proposal.pdf");
         index++;
@@ -56,5 +56,14 @@ public static class MainWindowViewModelTests
         TestAssert.Equal(1, home.RecentDocuments.Count);
         TestAssert.Equal("proposal.pdf", home.RecentDocuments[0].Title);
         TestAssert.Equal("今天 09:35", home.RecentDocuments[0].OpenedLabel);
+    }
+
+    private sealed class EmptyDocumentSessionStore : IDocumentSessionStore
+    {
+        public DocumentTabSessionSnapshot? Load() => null;
+
+        public void Save(DocumentTabSessionSnapshot snapshot)
+        {
+        }
     }
 }

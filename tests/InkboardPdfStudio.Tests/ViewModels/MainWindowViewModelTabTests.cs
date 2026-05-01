@@ -16,10 +16,12 @@ public static class MainWindowViewModelTabTests
         OpenDocument_ShouldReuseExistingTabForSamePath();
         CloseLastTab_ShouldReturnToHomeView();
         RestoreSession_ShouldReopenTabsAndReactivateLastDocument();
+        TabNavigationCommands_ShouldCycleBetweenOpenTabs();
+        ActivateTabCommand_ShouldJumpToAnIndexedTab();
     }
 
     private static MainWindowViewModel CreateViewModel()
-        => new(new HomeViewModel(), TestEditorViewModelFactory.Create());
+        => new(new HomeViewModel(), TestEditorViewModelFactory.Create(), sessionStore: new EmptyDocumentSessionStore());
 
     private static void MainWindowViewModel_ShouldExposeDocumentTabsAndActiveTab()
     {
@@ -35,6 +37,9 @@ public static class MainWindowViewModelTabTests
         TestAssert.True(type.GetProperty("ActiveTab", BindingFlags.Instance | BindingFlags.Public) is not null, "MainWindowViewModel should expose the currently active tab.");
         TestAssert.True(type.GetMethod("OpenDocument", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null) is not null, "MainWindowViewModel should expose OpenDocument(string).");
         TestAssert.True(type.GetMethods(BindingFlags.Instance | BindingFlags.Public).Any(method => method.Name == "CloseTab" && method.GetParameters().Length == 1), "MainWindowViewModel should expose a one-parameter CloseTab method.");
+        TestAssert.True(type.GetProperty("NextTabCommand", BindingFlags.Instance | BindingFlags.Public) is not null, "MainWindowViewModel should expose a next-tab command for Ctrl+Tab.");
+        TestAssert.True(type.GetProperty("PreviousTabCommand", BindingFlags.Instance | BindingFlags.Public) is not null, "MainWindowViewModel should expose a previous-tab command for Ctrl+Shift+Tab.");
+        TestAssert.True(type.GetProperty("ActivateTabCommand", BindingFlags.Instance | BindingFlags.Public) is not null, "MainWindowViewModel should expose a tab-index command for Ctrl+1 through Ctrl+9.");
     }
 
     private static void OpenDocument_ShouldReuseExistingTabForSamePath()
@@ -101,6 +106,41 @@ public static class MainWindowViewModelTabTests
         }
     }
 
+    private static void TabNavigationCommands_ShouldCycleBetweenOpenTabs()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.OpenDocument(@"C:\docs\first.pdf");
+        viewModel.OpenDocument(@"C:\docs\second.pdf");
+        viewModel.OpenDocument(@"C:\docs\third.pdf");
+
+        TestAssert.Equal("third.pdf", viewModel.ActiveTab?.Title);
+
+        viewModel.NextTabCommand.Execute(null);
+        TestAssert.Equal("first.pdf", viewModel.ActiveTab?.Title);
+
+        viewModel.PreviousTabCommand.Execute(null);
+        TestAssert.Equal("third.pdf", viewModel.ActiveTab?.Title);
+    }
+
+    private static void ActivateTabCommand_ShouldJumpToAnIndexedTab()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.OpenDocument(@"C:\docs\first.pdf");
+        viewModel.OpenDocument(@"C:\docs\second.pdf");
+        viewModel.OpenDocument(@"C:\docs\third.pdf");
+
+        viewModel.ActivateTabCommand.Execute("1");
+        TestAssert.Equal("first.pdf", viewModel.ActiveTab?.Title);
+
+        viewModel.ActivateTabCommand.Execute("2");
+        TestAssert.Equal("second.pdf", viewModel.ActiveTab?.Title);
+
+        viewModel.ActivateTabCommand.Execute("9");
+        TestAssert.Equal("third.pdf", viewModel.ActiveTab?.Title);
+    }
+
     private static IReadOnlyList<object> GetDocumentTabs(MainWindowViewModel viewModel)
     {
         var property = typeof(MainWindowViewModel).GetProperty("DocumentTabs", BindingFlags.Instance | BindingFlags.Public);
@@ -119,5 +159,14 @@ public static class MainWindowViewModelTabTests
         TestAssert.True(property is not null, "ActiveTab must exist before tab behavior can be validated.");
 
         return property!.GetValue(viewModel);
+    }
+
+    private sealed class EmptyDocumentSessionStore : IDocumentSessionStore
+    {
+        public DocumentTabSessionSnapshot? Load() => null;
+
+        public void Save(DocumentTabSessionSnapshot snapshot)
+        {
+        }
     }
 }

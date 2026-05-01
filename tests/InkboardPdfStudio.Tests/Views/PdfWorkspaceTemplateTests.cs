@@ -9,14 +9,21 @@ public static class PdfWorkspaceTemplateTests
     {
         PdfWorkspace_ShouldUseTheRenderedPageImageInsteadOfWebView2();
         PdfWorkspace_ShouldExposeAFixedFloatingPager();
-        PdfWorkspace_ShouldExposeASelectedTextOverlay();
+        PdfWorkspace_ShouldRenderSelectedTextHighlightsAsPlainFill();
+        PdfWorkspace_ShouldExposeCopyShortcutForSelectedText();
+        PdfWorkspace_ShouldExposeCtrlWheelZoomAndUndoRedoHooks();
+        PdfWorkspace_ShouldNotRenderWorkspacePlaceholderLayer();
+        PdfWorkspace_ShouldStillProbeNativeTextForTheCursorHint();
         PdfWorkspace_ShouldExposeCommentAnnotations();
         PdfWorkspace_ShouldExposeShapeAnnotations();
         PdfWorkspace_ShouldExposeLassoSelectionLayer();
-        PdfWorkspace_ShouldAllowSelectedTextOverlayScrollWithMouseWheel();
+        PdfWorkspace_ShouldRouteLassoSelectionIntoTheHandwritingLayer();
+        PdfWorkspace_ShouldDragSelectedLassoContentInsteadOfStartingANewLasso();
+        PdfWorkspace_ShouldResizeSelectedLassoInkWithCornerHandles();
         PdfWorkspace_ShouldRenderSelectionHighlightRects();
         PdfWorkspace_ShouldHostTheHandwritingLayerAboveThePageImage();
-        PdfWorkspace_ShouldGateRecognitionSelectionByToolbarMode();
+        PdfWorkspace_ShouldGateTextSelectionByNativeTextAvailability();
+        PdfWorkspace_ShouldExposeTouchHandlersAndTouchPanMode();
         PdfWorkspace_ShouldRemoveTheOuterWorkspaceInset();
     }
 
@@ -103,29 +110,107 @@ public static class PdfWorkspaceTemplateTests
             "The old bottom-page buttons should be removed.");
     }
 
-    private static void PdfWorkspace_ShouldExposeASelectedTextOverlay()
+    private static void PdfWorkspace_ShouldRenderSelectedTextHighlightsAsPlainFill()
+    {
+        var document = LoadPdfWorkspaceDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+
+        TestAssert.True(
+            document.Descendants(ns + "Canvas").Any(canvas =>
+                (string?)canvas.Attribute(xNs + "Name") == "SelectionLayer" &&
+                (string?)canvas.Attribute("Panel.ZIndex") == "12"),
+            "The workspace should keep the selected-text highlight layer above the page image.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Border").Any(border =>
+                (string?)border.Attribute("Background") == "#704F7FD8" &&
+                (string?)border.Attribute("CornerRadius") == "2" &&
+                border.Attribute("BorderBrush") is null &&
+                border.Attribute("BorderThickness") is null),
+            "The selected-text highlight should render as a plain fill without an outline.");
+    }
+
+    private static void PdfWorkspace_ShouldExposeCopyShortcutForSelectedText()
     {
         var document = LoadPdfWorkspaceDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         TestAssert.True(
-            document.Descendants().Any(border =>
-                border.Name.LocalName == "Border" &&
-                (string?)border.Attribute("HorizontalAlignment") == "Left" &&
-                (string?)border.Attribute("VerticalAlignment") == "Bottom" &&
-                (string?)border.Attribute("Panel.ZIndex") == "21"),
-            "The workspace should expose a small floating overlay for selected text.");
+            document.Descendants(ns + "KeyBinding").Any(binding =>
+                (string?)binding.Attribute("Key") == "C" &&
+                (string?)binding.Attribute("Modifiers") == "Ctrl" &&
+                (string?)binding.Attribute("Command") == "{Binding CopySelectedTextCommand}"),
+            "The PDF workspace should bind Ctrl+C to the current native text selection.");
+    }
+
+    private static void PdfWorkspace_ShouldExposeCtrlWheelZoomAndUndoRedoHooks()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+
+        var source = File.ReadAllText(path);
 
         TestAssert.True(
-            document.Descendants(ns + "TextBox").Any(text =>
-                (string?)text.Attribute("Text") == "{Binding SelectedText, Mode=OneWay}"),
-            "The selected-text overlay should bind directly to the SelectedText property in a selectable text box.");
+            source.Contains("PreviewMouseWheel", StringComparison.Ordinal) &&
+            source.Contains("Keyboard.Modifiers", StringComparison.Ordinal) &&
+            source.Contains("ZoomIn()", StringComparison.Ordinal) &&
+            source.Contains("ZoomOut()", StringComparison.Ordinal),
+            "The workspace should still zoom only when Ctrl is held.");
 
         TestAssert.True(
-            document.Descendants(ns + "TextBox").Any(text =>
-                (string?)text.Attribute("IsReadOnly") == "True" &&
-                (string?)text.Attribute("VerticalScrollBarVisibility") == "Auto"),
-            "The selected-text overlay should be read-only and scrollable.");
+            source.Contains("public void Undo()", StringComparison.Ordinal) &&
+            source.Contains("public void Redo()", StringComparison.Ordinal) &&
+            source.Contains("public bool CanUndo", StringComparison.Ordinal) &&
+            source.Contains("public bool CanRedo", StringComparison.Ordinal),
+            "The workspace should expose undo/redo hooks for routed keyboard commands.");
+    }
+
+    private static void PdfWorkspace_ShouldNotRenderWorkspacePlaceholderLayer()
+    {
+        var document = LoadPdfWorkspaceDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        TestAssert.True(
+            !document.Descendants(ns + "Border").Any(border =>
+                (string?)border.Attribute("Background") == "#F8FAFD"),
+            "The workspace should not render the loading placeholder layer.");
+
+        TestAssert.True(
+            !document.Descendants(ns + "ProgressBar").Any(),
+            "The workspace should not render a loading progress bar.");
+    }
+
+    private static void PdfWorkspace_ShouldStillProbeNativeTextForTheCursorHint()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("HasTextAtAsync", StringComparison.Ordinal),
+            "The workspace should still probe native text for the cursor hint.");
     }
 
     private static void PdfWorkspace_ShouldExposeCommentAnnotations()
@@ -235,9 +320,8 @@ public static class PdfWorkspaceTemplateTests
             "Lasso clicks should be routed to a real selection routine.");
     }
 
-    private static void PdfWorkspace_ShouldAllowSelectedTextOverlayScrollWithMouseWheel()
+    private static void PdfWorkspace_ShouldRouteLassoSelectionIntoTheHandwritingLayer()
     {
-        var document = LoadPdfWorkspaceDocument();
         var path = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
             "..",
@@ -254,21 +338,96 @@ public static class PdfWorkspaceTemplateTests
         var source = File.ReadAllText(path);
 
         TestAssert.True(
-            document.Descendants()
-                .Any(element => element.Name.LocalName == "TextBox" && (string?)element.Attribute("PreviewMouseWheel") == "SelectedTextBox_PreviewMouseWheel"),
-            "The selected-text box should wire a dedicated wheel handler so long selections can be scrolled.");
+            source.Contains("HandwritingSurface.SelectStrokesInsideLasso", StringComparison.Ordinal),
+            "The workspace lasso should select hand-drawn strokes as well as annotations.");
 
         TestAssert.True(
-            source.Contains("SelectedTextBox_PreviewMouseWheel", StringComparison.Ordinal) &&
-            source.Contains("ScrollToLine", StringComparison.Ordinal) &&
-            source.Contains("GetFirstVisibleLineIndex", StringComparison.Ordinal),
-            "The selected-text wheel handler should scroll by line instead of relying on the outer viewer.");
+            source.Contains("HandwritingSurface.ClearInkSelection", StringComparison.Ordinal),
+            "Starting a new lasso should clear the previous ink selection.");
+
+        TestAssert.True(
+            source.Contains("var completedLasso = _lassoPoints.ToArray()", StringComparison.Ordinal) &&
+            source.Contains("ClearLassoDraftVisual();", StringComparison.Ordinal),
+            "Finishing a lasso should use a stable point snapshot and then remove the draft outline.");
+    }
+
+    private static void PdfWorkspace_ShouldDragSelectedLassoContentInsteadOfStartingANewLasso()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("_isMovingLassoSelection", StringComparison.Ordinal),
+            "The workspace should track a second lasso state for dragging the current selection.");
+
+        TestAssert.True(
+            source.Contains("IsLassoSelectionHit", StringComparison.Ordinal) &&
+            source.Contains("HandwritingSurface.IsPointOverSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("IsSelectedAnnotationAt", StringComparison.Ordinal),
+            "Pointer down in an existing lasso selection should be detected before starting a new lasso path.");
+
+        TestAssert.True(
+            source.Contains("HandwritingSurface.MoveSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("MoveSelectedAnnotations", StringComparison.Ordinal),
+            "Dragging a lasso selection should move both selected ink strokes and selected annotations.");
+    }
+
+    private static void PdfWorkspace_ShouldResizeSelectedLassoInkWithCornerHandles()
+    {
+        var document = LoadPdfWorkspaceDocument();
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            !document.Descendants().Any(border => (string?)border.Attribute(xNs + "Name") == "LassoSelectionBounds"),
+            "The workspace should not add a second inner lasso bounds box when the dashed outline already exists.");
+
+        TestAssert.True(
+            document.Descendants().Count(border =>
+                ((string?)border.Attribute("Style")) == "{StaticResource LassoResizeHandleStyle}") >= 4,
+            "The workspace should expose corner handles for resizing selected lasso ink.");
+
+        TestAssert.True(
+            source.Contains("_isScalingLassoSelection", StringComparison.Ordinal) &&
+            source.Contains("IsLassoResizeHandleHit", StringComparison.Ordinal),
+            "Pointer down on a lasso resize handle should enter a dedicated scaling state.");
+
+        TestAssert.True(
+            source.Contains("HandwritingSurface.ScaleSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("UpdateLassoSelectionHandlesVisual", StringComparison.Ordinal),
+            "Dragging a lasso resize handle should scale selected ink strokes and refresh the resize handles.");
     }
 
     private static void PdfWorkspace_ShouldRenderSelectionHighlightRects()
     {
         var document = LoadPdfWorkspaceDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
 
         TestAssert.True(
             document.Descendants(ns + "ItemsControl").Any(items =>
@@ -276,8 +435,12 @@ public static class PdfWorkspaceTemplateTests
             "The workspace should render selected text through a dedicated highlight collection.");
 
         TestAssert.True(
-            document.Descendants(ns + "Canvas").Any(),
-            "The workspace should provide a canvas-based highlight layer for text fragments.");
+            !document.Descendants(ns + "Canvas").Any(canvas => (string?)canvas.Attribute(xNs + "Name") == "SelectionDraftLayer"),
+            "The workspace should not keep the old drag-selection frame layer.");
+
+        TestAssert.True(
+            !document.Descendants(ns + "Border").Any(border => (string?)border.Attribute(xNs + "Name") == "SelectionDraft"),
+            "The workspace should not render a boxed selection draft.");
     }
 
     private static void PdfWorkspace_ShouldHostTheHandwritingLayerAboveThePageImage()
@@ -289,7 +452,7 @@ public static class PdfWorkspaceTemplateTests
             "The PDF workspace should host the handwriting layer above the rendered page image.");
     }
 
-    private static void PdfWorkspace_ShouldGateRecognitionSelectionByToolbarMode()
+    private static void PdfWorkspace_ShouldGateTextSelectionByNativeTextAvailability()
     {
         var path = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -307,12 +470,51 @@ public static class PdfWorkspaceTemplateTests
         var source = File.ReadAllText(path);
 
         TestAssert.True(
-            source.Contains("IsRecognitionModeEnabled"),
-            "The PDF workspace should explicitly check the recognition-mode toggle before starting a selection.");
+            source.Contains("SelectTextAsync"),
+            "The PDF workspace should still route drag-selection into the text selection service.");
 
         TestAssert.True(
-            source.Contains("SelectTextAsync") && source.Contains("IsRecognitionModeEnabled"),
-            "Recognition text extraction should be gated by the toolbar mode, not always executed.");
+            source.Contains("HasTextAtAsync", StringComparison.Ordinal),
+            "Select should probe the native text layer at the pointer position before starting text selection.");
+    }
+
+    private static void PdfWorkspace_ShouldExposeTouchHandlersAndTouchPanMode()
+    {
+        var document = LoadPdfWorkspaceDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            document.Descendants(ns + "ScrollViewer").Any(scrollViewer => (string?)scrollViewer.Attribute("PanningMode") == "None"),
+            "Touch panning should start disabled and be enabled only when the Select tool can pan a page.");
+
+        TestAssert.True(
+            document.Descendants().Any(element =>
+                element.Name.LocalName == "Grid" &&
+                (string?)element.Attribute(xNs + "Name") == "PageStage" &&
+                (string?)element.Attribute("PreviewTouchDown") == "PageStage_PreviewTouchDown" &&
+                (string?)element.Attribute("PreviewTouchMove") == "PageStage_PreviewTouchMove" &&
+                (string?)element.Attribute("PreviewTouchUp") == "PageStage_PreviewTouchUp"),
+            "The PDF page stage should wire touch input so comment, shape, lasso, and text selection can work on touch.");
+
+        TestAssert.True(
+            source.Contains("UpdateTouchPanningMode", StringComparison.Ordinal) &&
+            source.Contains("CurrentPageHasNativeText", StringComparison.Ordinal),
+            "The page workspace code-behind should derive touch panning from the selected tool and the page's native text flag.");
     }
 
     private static void PdfWorkspace_ShouldRemoveTheOuterWorkspaceInset()

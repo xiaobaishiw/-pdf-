@@ -14,11 +14,13 @@ public static class RibbonToolbarTemplateTests
         RibbonToolbar_ShouldMoveAnnotationToolsToTheCommentTab();
         RibbonToolbar_ShouldWireAnnotationToolsToSelectToolCommand();
         RibbonToolbar_ShouldBindTheExistingOcrButtonToRecognitionModeToggle();
+        RibbonToolbar_ShouldLabelTheEraserAsStrokeErasing();
         RibbonToolbar_ShouldCollapseThePanelRowToContentHeight();
         RibbonToolbar_ShouldRemoveTheGapBetweenTabsAndThePanel();
         RibbonToolbar_ShouldExposeTabPanelPlaceholders();
         RibbonToolbar_ShouldUseImageAssetsForTheTopStartPanel();
         RibbonToolbar_ShouldBindTheSaveAndMergeCommands();
+        RibbonToolbar_ShouldExposeUndoAndRedoButtonsInTheEditTab();
     }
 
     private static XDocument LoadRibbonToolbarDocument()
@@ -132,6 +134,14 @@ public static class RibbonToolbarTemplateTests
                         (string?)setter.Attribute("Property") == "Background" &&
                         (string?)setter.Attribute("Value") == "{DynamicResource AppSoftBlueBrush}")),
             "The selected tab should use the light blue theme color.");
+
+        TestAssert.True(
+            ribbonTabStyle.Descendants(stylesNs + "Trigger")
+                .Any(trigger => (string?)trigger.Attribute("Property") == "IsChecked"
+                    && trigger.Descendants(stylesNs + "Setter").Any(setter =>
+                        (string?)setter.Attribute("Property") == "BorderThickness" &&
+                        (string?)setter.Attribute("Value") == "4")),
+            "The selected tab should use a thicker border so the active state is obvious.");
 
         TestAssert.True(
             !ribbonTabStyle.Descendants(stylesNs + "Trigger").Any(trigger =>
@@ -278,6 +288,20 @@ public static class RibbonToolbarTemplateTests
             "The OCR button should show an active light-blue state while recognition mode is enabled.");
     }
 
+    private static void RibbonToolbar_ShouldLabelTheEraserAsStrokeErasing()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        TestAssert.True(
+            document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "\u64A4\u9664\u7B14\u753B"),
+            "The eraser tool should be labeled as stroke erasing.");
+
+        TestAssert.True(
+            !document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "\u6A61\u76AE"),
+            "The old eraser label should not remain visible in the ribbon.");
+    }
+
     private static void RibbonToolbar_ShouldCollapseThePanelRowToContentHeight()
     {
         var document = LoadRibbonToolbarDocument();
@@ -417,5 +441,21 @@ public static class RibbonToolbarTemplateTests
         TestAssert.True(
             ((string?)mergeButton.Attribute("Command") ?? string.Empty).Contains("MergeDocumentCommand"),
             "The merge button should call the new handwriting-aware merge command.");
+    }
+
+    private static void RibbonToolbar_ShouldExposeUndoAndRedoButtonsInTheEditTab()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button =>
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains("ApplicationCommands.Undo")),
+            "The Edit tab should expose a real undo button.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button =>
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains("ApplicationCommands.Redo")),
+            "The Edit tab should expose a real redo button.");
     }
 }

@@ -22,9 +22,9 @@ public sealed class ShapeAnnotationViewModel : ObservableObject
 
     public int PageNumber { get; }
 
-    public double BaseX { get; }
+    public double BaseX { get; private set; }
 
-    public double BaseY { get; }
+    public double BaseY { get; private set; }
 
     public double BaseWidth { get; }
 
@@ -80,5 +80,16 @@ public sealed class ShapeAnnotationViewModel : ObservableObject
         Y = BaseY * scale;
         Width = BaseWidth * scale;
         Height = BaseHeight * scale;
+    }
+
+    public void MoveByDisplayDelta(Vector displayDelta, double pageScale, Size basePageSize)
+    {
+        var scale = pageScale > 0 ? pageScale : 1.0;
+        var maxBaseX = Math.Max(0, basePageSize.Width - BaseWidth);
+        var maxBaseY = Math.Max(0, basePageSize.Height - BaseHeight);
+
+        BaseX = Math.Clamp(BaseX + (displayDelta.X / scale), 0, maxBaseX);
+        BaseY = Math.Clamp(BaseY + (displayDelta.Y / scale), 0, maxBaseY);
+        UpdateDisplayBounds(scale);
     }
 }

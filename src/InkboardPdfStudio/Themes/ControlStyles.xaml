@@ -68,7 +68,8 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource AppInkBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#B7D0F2" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#AFCBEF" />
+                            <Setter TargetName="Chrome" Property="BorderThickness" Value="4" />
                             <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSoftBlueBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">

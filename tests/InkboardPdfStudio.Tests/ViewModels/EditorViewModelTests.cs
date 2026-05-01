@@ -16,9 +16,11 @@ public static class EditorViewModelTests
     {
         ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool();
         RecognitionMode_ShouldDefaultOffAndToggleFromExistingToolbarAction();
+        SelectTool_ShouldDriveTouchPanningState();
         RibbonTabSelection_ShouldDefaultToStart();
         RibbonTabSelection_ShouldChangeWhenSelected();
         ToggleFullscreen_ShouldExposeTriggerState();
+        EscapeCommand_ShouldCloseSettingsAndExitFullscreen();
         ToggleThumbnailSidebar_ShouldHideAndRestoreSidebar();
         MoveToolbar_ShouldUpdateDockState();
         ToolbarDockState_ShouldBePubliclySettable();
@@ -28,9 +30,10 @@ public static class EditorViewModelTests
         EnsureInitialDocumentLoadedAsync_ShouldExposeFailureState();
         SelectPage_ShouldUpdateActiveThumbnailAndCurrentPageImage();
         OpenDocumentFromDialog_ShouldReplaceCurrentDocument();
-        SelectTextAsync_ShouldNotCopySelectedTextAutomatically();
-        SelectTextAsync_WhenTextLayerIsEmpty_ShouldFallBackToOfflineOcr();
+        SelectTextAsync_ShouldCopyOnlyTheCurrentPageSelection();
+        SelectTextAsync_WhenTextLayerIsEmpty_ShouldNotUseOfflineOcr();
         SelectTextAsync_ShouldReanchorHighlightsWhenPageScaleChanges();
+        HasTextAtAsync_ShouldProbeTheNativeTextLayerWithoutChangingSelectionState();
     }
 
     private static void ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool()
@@ -87,6 +90,28 @@ public static class EditorViewModelTests
         TestAssert.True(!viewModel.IsRecognitionModeEnabled, "The same OCR button should toggle recognition mode back off.");
     }
 
+    private static void SelectTool_ShouldDriveTouchPanningState()
+    {
+        var viewModel = new EditorViewModel(
+            new StubPdfDocumentServiceWithNativeTextState(),
+            new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(),
+            new StubPdfPageImageService());
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        TestAssert.True(viewModel.CurrentPageHasNativeText, "The first page should report native text.");
+        TestAssert.True(viewModel.CanPanPageWithTouch, "Select should keep touch panning available for blank-space drag.");
+
+        viewModel.SelectPage(2);
+        TestAssert.True(!viewModel.CurrentPageHasNativeText, "The second page should not report native text.");
+        TestAssert.True(viewModel.CanPanPageWithTouch, "Select should keep touch panning available even on a page without native text.");
+
+        viewModel.SelectTool(EditorToolKind.Pen);
+        TestAssert.True(!viewModel.CanPanPageWithTouch, "Any non-Select tool should disable touch panning.");
+    }
+
     private static void RibbonTabSelection_ShouldDefaultToStart()
     {
         var viewModel = CreateViewModel();
@@ -111,6 +136,22 @@ public static class EditorViewModelTests
 
         TestAssert.True(viewModel.IsFullscreenFocusMode);
         TestAssert.True(viewModel.ShowFullscreenTrigger);
+    }
+
+    private static void EscapeCommand_ShouldCloseSettingsAndExitFullscreen()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.OpenSettings();
+        viewModel.EscapeCommand.Execute(null);
+
+        TestAssert.True(!viewModel.IsSettingsOpen);
+
+        viewModel.ToggleFullscreen();
+        viewModel.EscapeCommand.Execute(null);
+
+        TestAssert.True(!viewModel.IsFullscreenFocusMode);
+        TestAssert.True(!viewModel.ShowFullscreenTrigger);
     }
 
     private static void ToggleThumbnailSidebar_ShouldHideAndRestoreSidebar()
@@ -236,7 +277,7 @@ public static class EditorViewModelTests
             "OpenDocumentFromDialog should keep the thumbnail previews populated.");
     }
 
-    private static void SelectTextAsync_ShouldNotCopySelectedTextAutomatically()
+    private static void SelectTextAsync_ShouldCopyOnlyTheCurrentPageSelection()
     {
         var clipboardService = new StubClipboardService();
         var selectionService = new StubPdfTextSelectionService(
@@ -264,12 +305,28 @@ public static class EditorViewModelTests
             .GetResult();
 
         TestAssert.Equal("Inkboard PDF Studio", selectedText);
-        TestAssert.Equal(string.Empty, clipboardService.LastCopiedText);
+        TestAssert.True(viewModel.CopySelectedTextCommand.CanExecute(null));
+        viewModel.CopySelectedTextCommand.Execute(null);
+        TestAssert.Equal("Inkboard PDF Studio", clipboardService.LastCopiedText);
         TestAssert.Equal(2, viewModel.SelectedTextHighlights.Count);
         TestAssert.Equal(new Rect(24, 32, 112, 18), viewModel.SelectedTextHighlights[0]);
+
+        viewModel.SelectPage(2);
+
+        TestAssert.True(!viewModel.CopySelectedTextCommand.CanExecute(null));
+        viewModel.CopySelectedTextCommand.Execute(null);
+        TestAssert.Equal("Inkboard PDF Studio", clipboardService.LastCopiedText);
+        TestAssert.Equal(string.Empty, viewModel.SelectedText);
+        TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
+
+        viewModel.SelectPage(1);
+
+        TestAssert.Equal("Inkboard PDF Studio", viewModel.SelectedText);
+        TestAssert.Equal(2, viewModel.SelectedTextHighlights.Count);
+        TestAssert.True(viewModel.CopySelectedTextCommand.CanExecute(null));
     }
 
-    private static void SelectTextAsync_WhenTextLayerIsEmpty_ShouldFallBackToOfflineOcr()
+    private static void SelectTextAsync_WhenTextLayerIsEmpty_ShouldNotUseOfflineOcr()
     {
         var ocrService = new StubPdfOcrService(
             new PdfTextSelectionResult(
@@ -294,9 +351,9 @@ public static class EditorViewModelTests
             .GetAwaiter()
             .GetResult();
 
-        TestAssert.Equal("OCR recognized text", selectedText);
-        TestAssert.Equal(1, viewModel.SelectedTextHighlights.Count);
-        TestAssert.Equal(new Rect(28, 36, 140, 20), viewModel.SelectedTextHighlights[0]);
+        TestAssert.Equal(string.Empty, selectedText);
+        TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
+        TestAssert.Equal(0, ocrService.CallCount);
     }
 
     private static void SelectTextAsync_ShouldReanchorHighlightsWhenPageScaleChanges()
@@ -313,7 +370,7 @@ public static class EditorViewModelTests
             new StubPdfDocumentService(),
             new StubPdfFileDialogService(null),
             new StubPdfThumbnailService(),
-            new ScalingPdfPageImageService(),
+            new StubPdfPageImageService(),
             selectionService,
             new StubPdfOcrService(PdfTextSelectionResult.Empty));
 
@@ -334,6 +391,41 @@ public static class EditorViewModelTests
         TestAssert.Equal(new Rect(34.5, 34.5, 69, 34.5), viewModel.SelectedTextHighlights[0]);
     }
 
+    private static void HasTextAtAsync_ShouldProbeTheNativeTextLayerWithoutChangingSelectionState()
+    {
+        var selectionService = new RegionAwarePdfTextSelectionService(
+            new Rect(80, 80, 60, 30),
+            "Native text");
+
+        var viewModel = new EditorViewModel(
+            new StubPdfDocumentServiceWithNativeTextState(),
+            new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(),
+            new StubPdfPageImageService(),
+            selectionService,
+            new StubClipboardService());
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+
+        var blankAreaHasText = viewModel
+            .HasTextAtAsync(new Rect(0, 0, 24, 24), new Size(595, 842))
+            .GetAwaiter()
+            .GetResult();
+
+        TestAssert.True(!blankAreaHasText);
+        TestAssert.Equal(string.Empty, viewModel.SelectedText);
+        TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
+
+        var textAreaHasText = viewModel
+            .HasTextAtAsync(new Rect(86, 86, 16, 16), new Size(595, 842))
+            .GetAwaiter()
+            .GetResult();
+
+        TestAssert.True(textAreaHasText);
+        TestAssert.Equal(string.Empty, viewModel.SelectedText);
+        TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
+    }
+
     private static EditorViewModel CreateViewModel()
         => new(new StubPdfDocumentService(), new StubPdfFileDialogService(null), new StubPdfThumbnailService(), new StubPdfPageImageService());
 
@@ -348,7 +440,41 @@ public static class EditorViewModelTests
         }
 
         private static PdfDocumentInfo CreateDocument(string path, int pageCount, bool isSampleDocument)
-            => new(path, Path.GetFileName(path), pageCount, isSampleDocument);
+            => new(
+                path,
+                Path.GetFileName(path),
+                pageCount,
+                isSampleDocument,
+                Enumerable.Range(0, pageCount)
+                    .Select(_ => new PdfPageLayoutInfo(120, 120, false))
+                    .ToArray());
+    }
+
+    private sealed class StubPdfDocumentServiceWithNativeTextState : IPdfDocumentService
+    {
+        public PdfDocumentInfo LoadInitialDocument()
+            => new(
+                "C:\\samples\\acceptance-sample.pdf",
+                "acceptance-sample.pdf",
+                2,
+                true,
+                new[]
+                {
+                    new PdfPageLayoutInfo(120, 120, true),
+                    new PdfPageLayoutInfo(120, 120, false),
+                });
+
+        public PdfDocumentInfo LoadDocument(string path)
+            => new(
+                path,
+                Path.GetFileName(path),
+                2,
+                false,
+                new[]
+                {
+                    new PdfPageLayoutInfo(120, 120, true),
+                    new PdfPageLayoutInfo(120, 120, false),
+                });
     }
 
     private sealed class StubPdfThumbnailService : IPdfThumbnailService
@@ -459,6 +585,32 @@ public static class EditorViewModelTests
             => Task.FromResult(_selectionResult);
     }
 
+    private sealed class RegionAwarePdfTextSelectionService : IPdfTextSelectionService
+    {
+        private readonly Rect _textRegion;
+        private readonly PdfTextSelectionResult _selectionResult;
+
+        public RegionAwarePdfTextSelectionService(Rect textRegion, string selectedText)
+        {
+            _textRegion = textRegion;
+            _selectionResult = new PdfTextSelectionResult(
+                selectedText,
+                new[]
+                {
+                    textRegion,
+                });
+        }
+
+        public Task<string> ExtractTextAsync(PdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
+            => Task.FromResult(Intersects(selectionBounds) ? _selectionResult.Text : string.Empty);
+
+        public Task<PdfTextSelectionResult> SelectTextAsync(PdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
+            => Task.FromResult(Intersects(selectionBounds) ? _selectionResult : PdfTextSelectionResult.Empty);
+
+        private bool Intersects(Rect selectionBounds)
+            => selectionBounds.IntersectsWith(_textRegion);
+    }
+
     private sealed class StubClipboardService : IClipboardService
     {
         public string LastCopiedText { get; private set; } = string.Empty;
@@ -478,7 +630,12 @@ public static class EditorViewModelTests
             _result = result;
         }
 
+        public int CallCount { get; private set; }
+
         public Task<PdfTextSelectionResult> RecognizeAsync(ImageSource pageImage, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
-            => Task.FromResult(_result);
+        {
+            CallCount++;
+            return Task.FromResult(_result);
+        }
     }
 }

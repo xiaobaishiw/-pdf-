@@ -2,6 +2,7 @@ using System.ComponentModel;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Services.Documents;
 using System.Windows;
+using System.Windows.Input;
 
 namespace InkboardPdfStudio;
 
@@ -14,6 +15,7 @@ public partial class MainWindow : System.Windows.Window
     {
         InitializeComponent();
         DataContext = new ViewModels.MainWindowViewModel();
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, HandleSaveExecuted, HandleSaveCanExecute));
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -94,5 +96,21 @@ public partial class MainWindow : System.Windows.Window
         {
             DebugLog.WriteException("Saving window placement failed", exception);
         }
+    }
+
+    private void HandleSaveExecuted(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.MainWindowViewModel viewModel)
+        {
+            viewModel.SaveActiveDocument();
+        }
+
+        e.Handled = true;
+    }
+
+    private void HandleSaveCanExecute(object sender, CanExecuteRoutedEventArgs e)
+    {
+        e.CanExecute = DataContext is ViewModels.MainWindowViewModel viewModel && viewModel.ActiveTab?.Editor.HasDocument == true;
+        e.Handled = true;
     }
 }

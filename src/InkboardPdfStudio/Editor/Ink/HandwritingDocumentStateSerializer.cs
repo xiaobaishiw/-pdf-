@@ -19,11 +19,12 @@ public static class HandwritingDocumentStateSerializer
     {
         var options = new JsonSerializerOptions
         {
-            WriteIndented = true,
+            WriteIndented = false,
         };
 
         options.Converters.Add(new JsonStringEnumConverter());
         options.Converters.Add(new ColorJsonConverter());
+        options.Converters.Add(new HandwritingPointJsonConverter());
         return options;
     }
 
@@ -46,6 +47,47 @@ public static class HandwritingDocumentStateSerializer
                        | ((uint)value.G << 8)
                        | value.B;
             writer.WriteNumberValue(argb);
+        }
+    }
+
+    private sealed class HandwritingPointJsonConverter : JsonConverter<HandwritingPoint>
+    {
+        public override HandwritingPoint Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                throw new JsonException("HandwritingPoint must be encoded as an array.");
+            }
+
+            reader.Read();
+            var x = reader.GetDouble();
+            reader.Read();
+            var y = reader.GetDouble();
+            reader.Read();
+            var pressure = reader.GetDouble();
+
+            reader.Read();
+            if (reader.TokenType == JsonTokenType.Number)
+            {
+                _ = reader.GetInt64();
+                reader.Read();
+            }
+
+            if (reader.TokenType != JsonTokenType.EndArray)
+            {
+                throw new JsonException("Unexpected handwriting point payload.");
+            }
+
+            return new HandwritingPoint(x, y, pressure);
+        }
+
+        public override void Write(Utf8JsonWriter writer, HandwritingPoint value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            writer.WriteNumberValue(value.X);
+            writer.WriteNumberValue(value.Y);
+            writer.WriteNumberValue(value.Pressure);
+            writer.WriteEndArray();
         }
     }
 }

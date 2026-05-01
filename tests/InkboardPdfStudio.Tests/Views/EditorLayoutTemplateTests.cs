@@ -11,6 +11,7 @@ public static class EditorLayoutTemplateTests
         EditorLayout_ThumbnailCards_ShouldKeepCurrentPageBadge();
         EditorLayout_ThumbnailCards_ShouldBindRealPreviewImage();
         EditorLayout_ShouldRemoveTheBottomContentGap();
+        EditorLayout_ShouldRouteUndoAndRedoThroughTheWorkspace();
     }
 
     private static XDocument LoadEditorLayoutDocument()
@@ -105,5 +106,29 @@ public static class EditorLayoutTemplateTests
             .Single(setter => (string?)setter.Attribute("Property") == "Margin");
 
         TestAssert.Equal("10,0,10,0", (string?)marginSetter.Attribute("Value"), "The content grid should no longer keep a bottom gap under the ribbon.");
+    }
+
+    private static void EditorLayout_ShouldRouteUndoAndRedoThroughTheWorkspace()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "EditorLayout.xaml.cs"));
+
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("ApplicationCommands.Undo", StringComparison.Ordinal) &&
+            source.Contains("ApplicationCommands.Redo", StringComparison.Ordinal) &&
+            source.Contains("Workspace.Undo()", StringComparison.Ordinal) &&
+            source.Contains("Workspace.Redo()", StringComparison.Ordinal),
+            "The editor layout should route the routed undo/redo commands into the workspace control.");
     }
 }

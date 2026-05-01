@@ -1,43 +1,44 @@
 using System.IO;
 using InkboardPdfStudio.Models;
-using PDFtoImage;
-using SkiaSharp;
-using PdfRenderOptions = PDFtoImage.RenderOptions;
+using InkboardPdfStudio.Services.PdfEngine;
 
 namespace InkboardPdfStudio.Services.Documents;
 
 public sealed class PdfThumbnailService : IPdfThumbnailService
 {
     private const int TargetThumbnailWidth = 240;
+    private readonly IPdfEngine _engine;
+
+    public PdfThumbnailService()
+        : this(new CommercialPdfEngine())
+    {
+    }
+
+    public PdfThumbnailService(IPdfEngine engine)
+    {
+        _engine = engine;
+    }
 
     public async Task<IReadOnlyList<PdfThumbnailPreview>> RenderThumbnailsAsync(PdfDocumentInfo document, CancellationToken cancellationToken = default)
     {
-        var fullPath = Path.GetFullPath(document.FilePath);
-        if (!File.Exists(fullPath))
+        var engineDocument = document.EngineDocument;
+        if (engineDocument is null)
         {
-            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
-        }
+            var fullPath = Path.GetFullPath(document.FilePath);
+            if (!File.Exists(fullPath))
+            {
+                throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
+            }
 
-        var renderOptions = new PdfRenderOptions
-        {
-            Dpi = 144,
-            Width = TargetThumbnailWidth,
-            WithAspectRatio = true,
-            WithAnnotations = false,
-            BackgroundColor = SKColors.White,
-        };
+            engineDocument = _engine.OpenDocument(fullPath);
+        }
 
         var previews = new List<PdfThumbnailPreview>(document.PageCount);
         for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var previewImage = await PdfRenderGate.RunAsync(async () =>
-            {
-                using var fileStream = File.OpenRead(fullPath);
-                using var renderedBitmap = Conversion.ToImage(fileStream, new Index(pageNumber - 1), false, null, renderOptions);
-                return await PdfImageSourceConverter.ConvertToBitmapSourceAsync(renderedBitmap, cancellationToken).ConfigureAwait(false);
-            }, cancellationToken).ConfigureAwait(false);
+            var previewImage = await _engine.RenderThumbnail(engineDocument, pageNumber, TargetThumbnailWidth, cancellationToken).ConfigureAwait(false);
 
             previews.Add(new PdfThumbnailPreview(pageNumber, previewImage));
         }

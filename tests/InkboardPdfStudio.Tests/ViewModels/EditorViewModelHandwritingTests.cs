@@ -23,6 +23,7 @@ public static class EditorViewModelHandwritingTests
         CommentAnnotations_ShouldStayOnTheirPageAndBeSavedWithTheDocumentState();
         ShapeAnnotations_ShouldStayOnTheirPageAndBeSavedWithTheDocumentState();
         LassoSelection_ShouldSelectAnnotationsInsideTheLoop();
+        LassoMove_ShouldMoveSelectedAnnotationsInBaseCoordinates();
         InkAndCommentChanges_ShouldMarkTheDocumentDirtyAndClearAfterSaving();
         TryCloseDocument_ShouldSaveWhenThePromptRequestsIt();
     }
@@ -251,6 +252,60 @@ public static class EditorViewModelHandwritingTests
         TestAssert.Equal(2, selectedCount);
         TestAssert.True(viewModel.CurrentPageCommentAnnotations[0].IsSelected);
         TestAssert.True(viewModel.CurrentPageShapeAnnotations[0].IsSelected);
+    }
+
+    private static void LassoMove_ShouldMoveSelectedAnnotationsInBaseCoordinates()
+    {
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(),
+            new PdfFileDialogService(),
+            new PdfThumbnailService(),
+            new ScalingPdfPageImageService(),
+            new PdfTextSelectionService(),
+            new WindowsOfflineOcrService(),
+            new ClipboardService(),
+            new StubHandwritingPersistenceService());
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.SelectTool(EditorToolKind.Comment);
+        var comment = viewModel.AddCommentAnnotation(new Point(120, 84), "Move me")!;
+
+        viewModel.SelectTool(EditorToolKind.Shape);
+        var shape = viewModel.AddShapeAnnotation(new Rect(260, 150, 120, 80))!;
+
+        viewModel.SelectTool(EditorToolKind.Lasso);
+        viewModel.ApplyLassoSelection(
+            new[]
+            {
+                new Point(90, 50),
+                new Point(420, 50),
+                new Point(420, 320),
+                new Point(90, 320),
+            });
+
+        var originalCommentBaseX = comment.BaseX;
+        var originalCommentBaseY = comment.BaseY;
+        var originalShapeBaseX = shape.BaseX;
+        var originalShapeBaseY = shape.BaseY;
+        var scaleAtMove = viewModel.PageScale;
+
+        var movedCount = viewModel.MoveSelectedAnnotations(new Vector(30, 45));
+
+        TestAssert.Equal(2, movedCount);
+        TestAssert.True(Math.Abs((originalCommentBaseX + (30 / scaleAtMove)) - comment.BaseX) < 0.001);
+        TestAssert.True(Math.Abs((originalCommentBaseY + (45 / scaleAtMove)) - comment.BaseY) < 0.001);
+        TestAssert.True(Math.Abs((originalShapeBaseX + (30 / scaleAtMove)) - shape.BaseX) < 0.001);
+        TestAssert.True(Math.Abs((originalShapeBaseY + (45 / scaleAtMove)) - shape.BaseY) < 0.001);
+
+        viewModel.ZoomIn();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        TestAssert.True(Math.Abs((comment.BaseX * viewModel.PageScale) - comment.X) < 0.001);
+        TestAssert.True(Math.Abs((comment.BaseY * viewModel.PageScale) - comment.Y) < 0.001);
+        TestAssert.True(Math.Abs((shape.BaseX * viewModel.PageScale) - shape.X) < 0.001);
+        TestAssert.True(Math.Abs((shape.BaseY * viewModel.PageScale) - shape.Y) < 0.001);
     }
 
     private static void InkAndCommentChanges_ShouldMarkTheDocumentDirtyAndClearAfterSaving()

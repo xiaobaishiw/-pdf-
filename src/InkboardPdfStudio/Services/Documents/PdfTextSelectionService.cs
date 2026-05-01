@@ -7,6 +7,7 @@ using iText.Kernel.Pdf.Canvas.Parser.Data;
 using iText.Kernel.Pdf.Canvas.Parser.Filter;
 using iText.Kernel.Pdf.Canvas.Parser.Listener;
 using InkPdfDocumentInfo = InkboardPdfStudio.Models.PdfDocumentInfo;
+using InkboardPdfStudio.Services.PdfEngine;
 
 namespace InkboardPdfStudio.Services.Documents;
 
@@ -35,41 +36,73 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
             return PdfTextSelectionResult.Empty;
         }
 
-        var fullPath = System.IO.Path.GetFullPath(document.FilePath);
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
-        }
-
         var normalizedSelection = NormalizeSelection(selectionBounds, displaySize);
         if (normalizedSelection.Width <= 0 || normalizedSelection.Height <= 0)
         {
             return PdfTextSelectionResult.Empty;
         }
 
-        using var reader = new PdfReader(fullPath);
-        using var pdfDocument = new PdfDocument(reader);
-        var page = pdfDocument.GetPage(pageNumber);
-        var pageSize = page.GetPageSizeWithRotation();
-
-        var pdfSelection = MapSelectionToPdfRegion(normalizedSelection, displaySize, pageSize);
-        if (pdfSelection.GetWidth() <= 0 || pdfSelection.GetHeight() <= 0)
+        PdfPage page;
+        Rectangle pageSize;
+        if (document.EngineDocument is PdfEngineDocument engineDocument)
         {
-            return PdfTextSelectionResult.Empty;
+            var layout = engineDocument.PageLayouts[pageNumber - 1];
+            using var reader = new PdfReader(engineDocument.OpenReadStream());
+            using var pdfDocument = new PdfDocument(reader);
+            page = pdfDocument.GetPage(pageNumber);
+            pageSize = new Rectangle(0, 0, (float)layout.Width, (float)layout.Height);
+
+            var pdfSelection = MapSelectionToPdfRegion(normalizedSelection, displaySize, pageSize);
+            if (pdfSelection.GetWidth() <= 0 || pdfSelection.GetHeight() <= 0)
+            {
+                return PdfTextSelectionResult.Empty;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var strategy = new LocationTextExtractionStrategy();
+            var listener = new FilteredTextEventListener(strategy, new TextRegionEventFilter(pdfSelection));
+            var selectedText = PdfTextExtractor.GetTextFromPage(page, listener).Trim();
+            if (string.IsNullOrWhiteSpace(selectedText))
+            {
+                return PdfTextSelectionResult.Empty;
+            }
+
+            var highlightBounds = CollectHighlightBounds(page, pageSize, pdfSelection, displaySize);
+            return new PdfTextSelectionResult(selectedText, highlightBounds);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var strategy = new LocationTextExtractionStrategy();
-        var listener = new FilteredTextEventListener(strategy, new TextRegionEventFilter(pdfSelection));
-        var selectedText = PdfTextExtractor.GetTextFromPage(page, listener).Trim();
-        if (string.IsNullOrWhiteSpace(selectedText))
+        var fullPath = System.IO.Path.GetFullPath(document.FilePath);
+        if (!File.Exists(fullPath))
         {
-            return PdfTextSelectionResult.Empty;
+            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
         }
 
-        var highlightBounds = CollectHighlightBounds(page, pageSize, pdfSelection, displaySize);
-        return new PdfTextSelectionResult(selectedText, highlightBounds);
+        using (var reader = new PdfReader(fullPath))
+        using (var pdfDocument = new PdfDocument(reader))
+        {
+            page = pdfDocument.GetPage(pageNumber);
+            pageSize = page.GetPageSizeWithRotation();
+
+            var pdfSelection = MapSelectionToPdfRegion(normalizedSelection, displaySize, pageSize);
+            if (pdfSelection.GetWidth() <= 0 || pdfSelection.GetHeight() <= 0)
+            {
+                return PdfTextSelectionResult.Empty;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var strategy = new LocationTextExtractionStrategy();
+            var listener = new FilteredTextEventListener(strategy, new TextRegionEventFilter(pdfSelection));
+            var selectedText = PdfTextExtractor.GetTextFromPage(page, listener).Trim();
+            if (string.IsNullOrWhiteSpace(selectedText))
+            {
+                return PdfTextSelectionResult.Empty;
+            }
+
+            var highlightBounds = CollectHighlightBounds(page, pageSize, pdfSelection, displaySize);
+            return new PdfTextSelectionResult(selectedText, highlightBounds);
+        }
     }
 
     private static IReadOnlyList<Rect> CollectHighlightBounds(PdfPage page, Rectangle pageSize, Rectangle pdfSelection, Size displaySize)

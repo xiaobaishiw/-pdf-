@@ -1,25 +1,38 @@
 using System.IO;
-using iText.Kernel.Pdf;
+using InkboardPdfStudio.Models;
+using InkboardPdfStudio.Services.PdfEngine;
 using InkPdfDocumentInfo = InkboardPdfStudio.Models.PdfDocumentInfo;
 
 namespace InkboardPdfStudio.Services.Documents;
 
 public sealed class PdfDocumentService : IPdfDocumentService
 {
+    private readonly IPdfEngine _engine;
     private readonly string _samplePath;
 
     public PdfDocumentService()
+        : this(new CommercialPdfEngine())
+    {
+    }
+
+    public PdfDocumentService(IPdfEngine engine)
         : this(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "InkboardPdfStudio",
             "Samples",
-            "inkboard-acceptance-sample-v2.pdf"))
+            "inkboard-acceptance-sample-v2.pdf"), engine)
     {
     }
 
     internal PdfDocumentService(string samplePath)
+        : this(samplePath, new CommercialPdfEngine())
+    {
+    }
+
+    private PdfDocumentService(string samplePath, IPdfEngine engine)
     {
         _samplePath = Path.GetFullPath(samplePath);
+        _engine = engine;
     }
 
     public InkPdfDocumentInfo LoadInitialDocument()
@@ -32,24 +45,29 @@ public sealed class PdfDocumentService : IPdfDocumentService
 
     private InkPdfDocumentInfo LoadDocumentCore(string path)
     {
-        var fullPath = Path.GetFullPath(path);
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
-        }
-
-        var pageCount = GetPageCount(fullPath);
+        var engineDocument = _engine.OpenDocument(path);
+        var pageLayouts = GetPageLayouts(engineDocument);
         return new InkPdfDocumentInfo(
-            fullPath,
-            Path.GetFileName(fullPath),
-            pageCount,
-            string.Equals(fullPath, _samplePath, StringComparison.OrdinalIgnoreCase));
+            engineDocument.FilePath,
+            engineDocument.Title,
+            engineDocument.PageCount,
+            string.Equals(engineDocument.FilePath, _samplePath, StringComparison.OrdinalIgnoreCase),
+            pageLayouts)
+        {
+            EngineDocument = engineDocument,
+        };
     }
 
-    private static int GetPageCount(string fullPath)
+    private IReadOnlyList<PdfPageLayoutInfo> GetPageLayouts(PdfEngineDocument engineDocument)
     {
-        using var reader = new PdfReader(fullPath);
-        using var document = new PdfDocument(reader);
-        return document.GetNumberOfPages();
+        var layouts = new List<PdfPageLayoutInfo>(engineDocument.PageCount);
+        for (var pageNumber = 1; pageNumber <= engineDocument.PageCount; pageNumber++)
+        {
+            var layout = _engine.GetPageLayout(engineDocument, pageNumber);
+            var nativeText = _engine.GetNativeText(engineDocument, pageNumber);
+            layouts.Add(new PdfPageLayoutInfo(layout.Width, layout.Height, nativeText.IsAvailable));
+        }
+
+        return layouts;
     }
 }
