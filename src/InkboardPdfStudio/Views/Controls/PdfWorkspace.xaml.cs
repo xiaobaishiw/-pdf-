@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -27,6 +28,11 @@ public partial class PdfWorkspace : UserControl
     private bool _isDrawingLasso;
     private bool _isMovingLassoSelection;
     private bool _isScalingLassoSelection;
+    private bool _isMovingImage;
+    private bool _isResizingImage;
+    private bool _isRotatingImage;
+    private string _activeImageResizeHandle = string.Empty;
+    private Point _imageInteractionStart;
     private Point _selectionStart;
     private Point _shapeStart;
     private Point _lassoMoveStart;
@@ -37,6 +43,9 @@ public partial class PdfWorkspace : UserControl
     private TouchDevice? _activePageTouchDevice;
     private CancellationTokenSource? _textCursorProbeCancellationSource;
     private Point _lastTextCursorProbePoint = new(double.NaN, double.NaN);
+    private bool _isSyncingContinuousCurrentPage;
+    private bool _isScrollingContinuousIntoView;
+    private bool _isContinuousScrollSyncChangingPage;
 
     public PdfWorkspace()
     {
@@ -122,6 +131,10 @@ public partial class PdfWorkspace : UserControl
                 ClearLassoSelectionHandlesVisual();
                 ResetSelectableTextCursor();
                 UpdateTouchPanningMode();
+                if (_viewModel?.PageDisplayMode == PageDisplayMode.Continuous && !_isContinuousScrollSyncChangingPage)
+                {
+                    ScrollContinuousPageIntoView(_viewModel.CurrentPageNumber);
+                }
                 break;
             case nameof(EditorViewModel.SelectedTool):
                 ClearShapeDraftVisual();
@@ -209,26 +222,30 @@ public partial class PdfWorkspace : UserControl
 
     public void Undo()
     {
-        if (HandwritingSurface.CanUndo)
+        var activeHandwritingLayer = GetActiveHandwritingLayer();
+        if (activeHandwritingLayer is not null && activeHandwritingLayer.CanUndo)
         {
-            HandwritingSurface.Undo();
+            activeHandwritingLayer.Undo();
             UpdateLassoSelectionHandlesVisual();
+            _viewModel?.MarkCurrentPageInkEdited();
         }
     }
 
     public void Redo()
     {
-        if (HandwritingSurface.CanRedo)
+        var activeHandwritingLayer = GetActiveHandwritingLayer();
+        if (activeHandwritingLayer is not null && activeHandwritingLayer.CanRedo)
         {
-            HandwritingSurface.Redo();
+            activeHandwritingLayer.Redo();
             UpdateLassoSelectionHandlesVisual();
+            _viewModel?.MarkCurrentPageInkEdited();
         }
     }
 
-    public bool CanUndo => HandwritingSurface.CanUndo;
-    public bool CanRedo => HandwritingSurface.CanRedo;
-    public bool CanDeleteSelection => HandwritingSurface.HasSelection || (_viewModel?.HasSelectedAnnotations ?? false);
-    public bool HasLassoSelection => HandwritingSurface.HasSelection || (_viewModel?.HasSelectedAnnotations ?? false);
+    public bool CanUndo => GetActiveHandwritingLayer()?.CanUndo == true;
+    public bool CanRedo => GetActiveHandwritingLayer()?.CanRedo == true;
+    public bool CanDeleteSelection => GetActiveHandwritingLayer()?.HasSelection == true || (_viewModel?.HasSelectedAnnotations ?? false);
+    public bool HasLassoSelection => GetActiveHandwritingLayer()?.HasSelection == true || (_viewModel?.HasSelectedAnnotations ?? false);
 
     private void UpdateOverlayHitTesting()
     {
@@ -238,12 +255,12 @@ public partial class PdfWorkspace : UserControl
 
     public void DeleteSelection()
     {
-        var deletedInkCount = HandwritingSurface.DeleteSelectedStrokes();
+        var deletedInkCount = GetActiveHandwritingLayer()?.DeleteSelectedStrokes() ?? 0;
         var deletedAnnotationCount = _viewModel?.DeleteSelectedAnnotations() ?? 0;
 
         if (deletedInkCount > 0 || deletedAnnotationCount > 0)
         {
-            HandwritingSurface.ClearInkSelection();
+            GetActiveHandwritingLayer()?.ClearInkSelection();
             _viewModel?.ClearAnnotationSelections();
             ClearLassoDraftVisual();
             ClearLassoSelectionHandlesVisual();
@@ -259,7 +276,7 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        var movedInkCount = HandwritingSurface.MoveSelectedStrokes(new Vector(deltaX, deltaY));
+        var movedInkCount = GetActiveHandwritingLayer()?.MoveSelectedStrokes(new Vector(deltaX, deltaY)) ?? 0;
         var movedAnnotationCount = _viewModel?.MoveSelectedAnnotations(new Vector(deltaX, deltaY)) ?? 0;
         if (movedInkCount > 0 || movedAnnotationCount > 0)
         {
@@ -275,17 +292,29 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        var bounds = HandwritingSurface.GetSelectedStrokesDisplayBounds();
+        var activeHandwritingLayer = GetActiveHandwritingLayer();
+        var bounds = activeHandwritingLayer?.GetSelectedStrokesDisplayBounds() ?? Rect.Empty;
         if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0)
         {
             var pivot = new Point(bounds.Left + (bounds.Width / 2), bounds.Top + (bounds.Height / 2));
-            var scaledInkCount = HandwritingSurface.ScaleSelectedStrokes(scaleFactor, pivot);
+            var scaledInkCount = activeHandwritingLayer?.ScaleSelectedStrokes(scaleFactor, pivot) ?? 0;
             if (scaledInkCount > 0)
             {
                 _viewModel?.MarkCurrentPageInkEdited();
                 UpdateLassoSelectionHandlesVisual();
             }
         }
+    }
+
+    private HandwritingLayer? GetActiveHandwritingLayer()
+    {
+        if (_viewModel?.PageDisplayMode == PageDisplayMode.Continuous)
+        {
+            var surface = FindContinuousPageSurface(_viewModel.CurrentPageNumber);
+            return surface?.HandwritingLayerControl;
+        }
+
+        return HandwritingSurface;
     }
 
     private void ClearSelectionVisual()
@@ -342,21 +371,55 @@ public partial class PdfWorkspace : UserControl
 
     private void PageScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_viewModel is null || (Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control)
+        if (_viewModel is null)
         {
             return;
         }
 
-        if (e.Delta > 0)
+        // When Ctrl is held: zoom only, prevent any scroll
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            _viewModel.ZoomIn();
-        }
-        else if (e.Delta < 0)
-        {
-            _viewModel.ZoomOut();
+            e.Handled = true;
+
+            var mousePositionInScrollViewer = e.GetPosition(PageScrollViewer);
+            var contentPositionX = PageScrollViewer.HorizontalOffset + mousePositionInScrollViewer.X;
+            var contentPositionY = PageScrollViewer.VerticalOffset + mousePositionInScrollViewer.Y;
+            var previousScale = Math.Max(0.0001, _viewModel.PageScale);
+
+            // Suppress ScrollChanged during zoom so content resize doesn't shift scroll position
+            _isContinuousScrollSyncChangingPage = true;
+
+            if (e.Delta > 0)
+            {
+                _viewModel.ZoomIn();
+            }
+            else if (e.Delta < 0)
+            {
+                _viewModel.ZoomOut();
+            }
+
+            // After layout completes with new content size, adjust scroll to keep mouse position stable
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_viewModel is null)
+                {
+                    _isContinuousScrollSyncChangingPage = false;
+                    return;
+                }
+
+                var nextScale = Math.Max(0.0001, _viewModel.PageScale);
+                var scaleFactor = nextScale / previousScale;
+                var targetHorizontalOffset = (contentPositionX * scaleFactor) - mousePositionInScrollViewer.X;
+                var targetVerticalOffset = (contentPositionY * scaleFactor) - mousePositionInScrollViewer.Y;
+
+                PageScrollViewer.ScrollToHorizontalOffset(Math.Max(0, targetHorizontalOffset));
+                PageScrollViewer.ScrollToVerticalOffset(Math.Max(0, targetVerticalOffset));
+                _isContinuousScrollSyncChangingPage = false;
+            }), System.Windows.Threading.DispatcherPriority.Render);
+            return;
         }
 
-        e.Handled = true;
+        // Without Ctrl: let ScrollViewer scroll normally (e.Handled stays false)
     }
 
     private void UpdateTouchPanningMode()
@@ -405,6 +468,123 @@ public partial class PdfWorkspace : UserControl
         }
     }
 
+    private void PageScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.PageDisplayMode != PageDisplayMode.Continuous || _isSyncingContinuousCurrentPage || _isScrollingContinuousIntoView)
+        {
+            return;
+        }
+
+        try
+        {
+            _isSyncingContinuousCurrentPage = true;
+            SyncContinuousCurrentPageFromViewport();
+        }
+        finally
+        {
+            _isSyncingContinuousCurrentPage = false;
+        }
+    }
+
+    private void SyncContinuousCurrentPageFromViewport()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var viewportCenter = PageScrollViewer.VerticalOffset + (PageScrollViewer.ViewportHeight * 0.5);
+        var bestPageNumber = 0;
+        var bestDistance = double.MaxValue;
+
+        foreach (var item in _viewModel.ContinuousPages)
+        {
+            var container = FindContinuousPageSurface(item.PageNumber);
+            if (container is null)
+            {
+                continue;
+            }
+
+            var topLeft = container.TransformToAncestor(PageScrollViewer).Transform(new Point(0, 0));
+            var pageCenter = PageScrollViewer.VerticalOffset + topLeft.Y + (container.ActualHeight * 0.5);
+            var distance = Math.Abs(pageCenter - viewportCenter);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestPageNumber = item.PageNumber;
+            }
+        }
+
+        if (bestPageNumber > 0 && bestPageNumber != _viewModel.CurrentPageNumber)
+        {
+            try
+            {
+                _isContinuousScrollSyncChangingPage = true;
+                _viewModel.SelectPage(bestPageNumber);
+                _viewModel.RefreshContinuousPagesAroundCurrent();
+            }
+            finally
+            {
+                _isContinuousScrollSyncChangingPage = false;
+            }
+        }
+    }
+
+    private ContinuousPageSurface? FindContinuousPageSurface(int pageNumber)
+    {
+        return FindVisualChildren<ContinuousPageSurface>(PageScrollViewer)
+            .FirstOrDefault(surface => surface.DataContext is ContinuousPageItemViewModel item && item.PageNumber == pageNumber);
+    }
+
+    private void ScrollContinuousPageIntoView(int pageNumber)
+    {
+        if (_viewModel is null || _isScrollingContinuousIntoView || pageNumber < 1)
+        {
+            return;
+        }
+
+        var target = FindContinuousPageSurface(pageNumber);
+        if (target is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _isScrollingContinuousIntoView = true;
+            var topLeft = target.TransformToAncestor(PageScrollViewer).Transform(new Point(0, 0));
+            var targetOffset = PageScrollViewer.VerticalOffset + topLeft.Y - 12;
+            PageScrollViewer.ScrollToVerticalOffset(Math.Max(0, targetOffset));
+        }
+        finally
+        {
+            _isScrollingContinuousIntoView = false;
+        }
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is null)
+        {
+            yield break;
+        }
+
+        var childCount = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < childCount; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                yield return match;
+            }
+
+            foreach (var descendant in FindVisualChildren<T>(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
     private bool IsPagePointerCaptured(TouchDevice? touchDevice)
         => touchDevice is null
             ? PageStage.IsMouseCaptured
@@ -440,10 +620,53 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
+        // Image annotation interaction — works regardless of selected tool
+        var clampPos = ClampPoint(position);
+        var imageHandle = FindImageHandleHit(e.OriginalSource as DependencyObject);
+        if (imageHandle == "RotateHandle")
+        {
+            _viewModel.ClearAnnotationSelections();
+            _viewModel.PushImageUndoState("Transform");
+            _isRotatingImage = true;
+            _imageInteractionStart = clampPos;
+            BeginPagePointerCapture(touchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        if (imageHandle is "ResizeTL" or "ResizeTR" or "ResizeBL" or "ResizeBR")
+        {
+            _viewModel.PushImageUndoState("Transform");
+            _isResizingImage = true;
+            _activeImageResizeHandle = imageHandle;
+            _imageInteractionStart = clampPos;
+            BeginPagePointerCapture(touchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        var hitImage = _viewModel.FindImageAtPoint(clampPos);
+        if (hitImage is not null)
+        {
+            _viewModel.SelectImageAnnotation(hitImage);
+            _viewModel.PushImageUndoState("Transform");
+            _isMovingImage = true;
+            _imageInteractionStart = clampPos;
+            BeginPagePointerCapture(touchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        // Clear image selection when clicking on empty space
+        if (_viewModel.HasSelectedAnnotations)
+        {
+            _viewModel.ClearAnnotationSelections();
+        }
+
         if (_viewModel.SelectedTool == EditorToolKind.Shape)
         {
             _isDrawingShape = true;
-            _shapeStart = ClampPoint(position);
+            _shapeStart = clampPos;
             UpdateShapeDraftVisual(_shapeStart, _shapeStart);
             BeginPagePointerCapture(touchDevice);
             e.Handled = true;
@@ -452,22 +675,21 @@ public partial class PdfWorkspace : UserControl
 
         if (_viewModel.SelectedTool == EditorToolKind.Lasso)
         {
-            var lassoPointer = ClampPoint(position);
-            if (IsLassoResizeHandleHit(lassoPointer, out var resizeHandle, out var resizePivot))
+            if (IsLassoResizeHandleHit(clampPos, out var resizeHandle, out var resizePivot))
             {
                 _isScalingLassoSelection = true;
                 _activeLassoResizeHandle = resizeHandle;
                 _lassoScalePivot = resizePivot;
-                _lassoScaleLastDistance = Math.Max(0.001, DistanceBetweenPoints(_lassoScalePivot, lassoPointer));
+                _lassoScaleLastDistance = Math.Max(0.001, DistanceBetweenPoints(_lassoScalePivot, clampPos));
                 BeginPagePointerCapture(touchDevice);
                 e.Handled = true;
                 return;
             }
 
-            if (IsLassoSelectionHit(lassoPointer))
+            if (IsLassoSelectionHit(clampPos))
             {
                 _isMovingLassoSelection = true;
-                _lassoMoveStart = lassoPointer;
+                _lassoMoveStart = clampPos;
                 BeginPagePointerCapture(touchDevice);
                 e.Handled = true;
                 return;
@@ -475,9 +697,9 @@ public partial class PdfWorkspace : UserControl
 
             _isDrawingLasso = true;
             _lassoPoints.Clear();
-            HandwritingSurface.ClearInkSelection();
+            GetActiveHandwritingLayer()?.ClearInkSelection();
             _viewModel.ClearAnnotationSelections();
-            _lassoPoints.Add(lassoPointer);
+            _lassoPoints.Add(clampPos);
             UpdateLassoDraftVisual();
             BeginPagePointerCapture(touchDevice);
             e.Handled = true;
@@ -512,6 +734,22 @@ public partial class PdfWorkspace : UserControl
         return false;
     }
 
+    private static string FindImageHandleHit(DependencyObject? source)
+    {
+        var current = source;
+        while (current is FrameworkElement element)
+        {
+            if (element.Name is "ResizeTL" or "ResizeTR" or "ResizeBL" or "ResizeBR" or "RotateHandle")
+            {
+                return element.Name;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return string.Empty;
+    }
+
     private void PageStage_PreviewMouseMove(object sender, MouseEventArgs e)
     {
         var position = e.GetPosition(PageStage);
@@ -544,6 +782,47 @@ public partial class PdfWorkspace : UserControl
 
     private void HandlePageStagePointerMove(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (_isMovingImage && IsPagePointerCaptured(touchDevice))
+        {
+            var movePoint = ClampPoint(position);
+            var displayDelta = movePoint - _imageInteractionStart;
+            _viewModel?.MoveSelectedAnnotations(displayDelta);
+            _imageInteractionStart = movePoint;
+            e.Handled = true;
+            return;
+        }
+
+        if (_isResizingImage && IsPagePointerCaptured(touchDevice))
+        {
+            var resizePoint = ClampPoint(position);
+            var delta = resizePoint - _imageInteractionStart;
+            double dL = 0, dT = 0, dR = 0, dB = 0;
+            switch (_activeImageResizeHandle)
+            {
+                case "ResizeTL": dL = delta.X; dT = delta.Y; break;
+                case "ResizeTR": dR = delta.X; dT = delta.Y; break;
+                case "ResizeBL": dL = delta.X; dB = delta.Y; break;
+                case "ResizeBR": dR = delta.X; dB = delta.Y; break;
+            }
+            _viewModel?.ResizeSelectedImageAnnotations(dL, dT, dR, dB);
+            _imageInteractionStart = resizePoint;
+            e.Handled = true;
+            return;
+        }
+
+        if (_isRotatingImage && IsPagePointerCaptured(touchDevice))
+        {
+            var rotatePoint = ClampPoint(position);
+            var deltaAngle = (rotatePoint.X - _imageInteractionStart.X) * 0.5;
+            if (Math.Abs(deltaAngle) >= 1)
+            {
+                _viewModel?.RotateSelectedImageAnnotations(deltaAngle);
+                _imageInteractionStart = rotatePoint;
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (_isMovingLassoSelection && IsPagePointerCaptured(touchDevice))
         {
             var lassoCurrentPoint = ClampPoint(position);
@@ -604,6 +883,34 @@ public partial class PdfWorkspace : UserControl
 
     private async Task HandlePageStagePointerUpAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (_isMovingImage && IsPagePointerCaptured(touchDevice))
+        {
+            _isMovingImage = false;
+            _imageInteractionStart = default;
+            ReleasePagePointerCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (_isResizingImage && IsPagePointerCaptured(touchDevice))
+        {
+            _isResizingImage = false;
+            _activeImageResizeHandle = string.Empty;
+            _imageInteractionStart = default;
+            ReleasePagePointerCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (_isRotatingImage && IsPagePointerCaptured(touchDevice))
+        {
+            _isRotatingImage = false;
+            _imageInteractionStart = default;
+            ReleasePagePointerCapture();
+            e.Handled = true;
+            return;
+        }
+
         if (_isScalingLassoSelection && IsPagePointerCaptured(touchDevice))
         {
             _isScalingLassoSelection = false;
@@ -666,7 +973,7 @@ public partial class PdfWorkspace : UserControl
             e.Handled = true;
 
             var completedLasso = _lassoPoints.ToArray();
-            HandwritingSurface.SelectStrokesInsideLasso(completedLasso);
+            GetActiveHandwritingLayer()?.SelectStrokesInsideLasso(completedLasso);
             _viewModel?.ApplyLassoSelection(completedLasso);
             ClearLassoDraftVisual();
             UpdateLassoSelectionHandlesVisual();
@@ -882,14 +1189,14 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        var bounds = HandwritingSurface.GetSelectedStrokesDisplayBounds();
+        var bounds = GetActiveHandwritingLayer()?.GetSelectedStrokesDisplayBounds() ?? Rect.Empty;
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1)
         {
             ClearLassoSelectionHandlesVisual();
             return;
         }
 
-        const double halfHandleSize = 5;
+        const double halfHandleSize = 12;
         PositionLassoResizeHandle(LassoResizeHandleTopLeft, bounds.Left, bounds.Top, halfHandleSize);
         PositionLassoResizeHandle(LassoResizeHandleTopRight, bounds.Right, bounds.Top, halfHandleSize);
         PositionLassoResizeHandle(LassoResizeHandleBottomLeft, bounds.Left, bounds.Bottom, halfHandleSize);
@@ -919,7 +1226,7 @@ public partial class PdfWorkspace : UserControl
     }
 
     private bool IsLassoSelectionHit(Point point)
-        => HandwritingSurface.IsPointOverSelectedStrokes(point) ||
+        => (GetActiveHandwritingLayer()?.IsPointOverSelectedStrokes(point) ?? false) ||
            (_viewModel?.IsSelectedAnnotationAt(point) ?? false);
 
     private bool IsLassoResizeHandleHit(Point point, out LassoResizeHandleKind handleKind, out Point pivotPoint)
@@ -927,13 +1234,13 @@ public partial class PdfWorkspace : UserControl
         handleKind = LassoResizeHandleKind.None;
         pivotPoint = default;
 
-        var bounds = HandwritingSurface.GetSelectedStrokesDisplayBounds();
+        var bounds = GetActiveHandwritingLayer()?.GetSelectedStrokesDisplayBounds() ?? Rect.Empty;
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1)
         {
             return false;
         }
 
-        const double hitRadius = 12;
+        const double hitRadius = 20;
         var topLeft = new Rect(bounds.Left - hitRadius, bounds.Top - hitRadius, hitRadius * 2, hitRadius * 2);
         var topRight = new Rect(bounds.Right - hitRadius, bounds.Top - hitRadius, hitRadius * 2, hitRadius * 2);
         var bottomLeft = new Rect(bounds.Left - hitRadius, bounds.Bottom - hitRadius, hitRadius * 2, hitRadius * 2);
@@ -977,7 +1284,7 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        var movedInkCount = HandwritingSurface.MoveSelectedStrokes(displayDelta);
+        var movedInkCount = GetActiveHandwritingLayer()?.MoveSelectedStrokes(displayDelta) ?? 0;
         var movedAnnotationCount = _viewModel?.MoveSelectedAnnotations(displayDelta) ?? 0;
 
         if (movedInkCount > 0 || movedAnnotationCount > 0)
@@ -995,7 +1302,7 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        var scaledInkCount = HandwritingSurface.ScaleSelectedStrokes(scaleFactor, pivotPoint);
+        var scaledInkCount = GetActiveHandwritingLayer()?.ScaleSelectedStrokes(scaleFactor, pivotPoint) ?? 0;
         if (scaledInkCount > 0)
         {
             _viewModel?.MarkCurrentPageInkEdited();
@@ -1025,5 +1332,64 @@ public partial class PdfWorkspace : UserControl
         var bottom = Math.Max(startPoint.Y, endPoint.Y);
 
         return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+    }
+
+    private void PageNumberEditor_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not TextBox textBox || _viewModel is null || _viewModel.TotalPages == 0)
+        {
+            return;
+        }
+
+        if (textBox.IsReadOnly)
+        {
+            textBox.IsReadOnly = false;
+            textBox.Text = _viewModel.CurrentPageNumber.ToString();
+            textBox.SelectAll();
+            textBox.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void PageNumberEditor_OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox textBox)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            if (_viewModel is not null && int.TryParse(textBox.Text, out var page))
+            {
+                page = Math.Clamp(page, 1, _viewModel.TotalPages);
+                _viewModel.SelectPage(page);
+            }
+
+            ExitPageEditMode(textBox);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ExitPageEditMode(textBox);
+            e.Handled = true;
+        }
+    }
+
+    private void PageNumberEditor_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox textBox)
+        {
+            ExitPageEditMode(textBox);
+        }
+    }
+
+    private void ExitPageEditMode(TextBox textBox)
+    {
+        textBox.IsReadOnly = true;
+        if (_viewModel is not null)
+        {
+            textBox.Text = _viewModel.CurrentPageDisplay;
+        }
     }
 }

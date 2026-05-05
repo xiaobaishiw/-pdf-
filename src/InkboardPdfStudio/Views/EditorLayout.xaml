@@ -5,6 +5,7 @@
              xmlns:models="clr-namespace:InkboardPdfStudio.Models"
              xmlns:views="clr-namespace:InkboardPdfStudio.Views">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <Style x:Key="EditorSidebarVisibilityStyle" TargetType="Border">
             <Setter Property="Visibility" Value="Visible" />
             <Setter Property="Width" Value="208" />
@@ -14,7 +15,7 @@
                 <DataTrigger Binding="{Binding IsThumbnailSidebarVisible}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsFullscreenFocusMode}" Value="True">
+                <DataTrigger Binding="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsDenseLayout, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
@@ -31,7 +32,7 @@
         <Style x:Key="RibbonVisibilityStyle" TargetType="controls:RibbonToolbar">
             <Setter Property="Visibility" Value="Visible" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsFullscreenFocusMode}" Value="True">
+                <DataTrigger Binding="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=views:EditorLayout}}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
             </Style.Triggers>
@@ -40,7 +41,7 @@
         <Style x:Key="FullscreenTriggerVisibilityStyle" TargetType="controls:FullscreenToolbarTrigger">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsFullscreenFocusMode}" Value="True">
+                <DataTrigger Binding="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=views:EditorLayout}}" Value="True">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -80,11 +81,26 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <controls:RibbonToolbar Style="{StaticResource RibbonVisibilityStyle}" />
-            <controls:FullscreenToolbarTrigger Style="{StaticResource FullscreenTriggerVisibilityStyle}"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Top"
-                                               Margin="0,6,0,0" />
+            <Border>
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=views:EditorLayout}}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <controls:RibbonToolbar />
+            </Border>
+            <Border Visibility="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=views:EditorLayout}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Background="Transparent"
+                    Panel.ZIndex="2">
+                <controls:FullscreenToolbarTrigger HorizontalAlignment="Stretch"
+                                                   VerticalAlignment="Top"
+                                                   Margin="0,2,0,0" />
+            </Border>
         </Grid>
 
         <Grid Grid.Row="1" Style="{StaticResource ContentGridStyle}">
@@ -181,6 +197,26 @@
                                           OnOpenSettings="{Binding OpenSettingsCommand}"
                                           Panel.ZIndex="20" />
             </Grid>
+        </Grid>
+
+        <!-- Popup overlay layer -->
+        <Grid Panel.ZIndex="50" Grid.RowSpan="2"
+              Visibility="{Binding IsAnyPopupOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <!-- Scrim: click to close -->
+            <Border Background="#88000000"
+                    MouseLeftButtonDown="ScrimBorder_MouseLeftButtonDown" />
+
+            <!-- Popup content -->
+            <controls:PageManagerOverlay x:Name="PageManagerPopup" Editor="{Binding}"
+                Visibility="{Binding IsPageManagerOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Panel.ZIndex="51" />
+            <controls:AddPageOverlay x:Name="AddPagePopup" Editor="{Binding}"
+                CurrentPageThumbnail="{Binding CurrentPageImage}"
+                Visibility="{Binding IsAddPageOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Panel.ZIndex="52" />
+            <controls:WhiteMarginOverlay x:Name="WhiteMarginPopup" Editor="{Binding}"
+                Visibility="{Binding IsWhiteMarginOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Panel.ZIndex="53" />
         </Grid>
     </Grid>
 </UserControl>

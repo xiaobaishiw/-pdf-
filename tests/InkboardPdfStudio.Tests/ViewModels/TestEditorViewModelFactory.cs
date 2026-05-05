@@ -43,6 +43,16 @@ internal static class TestEditorViewModelFactory
 
             return Task.FromResult<IReadOnlyList<PdfThumbnailPreview>>(previews);
         }
+
+        public Task RenderThumbnailsIncrementalAsync(PdfDocumentInfo document, Action<int, ImageSource> onPageRendered, CancellationToken cancellationToken = default)
+        {
+            for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
+            {
+                onPageRendered(pageNumber, CreateBitmap(pageNumber));
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubPdfPageImageService : IPdfPageImageService

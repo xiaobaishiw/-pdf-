@@ -4,4 +4,5 @@ public sealed record HandwritingDocumentState(
     string SourcePath,
     IReadOnlyList<HandwritingPageState> Pages,
     IReadOnlyList<HandwritingCommentState>? Comments = null,
-    IReadOnlyList<HandwritingShapeState>? Shapes = null);
+    IReadOnlyList<HandwritingShapeState>? Shapes = null,
+    IReadOnlyList<HandwritingImageState>? Images = null);

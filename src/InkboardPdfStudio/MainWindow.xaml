@@ -19,6 +19,9 @@
         <KeyBinding Key="W"
                     Modifiers="Ctrl"
                     Command="{Binding DataContext.BackToHomeCommand, RelativeSource={RelativeSource Self}}" />
+        <KeyBinding Key="C"
+                    Modifiers="Ctrl"
+                    Command="{x:Static input:ApplicationCommands.Copy}" />
         <KeyBinding Key="Tab"
                     Modifiers="Ctrl"
                     Command="{Binding DataContext.NextTabCommand, RelativeSource={RelativeSource Self}}" />
@@ -63,7 +66,7 @@
                     CommandParameter="9" />
         <KeyBinding Key="S"
                     Modifiers="Ctrl"
-                    Command="{x:Static input:ApplicationCommands.Save}" />
+                    Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource Self}}" />
         <KeyBinding Key="Delete"
                     Command="{x:Static input:ApplicationCommands.Delete}" />
         <KeyBinding Key="M"

@@ -20,8 +20,8 @@
         </Style>
 
         <Style x:Key="FloatingPagerButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Height" Value="42" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
@@ -140,9 +140,9 @@
         </Style>
 
         <Style x:Key="LassoResizeHandleStyle" TargetType="Border">
-            <Setter Property="Width" Value="10" />
-            <Setter Property="Height" Value="10" />
-            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Background" Value="#FFFFFF" />
             <Setter Property="BorderBrush" Value="#CC4D4D" />
             <Setter Property="BorderThickness" Value="2" />
@@ -174,24 +174,62 @@
                               VerticalScrollBarVisibility="Auto"
                               CanContentScroll="False"
                               PanningMode="None"
+                              ScrollChanged="PageScrollViewer_OnScrollChanged"
                               PreviewMouseWheel="PageScrollViewer_PreviewMouseWheel">
                     <Grid HorizontalAlignment="Center"
                           VerticalAlignment="Top">
-                <Border x:Name="PageFrame"
-                        Style="{StaticResource WorkspaceCanvasHostStyle}"
-                        Background="White"
-                        BorderBrush="#E6EAF0"
-                        BorderThickness="3"
-                                Margin="8"
-                                Padding="0"
-                                HorizontalAlignment="Center"
-                        VerticalAlignment="Top"
-                        SnapsToDevicePixels="True">
+                        <ItemsControl ItemsSource="{Binding ContinuousPages}">
+                            <ItemsControl.Style>
+                                <Style TargetType="ItemsControl">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsContinuousPageMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ItemsControl.Style>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Vertical" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:ContinuousPageSurface Margin="8,8,8,24"
+                                                                    EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Grid>
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsContinuousPageMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Border x:Name="PageFrame"
+                                    Style="{StaticResource WorkspaceCanvasHostStyle}"
+                                    Background="White"
+                                    BorderBrush="#E6EAF0"
+                                    BorderThickness="3"
+                                    Margin="8"
+                                    Padding="0"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    SnapsToDevicePixels="True">
                             <Grid x:Name="PageStage"
                                   Width="{Binding CurrentPageDisplayWidth}"
                                   Height="{Binding CurrentPageDisplayHeight}"
                                   Background="White"
                                   Cursor="Arrow"
+                                  Stylus.IsPressAndHoldEnabled="False"
+                                  Stylus.IsFlicksEnabled="False"
                                   PreviewMouseLeftButtonDown="PageStage_PreviewMouseLeftButtonDown"
                                   PreviewMouseMove="PageStage_PreviewMouseMove"
                                   PreviewMouseLeftButtonUp="PageStage_PreviewMouseLeftButtonUp"
@@ -245,6 +283,159 @@
                                     </ItemsControl>
                                     <Border x:Name="ShapeDraft"
                                             Style="{StaticResource ShapeDraftStyle}" />
+                                </Canvas>
+
+                                <Canvas x:Name="ImageAnnotationLayer"
+                                        ClipToBounds="True"
+                                        Panel.ZIndex="16">
+                                    <ItemsControl ItemsSource="{Binding CurrentPageImageAnnotations}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <Canvas />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemContainerStyle>
+                                            <Style TargetType="ContentPresenter">
+                                                <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                                <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                            </Style>
+                                        </ItemsControl.ItemContainerStyle>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Width="{Binding Width}" Height="{Binding Height}"
+                                                      RenderTransformOrigin="0.5,0.5">
+                                                    <Grid.Style>
+                                                        <Style TargetType="Grid">
+                                                            <Setter Property="Tag" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Tag" Value="Selected" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Grid.Style>
+                                                    <Grid.RenderTransform>
+                                                        <RotateTransform Angle="{Binding Rotation}" />
+                                                    </Grid.RenderTransform>
+                                                    <Border BorderThickness="0"
+                                                            BorderBrush="#4A90D9"
+                                                            x:Name="ImageSelectionBorder">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderThickness" Value="0" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="BorderThickness" Value="2" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Image Source="{Binding Image}"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <!-- Resize handles -->
+                                                    <Border x:Name="ResizeTL" Width="24" Height="24"
+                                                            Background="#4A90D9" CornerRadius="4"
+                                                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                            Margin="-12,-12,0,0"
+                                                            Cursor="SizeNWSE">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                    <Border x:Name="ResizeTR" Width="24" Height="24"
+                                                            Background="#4A90D9" CornerRadius="4"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                            Margin="0,-12,-12,0"
+                                                            Cursor="SizeNESW">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                    <Border x:Name="ResizeBL" Width="24" Height="24"
+                                                            Background="#4A90D9" CornerRadius="4"
+                                                            HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                            Margin="-12,0,0,-12"
+                                                            Cursor="SizeNESW">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                    <Border x:Name="ResizeBR" Width="24" Height="24"
+                                                            Background="#4A90D9" CornerRadius="4"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                            Margin="0,0,-12,-12"
+                                                            Cursor="SizeNWSE">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                    <!-- Rotation handle line -->
+                                                    <Border x:Name="RotateLine" Width="2" Height="28"
+                                                            Background="#4A90D9"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Top"
+                                                            Margin="0,-28,0,0">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                    </Border>
+                                                    <!-- Rotation handle circle -->
+                                                    <Ellipse x:Name="RotateHandle" Width="24" Height="24"
+                                                             Fill="White" Stroke="#4A90D9" StrokeThickness="2"
+                                                             HorizontalAlignment="Center" VerticalAlignment="Top"
+                                                             Margin="0,-35,0,0"
+                                                             Cursor="Hand">
+                                                        <Ellipse.Style>
+                                                            <Style TargetType="Ellipse">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Ellipse.Style>
+                                                    </Ellipse>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </Canvas>
 
                                 <Canvas x:Name="SelectionLayer"
@@ -337,6 +528,7 @@
                                 </Canvas>
                             </Grid>
                         </Border>
+                        </Grid>
                     </Grid>
                 </ScrollViewer>
 
@@ -352,14 +544,24 @@
                                 Command="{Binding PreviousPageCommand}"
                                 Style="{StaticResource FloatingPagerButtonStyle}"
                                 Margin="0,0,8,0" />
-                        <TextBlock Text="{Binding CurrentPageDisplay}"
-                                   MinWidth="64"
-                                   TextAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource AppTextBrush}"
-                                   FontWeight="SemiBold"
-                                   FontSize="12"
-                                   Margin="0,0,8,0" />
+                        <TextBox x:Name="PageNumberEditor"
+                                 Text="{Binding CurrentPageDisplay, Mode=OneWay}"
+                                 MinWidth="64"
+                                 TextAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource AppTextBrush}"
+                                 FontWeight="SemiBold"
+                                 FontSize="12"
+                                 Margin="0,0,8,0"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 Padding="0"
+                                 IsReadOnly="True"
+                                 IsReadOnlyCaretVisible="True"
+                                 MouseLeftButtonDown="PageNumberEditor_OnMouseLeftButtonDown"
+                                 KeyDown="PageNumberEditor_OnKeyDown"
+                                 LostFocus="PageNumberEditor_OnLostFocus"
+                                 Cursor="Hand" />
                         <Button Content="&gt;"
                                 Command="{Binding NextPageCommand}"
                                 Style="{StaticResource FloatingPagerButtonStyle}" />

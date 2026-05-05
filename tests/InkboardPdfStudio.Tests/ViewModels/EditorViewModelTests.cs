@@ -488,6 +488,16 @@ public static class EditorViewModelTests
             return Task.FromResult<IReadOnlyList<PdfThumbnailPreview>>(previews);
         }
 
+        public Task RenderThumbnailsIncrementalAsync(PdfDocumentInfo document, Action<int, System.Windows.Media.ImageSource> onPageRendered, CancellationToken cancellationToken = default)
+        {
+            for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
+            {
+                onPageRendered(pageNumber, CreateThumbnail(pageNumber));
+            }
+
+            return Task.CompletedTask;
+        }
+
         private static BitmapSource CreateThumbnail(int pageNumber)
         {
             var pixels = new byte[4]

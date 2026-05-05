@@ -314,6 +314,7 @@ public partial class FloatingToolbar : UserControl
             SettingsPopup.HorizontalOffset = DockState.Edge is ToolbarDockEdge.Left ? 10 : DockState.Edge is ToolbarDockEdge.Right ? -10 : 0;
             SettingsPopup.VerticalOffset = DockState.Edge is ToolbarDockEdge.Top ? 10 : DockState.Edge is ToolbarDockEdge.Bottom ? -10 : 0;
         }
+
     }
 
     private void UpdateViewportCaps(FrameworkElement host)

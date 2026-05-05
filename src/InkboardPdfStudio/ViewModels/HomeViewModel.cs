@@ -22,6 +22,7 @@ public sealed class HomeViewModel : ObservableObject
         ShowCompactRecentFilesViewCommand = new RelayCommand(() => SetRecentFilesView(false));
         ShowDetailedRecentFilesViewCommand = new RelayCommand(() => SetRecentFilesView(true));
         OpenFileLocationCommand = new RelayCommand(OpenFileLocation);
+        DeleteRecentDocumentCommand = new RelayCommand(DeleteRecentDocument);
     }
 
     public ObservableCollection<DocumentCardItem> RecentDocuments { get; }
@@ -34,6 +35,7 @@ public sealed class HomeViewModel : ObservableObject
     public RelayCommand ShowCompactRecentFilesViewCommand { get; }
     public RelayCommand ShowDetailedRecentFilesViewCommand { get; }
     public RelayCommand OpenFileLocationCommand { get; }
+    public RelayCommand DeleteRecentDocumentCommand { get; }
 
     public void SetRecentFilesView(bool detailed)
     {
@@ -48,6 +50,16 @@ public sealed class HomeViewModel : ObservableObject
         }
 
         _openFileLocation(document.FilePath);
+    }
+
+    private void DeleteRecentDocument(object? parameter)
+    {
+        if (parameter is not DocumentCardItem document || string.IsNullOrWhiteSpace(document.FilePath))
+        {
+            return;
+        }
+
+        _recentDocumentsService.RemoveDocument(document.FilePath);
     }
 
     private static void OpenFileLocationInExplorer(string filePath)

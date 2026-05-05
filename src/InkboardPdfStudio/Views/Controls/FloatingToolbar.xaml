@@ -5,6 +5,66 @@
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
              xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels">
     <UserControl.Resources>
+        <Style x:Key="ConnectedToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource FloatingToolbarButton}">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="3" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                CornerRadius="8"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EEF4FB" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#E3EDF9" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="SelectedMain">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                <Setter TargetName="Chrome" Property="CornerRadius" Value="8,0,0,8" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,0,3.4" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="SelectedMainVertical">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                <Setter TargetName="Chrome" Property="CornerRadius" Value="8,8,0,0" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,3.4,0" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="SelectedSettings">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                <Setter TargetName="Chrome" Property="CornerRadius" Value="0,8,8,0" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="0,3.4,3.4,3.4" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="SelectedSettingsVertical">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                <Setter TargetName="Chrome" Property="CornerRadius" Value="0,0,8,8" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,0,3.4,3.4" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ToolbarChromeStyle" TargetType="Border">
             <Setter Property="Padding" Value="6" />
             <Setter Property="CornerRadius" Value="20" />
@@ -100,7 +160,7 @@
                             <DataTemplate DataType="{x:Type vm:EditorToolbarEntryViewModel}">
                                 <Button>
                                     <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource FloatingToolbarButton}">
+                                        <Style TargetType="Button" BasedOn="{StaticResource ConnectedToolbarButtonStyle}">
                                             <Setter Property="Command" Value="{Binding OnSelectTool, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Setter Property="CommandParameter" Value="{Binding Tool}" />
                                             <Setter Property="Background" Value="Transparent" />
@@ -110,8 +170,8 @@
                                             <Setter Property="Margin" Value="0,0,0,6" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsCompactDensity, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                                    <Setter Property="Width" Value="38" />
-                                                    <Setter Property="Height" Value="38" />
+                                                    <Setter Property="Width" Value="42" />
+                                                    <Setter Property="Height" Value="42" />
                                                     <Setter Property="Margin" Value="0,0,0,4" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Horizontal}">
@@ -125,40 +185,52 @@
                                                     <Setter Property="Margin" Value="0,0,4,0" />
                                                 </MultiDataTrigger>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Background" Value="#EAF3FF" />
-                                                    <Setter Property="BorderBrush" Value="#8EB8FF" />
-                                                    <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
+                                                    <Setter Property="Margin" Value="0,0,0,0" />
+                                                    <Setter Property="Tag" Value="SelectedMainVertical" />
+                                                    <Setter Property="BorderThickness" Value="3.4" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSettingsButton}" Value="True">
                                                     <Setter Property="Command" Value="{Binding OnOpenSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     <Setter Property="CommandParameter" Value="{Binding}" />
-                                                    <Setter Property="Background" Value="#EAF3FF" />
-                                                    <Setter Property="BorderBrush" Value="#8EB8FF" />
-                                                    <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
+                                                    <Setter Property="Margin" Value="0,-4,0,6" />
+                                                    <Setter Property="Tag" Value="SelectedSettingsVertical" />
+                                                    <Setter Property="BorderThickness" Value="3.4" />
                                                 </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Horizontal}" />
+                                                    <Condition Binding="{Binding IsSelected}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Margin" Value="0,0,0,0" />
+                                                    <Setter Property="Tag" Value="SelectedMain" />
+                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                </MultiDataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Horizontal}" />
+                                                    <Condition Binding="{Binding IsSettingsButton}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Margin" Value="-4,0,6,0" />
+                                                    <Setter Property="Tag" Value="SelectedSettings" />
+                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Button.Style>
-                                    <Rectangle HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               Fill="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}">
-                                        <Rectangle.Style>
-                                            <Style TargetType="Rectangle">
-                                                <Setter Property="Width" Value="18" />
-                                                <Setter Property="Height" Value="18" />
+                                    <controls:AnnotationToolGlyph Tool="{Binding Tool}"
+                                                                  GlyphBrush="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                                  ShowMoreGlyph="{Binding IsSettingsButton}">
+                                        <controls:AnnotationToolGlyph.Style>
+                                            <Style TargetType="controls:AnnotationToolGlyph">
+                                                <Setter Property="GlyphSize" Value="20" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsCompactDensity, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                                        <Setter Property="Width" Value="16" />
-                                                        <Setter Property="Height" Value="16" />
+                                                        <Setter Property="GlyphSize" Value="18" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </Rectangle.Style>
-                                        <Rectangle.OpacityMask>
-                                            <ImageBrush ImageSource="{Binding IconAsset, Converter={StaticResource EditorToolIconConverter}}"
-                                                        Stretch="Uniform" />
-                                        </Rectangle.OpacityMask>
-                                    </Rectangle>
+                                        </controls:AnnotationToolGlyph.Style>
+                                    </controls:AnnotationToolGlyph>
                                 </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -169,10 +241,17 @@
                        IsOpen="{Binding IsSettingsOpen, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
                        Placement="Right"
                        PlacementTarget="{Binding ElementName=Chrome}"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade"
                        StaysOpen="False">
-                    <Border Margin="8,0,0,0">
-                        <controls:ToolSettingsPopover DataContext="{Binding DataContext.ActiveToolSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                    </Border>
+                    <Grid Background="Transparent">
+                        <Border Margin="8"
+                                Background="Transparent"
+                                BorderThickness="0">
+                            <controls:ToolSettingsPopover DataContext="{Binding DataContext.ActiveToolSettings, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                          EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        </Border>
+                    </Grid>
                 </Popup>
             </Grid>
         </Border>

@@ -10,6 +10,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     private double _thickness;
     private double _opacity;
     private bool _smoothLines;
+    private bool _isCustomColorPickerOpen;
     private byte _red;
     private byte _green;
     private byte _blue;
@@ -27,6 +28,13 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
 
     public EditorToolKind Tool { get; }
 
+    public bool HasColor => Tool is EditorToolKind.Pen or EditorToolKind.Highlighter
+        or EditorToolKind.Shape or EditorToolKind.Comment or EditorToolKind.Signature;
+
+    public bool HasThickness => Tool is not EditorToolKind.Select and not EditorToolKind.Lasso;
+
+    public bool HasOpacity => HasColor;
+
     public double Thickness
     {
         get => _thickness;
@@ -43,6 +51,12 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     {
         get => _smoothLines;
         set => SetProperty(ref _smoothLines, value);
+    }
+
+    public bool IsCustomColorPickerOpen
+    {
+        get => _isCustomColorPickerOpen;
+        set => SetProperty(ref _isCustomColorPickerOpen, value);
     }
 
     public byte Red

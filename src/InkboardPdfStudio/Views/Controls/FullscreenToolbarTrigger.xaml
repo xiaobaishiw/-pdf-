@@ -2,36 +2,151 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls">
-    <Grid>
+    <Grid Margin="8,0,8,0"
+          HorizontalAlignment="Stretch">
+        <Border x:Name="PopupAnchor"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                Height="1"
+                Background="Transparent" />
+
         <ToggleButton x:Name="TriggerButton"
-                      Width="44"
-                      Height="18"
-                      Margin="0,6,0,0"
+                      Panel.ZIndex="3"
+                      Width="54"
+                      Height="24"
+                      Margin="0,4,0,0"
                       HorizontalAlignment="Center"
+                      VerticalAlignment="Top"
                       Background="{DynamicResource AppSurfaceBrush}"
                       BorderBrush="{DynamicResource AppBorderBrush}"
                       BorderThickness="3"
                       Cursor="Hand"
-                      IsChecked="{Binding IsOpen, ElementName=RibbonPopup, Mode=TwoWay}">
+                      Focusable="False"
+                      IsChecked="{Binding IsFullscreenToolbarExpanded, Mode=OneWay}"
+                      Click="TriggerButton_OnClick">
             <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border CornerRadius="10"
+                    <Border x:Name="Chrome"
+                            CornerRadius="12"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" />
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <TextBlock Text="▼"
+                                   FontSize="11"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource AppTextBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </ToggleButton.Template>
         </ToggleButton>
 
+        <StackPanel HorizontalAlignment="Right"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Top"
+                    Margin="0,2,0,0">
+            <Button Content="&#x26F6;"
+                    FontSize="15"
+                    Padding="10,6"
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Foreground="{DynamicResource AppTextBrush}"
+                    Cursor="Hand"
+                    Focusable="False"
+                    Click="FocusModeButton_OnClick"
+                    ToolTip="退出收缩模式">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Chrome"
+                                            Background="Transparent"
+                                            CornerRadius="6"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Chrome" Property="Background" Value="#DEE5EE" />
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Button.Style>
+            </Button>
+
+            <Button Content="&#x2302;"
+                    FontSize="16"
+                    Padding="10,6"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Foreground="{DynamicResource AppTextBrush}"
+                    Cursor="Hand"
+                    Focusable="False"
+                    Click="GoHomeButton_OnClick"
+                    ToolTip="返回首页">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Chrome"
+                                            Background="Transparent"
+                                            CornerRadius="6"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Chrome" Property="Background" Value="#DEE5EE" />
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
+
         <Popup x:Name="RibbonPopup"
-               PlacementTarget="{Binding ElementName=TriggerButton}"
+               PlacementTarget="{Binding ElementName=PopupAnchor}"
                Placement="Bottom"
+               AllowsTransparency="True"
+               IsOpen="{Binding IsFullscreenToolbarExpanded, Mode=OneWay}"
                StaysOpen="False">
-            <Border Margin="0,8,0,0"
-                    Style="{DynamicResource GlassCard}"
-                    Effect="{DynamicResource FloatingShadow}">
-                <controls:RibbonToolbar />
-            </Border>
+            <Grid Width="{Binding ActualWidth, ElementName=PopupAnchor}">
+                <Border Margin="0,8,0,0"
+                        HorizontalAlignment="Center"
+                        Style="{DynamicResource GlassCard}"
+                        Effect="{DynamicResource FloatingShadow}">
+                    <controls:RibbonToolbar DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            ShowChromeActions="False" />
+                </Border>
+            </Grid>
         </Popup>
     </Grid>
 </UserControl>

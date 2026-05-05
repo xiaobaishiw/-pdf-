@@ -4,7 +4,7 @@ namespace InkboardPdfStudio.Services.Documents;
 
 internal static class PdfRenderGate
 {
-    private static readonly SemaphoreSlim RenderSemaphore = new(1, 1);
+    private static readonly SemaphoreSlim RenderSemaphore = new(2, 2);
 
     public static async Task<T> RunAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default)
     {

@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Models;
 
 namespace InkboardPdfStudio.Services.Documents;
@@ -8,16 +11,23 @@ namespace InkboardPdfStudio.Services.Documents;
 public sealed class RecentDocumentsService : IRecentDocumentsService
 {
     private readonly Dictionary<string, RecentDocumentEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _deletedSeedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<DateTimeOffset> _nowProvider;
+    private readonly string _persistencePath;
 
     public RecentDocumentsService(IEnumerable<DocumentCardItem>? seedDocuments = null, Func<DateTimeOffset>? nowProvider = null)
+        : this(GetDefaultPersistencePath(), seedDocuments, nowProvider)
+    {
+    }
+
+    public RecentDocumentsService(string persistencePath, IEnumerable<DocumentCardItem>? seedDocuments = null, Func<DateTimeOffset>? nowProvider = null)
     {
         _nowProvider = nowProvider ?? (() => DateTimeOffset.Now);
+        _persistencePath = persistencePath;
         RecentDocuments = new ObservableCollection<DocumentCardItem>();
 
-        var documents = seedDocuments ?? CreateDefaultSeedDocuments();
         var seedOrder = 0;
-        foreach (var document in documents)
+        foreach (var document in seedDocuments ?? CreateDefaultSeedDocuments())
         {
             var fullPath = NormalizePath(document.FilePath);
             _entries[fullPath] = new RecentDocumentEntry(
@@ -28,6 +38,13 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
                 seedOrder++);
         }
 
+        LoadPersistedEntries();
+
+        foreach (var deletedPath in _deletedSeedPaths)
+        {
+            _entries.Remove(deletedPath);
+        }
+
         RebuildCollection();
     }
 
@@ -36,6 +53,21 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
     public void RecordOpened(PdfDocumentInfo document) => RecordActivity(document);
 
     public void RecordClosed(PdfDocumentInfo document) => RecordActivity(document);
+
+    public void RemoveDocument(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        var fullPath = NormalizePath(filePath);
+        if (_entries.Remove(fullPath))
+        {
+            _deletedSeedPaths.Add(fullPath);
+            RebuildCollection();
+        }
+    }
 
     private void RecordActivity(PdfDocumentInfo document)
     {
@@ -75,6 +107,123 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
                 entry.LastAccessedAt is null ? entry.InitialLabel : FormatAccessLabel(entry.LastAccessedAt.Value),
                 entry.Badge,
                 entry.FilePath));
+        }
+
+        Task.Run(PersistEntries);
+    }
+
+    private void LoadPersistedEntries()
+    {
+        try
+        {
+            if (!File.Exists(_persistencePath))
+            {
+                return;
+            }
+
+            var json = File.ReadAllText(_persistencePath);
+            var doc = JsonDocument.Parse(json);
+
+            List<PersistedEntry> entries;
+            HashSet<string> deleted;
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                entries = JsonSerializer.Deserialize<List<PersistedEntry>>(json) ?? new();
+                deleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                var wrapper = JsonSerializer.Deserialize<PersistedData>(json);
+                entries = wrapper?.Entries ?? new();
+                deleted = new HashSet<string>(wrapper?.Deleted ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            }
+
+            foreach (var path in deleted)
+            {
+                _deletedSeedPaths.Add(NormalizePath(path));
+            }
+
+            foreach (var item in entries)
+            {
+                if (string.IsNullOrWhiteSpace(item.FilePath))
+                {
+                    continue;
+                }
+
+                var fullPath = NormalizePath(item.FilePath);
+                if (_deletedSeedPaths.Contains(fullPath))
+                {
+                    continue;
+                }
+
+                DateTimeOffset? lastAccessed = null;
+                if (!string.IsNullOrWhiteSpace(item.LastAccessedAt)
+                    && DateTimeOffset.TryParse(item.LastAccessedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+                {
+                    lastAccessed = parsed;
+                }
+
+                if (_entries.TryGetValue(fullPath, out var existing))
+                {
+                    if (lastAccessed.HasValue)
+                    {
+                        existing.LastAccessedAt = lastAccessed;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(item.Title))
+                    {
+                        existing.Title = item.Title;
+                    }
+                }
+                else
+                {
+                    _entries[fullPath] = new RecentDocumentEntry(
+                        fullPath,
+                        item.Title ?? Path.GetFileName(fullPath),
+                        GetBadge(fullPath),
+                        string.Empty,
+                        _entries.Count)
+                    {
+                        LastAccessedAt = lastAccessed,
+                    };
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            DebugLog.WriteException("Recent documents load failed", exception);
+        }
+    }
+
+    private void PersistEntries()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_persistencePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var entries = _entries.Values
+                .Select(e => new PersistedEntry
+                {
+                    FilePath = e.FilePath,
+                    Title = e.Title,
+                    LastAccessedAt = e.LastAccessedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
+                })
+                .ToList();
+
+            var deleted = _deletedSeedPaths.ToList();
+
+            var data = new PersistedData { Entries = entries, Deleted = deleted };
+            var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(_persistencePath, json);
+        }
+        catch (Exception exception)
+        {
+            DebugLog.WriteException("Recent documents save failed", exception);
         }
     }
 
@@ -138,6 +287,12 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
         yield return new DocumentCardItem("扫描件整理.pdf", "本周一 14:08", "PDF", Path.Combine(AppContext.BaseDirectory, "扫描件整理.pdf"));
     }
 
+    private static string GetDefaultPersistencePath()
+    {
+        var baseDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(baseDirectory, "InkboardPdfStudio", "recent-documents.json");
+    }
+
     private sealed class RecentDocumentEntry
     {
         public RecentDocumentEntry(string filePath, string title, string badge, string initialLabel, int seedOrder)
@@ -155,5 +310,18 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
         public string InitialLabel { get; }
         public DateTimeOffset? LastAccessedAt { get; set; }
         public int SeedOrder { get; }
+    }
+
+    private sealed class PersistedData
+    {
+        public List<PersistedEntry> Entries { get; set; } = new();
+        public List<string> Deleted { get; set; } = new();
+    }
+
+    private sealed class PersistedEntry
+    {
+        public string FilePath { get; set; } = string.Empty;
+        public string? Title { get; set; }
+        public string LastAccessedAt { get; set; } = string.Empty;
     }
 }

@@ -51,10 +51,14 @@ public sealed class MainWindowViewModel : ObservableObject
         OpenEditorCommand = new RelayCommand(OpenEditorCommandExecute);
         OpenPdfCommand = new RelayCommand(OpenPdf);
         BackToHomeCommand = new RelayCommand(BackToHome);
+        GoHomeCommand = new RelayCommand(GoHome);
+        _editorPrototype.GoHomeCommand = GoHomeCommand;
         NextTabCommand = new RelayCommand(_ => SelectNextTab());
         PreviousTabCommand = new RelayCommand(_ => SelectPreviousTab());
         ActivateTabCommand = new RelayCommand(ActivateTabByIndex);
         SaveActiveDocumentCommand = new RelayCommand(SaveActiveDocument, () => ActiveTab?.Editor.HasDocument == true);
+        CopyActiveSelectionCommand = new RelayCommand(CopyActiveSelection, () => !string.IsNullOrWhiteSpace(ActiveTab?.Editor.SelectedText));
+        PasteImageCommand = new RelayCommand(PasteImage, () => ActiveTab?.Editor.HasDocument == true);
         _currentViewModel = Home;
 
         DocumentTabs.CollectionChanged += DocumentTabs_CollectionChanged;
@@ -97,6 +101,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 RaisePropertyChanged(nameof(WindowTitle));
                 RaisePropertyChanged(nameof(HasOpenTabs));
                 SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+                CopyActiveSelectionCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -105,10 +110,13 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand OpenEditorCommand { get; }
     public RelayCommand OpenPdfCommand { get; }
     public RelayCommand BackToHomeCommand { get; }
+    public RelayCommand GoHomeCommand { get; }
     public RelayCommand NextTabCommand { get; }
     public RelayCommand PreviousTabCommand { get; }
     public RelayCommand ActivateTabCommand { get; }
     public RelayCommand SaveActiveDocumentCommand { get; }
+    public RelayCommand CopyActiveSelectionCommand { get; }
+    public RelayCommand PasteImageCommand { get; }
 
     public object CurrentViewModel
     {
@@ -126,6 +134,7 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         RaisePropertyChanged(nameof(HasOpenTabs));
         SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+        CopyActiveSelectionCommand.RaiseCanExecuteChanged();
 
         if (DocumentTabs.Count == 0 && ActiveTab is null)
         {
@@ -144,6 +153,11 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             SaveActiveDocumentCommand.RaiseCanExecuteChanged();
         }
+
+        if (sender == ActiveTab)
+        {
+            CopyActiveSelectionCommand.RaiseCanExecuteChanged();
+        }
     }
 
     public void SaveActiveDocument()
@@ -158,9 +172,48 @@ public sealed class MainWindowViewModel : ObservableObject
         RaisePropertyChanged(nameof(WindowTitle));
     }
 
+    public void CopyActiveSelection()
+    {
+        if (ActiveTab?.Editor is null || string.IsNullOrWhiteSpace(ActiveTab.Editor.SelectedText))
+        {
+            return;
+        }
+
+        ActiveTab.Editor.CopySelectedText();
+        CopyActiveSelectionCommand.RaiseCanExecuteChanged();
+    }
+
+    public void PasteImage()
+    {
+        try
+        {
+            if (ActiveTab?.Editor.HasDocument == true && Clipboard.ContainsImage())
+            {
+                ActiveTab.Editor.InsertImageFromClipboard();
+            }
+        }
+        catch
+        {
+            // Clipboard may be locked by another process
+        }
+    }
+
     private void EditorPrototypeOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is not EditorViewModel editor || !editor.HasDocument)
+        if (sender is not EditorViewModel editor)
+        {
+            return;
+        }
+
+        if (e.PropertyName is nameof(EditorViewModel.HasDocument) or
+            nameof(EditorViewModel.HasUnsavedChanges) or
+            nameof(EditorViewModel.SelectedText))
+        {
+            SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+            CopyActiveSelectionCommand.RaiseCanExecuteChanged();
+        }
+
+        if (!editor.HasDocument)
         {
             return;
         }
@@ -170,6 +223,12 @@ public sealed class MainWindowViewModel : ObservableObject
             if (e.PropertyName is nameof(EditorViewModel.DocumentTitle))
             {
                 RaisePropertyChanged(nameof(WindowTitle));
+            }
+
+            if (ReferenceEquals(ActiveTab?.Editor, editor))
+            {
+                SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+                CopyActiveSelectionCommand.RaiseCanExecuteChanged();
             }
 
             return;
@@ -231,6 +290,12 @@ public sealed class MainWindowViewModel : ObservableObject
             return;
         }
 
+        CurrentViewModel = Home;
+    }
+
+    public void GoHome()
+    {
+        DebugLog.Write("Navigating to home (preserving editor state).");
         CurrentViewModel = Home;
     }
 
@@ -388,17 +453,17 @@ public sealed class MainWindowViewModel : ObservableObject
         PersistSession();
     }
 
-    private void OpenEditorCommandExecute(object? parameter)
+    private async void OpenEditorCommandExecute(object? parameter)
     {
         if (parameter is DocumentCardItem documentCard && !string.IsNullOrWhiteSpace(documentCard.FilePath))
         {
-            OpenDocument(documentCard.FilePath);
+            await OpenDocumentAsync(documentCard.FilePath);
             return;
         }
 
         if (parameter is string path && !string.IsNullOrWhiteSpace(path))
         {
-            OpenDocument(path);
+            await OpenDocumentAsync(path);
             return;
         }
 
@@ -468,6 +533,8 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         ActiveTab = tab;
         CurrentViewModel = tab.Editor;
+        SaveActiveDocumentCommand.RaiseCanExecuteChanged();
+        CopyActiveSelectionCommand.RaiseCanExecuteChanged();
 
         if (persistSession)
         {
