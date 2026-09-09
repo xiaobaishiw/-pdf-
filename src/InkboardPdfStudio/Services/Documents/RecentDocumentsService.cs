@@ -10,10 +10,13 @@ namespace InkboardPdfStudio.Services.Documents;
 
 public sealed class RecentDocumentsService : IRecentDocumentsService
 {
+    private const int MaxRecentDocuments = 40;
     private readonly Dictionary<string, RecentDocumentEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _deletedSeedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<DateTimeOffset> _nowProvider;
     private readonly string _persistencePath;
+    private readonly object _persistenceQueueLock = new();
+    private Task _persistenceQueue = Task.CompletedTask;
 
     public RecentDocumentsService(IEnumerable<DocumentCardItem>? seedDocuments = null, Func<DateTimeOffset>? nowProvider = null)
         : this(GetDefaultPersistencePath(), seedDocuments, nowProvider)
@@ -30,6 +33,10 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
         foreach (var document in seedDocuments ?? CreateDefaultSeedDocuments())
         {
             var fullPath = NormalizePath(document.FilePath);
+            if (!File.Exists(fullPath) || !IsSupportedDocument(fullPath))
+            {
+                continue;
+            }
             _entries[fullPath] = new RecentDocumentEntry(
                 fullPath,
                 document.Title,
@@ -45,14 +52,28 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
             _entries.Remove(deletedPath);
         }
 
-        RebuildCollection();
+        RebuildCollection(persist: false);
     }
 
     public ObservableCollection<DocumentCardItem> RecentDocuments { get; }
 
+    public Task FlushAsync()
+    {
+        lock (_persistenceQueueLock)
+        {
+            return _persistenceQueue;
+        }
+    }
+
     public void RecordOpened(PdfDocumentInfo document) => RecordActivity(document);
 
     public void RecordClosed(PdfDocumentInfo document) => RecordActivity(document);
+
+    public void RecordOpened(string filePath, string title)
+        => RecordActivity(new PdfDocumentInfo(filePath, title, 1, false));
+
+    public void RecordClosed(string filePath, string title)
+        => RecordActivity(new PdfDocumentInfo(filePath, title, 1, false));
 
     public void RemoveDocument(string filePath)
     {
@@ -67,6 +88,29 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
             _deletedSeedPaths.Add(fullPath);
             RebuildCollection();
         }
+    }
+
+    public void ReplaceDocumentPath(string previousPath, string currentPath, string? title = null)
+    {
+        if (string.IsNullOrWhiteSpace(previousPath) || string.IsNullOrWhiteSpace(currentPath))
+        {
+            return;
+        }
+
+        var previousFullPath = NormalizePath(previousPath);
+        var currentFullPath = NormalizePath(currentPath);
+        if (string.Equals(previousFullPath, currentFullPath, StringComparison.OrdinalIgnoreCase) ||
+            !_entries.Remove(previousFullPath, out var entry))
+        {
+            return;
+        }
+
+        entry.FilePath = currentFullPath;
+        entry.Title = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(currentFullPath) : title;
+        entry.Badge = GetBadge(currentFullPath);
+        _deletedSeedPaths.Add(previousFullPath);
+        _entries[currentFullPath] = entry;
+        RebuildCollection();
     }
 
     private void RecordActivity(PdfDocumentInfo document)
@@ -94,13 +138,24 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
         RebuildCollection();
     }
 
-    private void RebuildCollection()
+    private void RebuildCollection(bool persist = true)
     {
         RecentDocuments.Clear();
 
-        foreach (var entry in _entries.Values
-                     .OrderByDescending(item => item.LastAccessedAt ?? DateTimeOffset.MinValue)
-                     .ThenBy(item => item.SeedOrder))
+        var orderedEntries = _entries.Values
+            .OrderByDescending(item => item.LastAccessedAt ?? DateTimeOffset.MinValue)
+            .ThenBy(item => item.SeedOrder)
+            .Take(MaxRecentDocuments)
+            .ToArray();
+        var retainedPaths = orderedEntries
+            .Select(entry => entry.FilePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var stalePath in _entries.Keys.Where(path => !retainedPaths.Contains(path)).ToArray())
+        {
+            _entries.Remove(stalePath);
+        }
+
+        foreach (var entry in orderedEntries)
         {
             RecentDocuments.Add(new DocumentCardItem(
                 entry.Title,
@@ -109,7 +164,10 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
                 entry.FilePath));
         }
 
-        Task.Run(PersistEntries);
+        if (persist)
+        {
+            QueuePersistence();
+        }
     }
 
     private void LoadPersistedEntries()
@@ -152,7 +210,9 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
                 }
 
                 var fullPath = NormalizePath(item.FilePath);
-                if (_deletedSeedPaths.Contains(fullPath))
+                if (_deletedSeedPaths.Contains(fullPath)
+                    || !File.Exists(fullPath)
+                    || !IsSupportedDocument(fullPath))
                 {
                     continue;
                 }
@@ -196,7 +256,29 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
         }
     }
 
-    private void PersistEntries()
+    private void QueuePersistence()
+    {
+        var entries = _entries.Values
+            .Select(e => new PersistedEntry
+            {
+                FilePath = e.FilePath,
+                Title = e.Title,
+                LastAccessedAt = e.LastAccessedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
+            })
+            .ToList();
+        var deleted = _deletedSeedPaths.ToList();
+
+        lock (_persistenceQueueLock)
+        {
+            _persistenceQueue = _persistenceQueue.ContinueWith(
+                _ => PersistEntries(entries, deleted),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+    }
+
+    private void PersistEntries(IReadOnlyList<PersistedEntry> entries, IReadOnlyList<string> deleted)
     {
         try
         {
@@ -206,20 +288,9 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
                 Directory.CreateDirectory(directory);
             }
 
-            var entries = _entries.Values
-                .Select(e => new PersistedEntry
-                {
-                    FilePath = e.FilePath,
-                    Title = e.Title,
-                    LastAccessedAt = e.LastAccessedAt?.ToString("O", CultureInfo.InvariantCulture) ?? string.Empty,
-                })
-                .ToList();
-
-            var deleted = _deletedSeedPaths.ToList();
-
-            var data = new PersistedData { Entries = entries, Deleted = deleted };
+            var data = new PersistedData { Entries = entries.ToList(), Deleted = deleted.ToList() };
             var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_persistencePath, json);
+            AtomicFileWriter.WriteAllText(_persistencePath, json);
         }
         catch (Exception exception)
         {
@@ -238,7 +309,9 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
             return "PDF";
         }
 
-        return extension.TrimStart('.').ToUpperInvariant();
+        return string.Equals(extension, WhiteboardDocumentService.FileExtension, StringComparison.OrdinalIgnoreCase)
+            ? "白板"
+            : extension.TrimStart('.').ToUpperInvariant();
     }
 
     private static string NormalizePath(string filePath) => Path.GetFullPath(filePath);
@@ -282,10 +355,12 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
 
     private static IEnumerable<DocumentCardItem> CreateDefaultSeedDocuments()
     {
-        yield return new DocumentCardItem("会议纪要.pdf", "今天 09:20", "PDF", Path.Combine(AppContext.BaseDirectory, "会议纪要.pdf"));
-        yield return new DocumentCardItem("合同草稿.pdf", "昨天 18:42", "PDF", Path.Combine(AppContext.BaseDirectory, "合同草稿.pdf"));
-        yield return new DocumentCardItem("扫描件整理.pdf", "本周一 14:08", "PDF", Path.Combine(AppContext.BaseDirectory, "扫描件整理.pdf"));
+        return Array.Empty<DocumentCardItem>();
     }
+
+    private static bool IsSupportedDocument(string path)
+        => string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(Path.GetExtension(path), WhiteboardDocumentService.FileExtension, StringComparison.OrdinalIgnoreCase);
 
     private static string GetDefaultPersistencePath()
     {
@@ -304,7 +379,7 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
             SeedOrder = seedOrder;
         }
 
-        public string FilePath { get; }
+        public string FilePath { get; set; }
         public string Title { get; set; }
         public string Badge { get; set; }
         public string InitialLabel { get; }

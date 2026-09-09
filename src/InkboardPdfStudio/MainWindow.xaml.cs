@@ -2,7 +2,11 @@ using System.ComponentModel;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Services.Documents;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using InkboardPdfStudio.Views;
 
 namespace InkboardPdfStudio;
 
@@ -18,6 +22,8 @@ public partial class MainWindow : System.Windows.Window
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, HandleSaveExecuted, HandleSaveCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, HandleCopyExecuted, HandleCopyCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste, HandlePasteExecuted, HandlePasteCanExecute));
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
+        PreviewKeyUp += MainWindow_PreviewKeyUp;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -162,7 +168,221 @@ public partial class MainWindow : System.Windows.Window
     private void HandlePasteCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
         e.CanExecute = DataContext is ViewModels.MainWindowViewModel viewModel
-                       && viewModel.ActiveTab?.Editor.HasDocument == true;
+                       && viewModel.CanPasteImage();
         e.Handled = true;
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not ViewModels.MainWindowViewModel viewModel ||
+            viewModel.ActiveTab?.Editor is null ||
+            FindVisualChild<EditorLayout>(this) is not { } editorLayout)
+        {
+            return;
+        }
+
+        if (editorLayout.TryHandleStylusShortcutFromHost(e))
+        {
+            return;
+        }
+
+        if (!IsTextEditingFocus() &&
+            Keyboard.Modifiers == ModifierKeys.None &&
+            editorLayout.TrySelectToolShortcutFromHost(e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (IsTextEditingFocus() || IsInteractiveChromeFocus())
+        {
+            return;
+        }
+
+        var modifiers = Keyboard.Modifiers;
+        var hasSelection = editorLayout.HasActiveEditableSelection;
+
+        if (e.Key is Key.Delete or Key.Back)
+        {
+            if (hasSelection)
+            {
+                editorLayout.DeleteActiveSelection();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.A)
+        {
+            editorLayout.SelectAllActiveContent();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            if (hasSelection)
+            {
+                editorLayout.ClearActiveSelection();
+                e.Handled = true;
+            }
+            else if (viewModel.ActiveTab.Editor.EscapeCommand.CanExecute(null))
+            {
+                viewModel.ActiveTab.Editor.EscapeCommand.Execute(null);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (modifiers.HasFlag(ModifierKeys.Control))
+        {
+            switch (e.Key)
+            {
+                case Key.Z when modifiers.HasFlag(ModifierKeys.Shift):
+                    if (editorLayout.CanRedoActive)
+                    {
+                        editorLayout.RedoActive();
+                        e.Handled = true;
+                    }
+                    return;
+                case Key.Z:
+                    if (editorLayout.CanUndoActive)
+                    {
+                        editorLayout.UndoActive();
+                        e.Handled = true;
+                    }
+                    return;
+                case Key.Y:
+                    if (editorLayout.CanRedoActive)
+                    {
+                        editorLayout.RedoActive();
+                        e.Handled = true;
+                    }
+                    return;
+                case Key.OemPlus:
+                case Key.Add:
+                    if (hasSelection)
+                    {
+                        editorLayout.ScaleActiveSelection(1.05);
+                    }
+                    else
+                    {
+                        viewModel.ActiveTab.Editor.ZoomIn();
+                    }
+                    e.Handled = true;
+                    return;
+                case Key.OemMinus:
+                case Key.Subtract:
+                    if (hasSelection)
+                    {
+                        editorLayout.ScaleActiveSelection(0.95);
+                    }
+                    else
+                    {
+                        viewModel.ActiveTab.Editor.ZoomOut();
+                    }
+                    e.Handled = true;
+                    return;
+                case Key.D0:
+                    viewModel.ActiveTab.Editor.ResetZoom();
+                    e.Handled = true;
+                    return;
+            }
+        }
+
+        if (!hasSelection)
+        {
+            return;
+        }
+
+        var step = modifiers.HasFlag(ModifierKeys.Shift) ? 10d : 2d;
+        switch (e.Key)
+        {
+            case Key.Left:
+                editorLayout.NudgeActiveSelection(-step, 0);
+                e.Handled = true;
+                break;
+            case Key.Right:
+                editorLayout.NudgeActiveSelection(step, 0);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                editorLayout.NudgeActiveSelection(0, -step);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                editorLayout.NudgeActiveSelection(0, step);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MainWindow_PreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not ViewModels.MainWindowViewModel viewModel ||
+            viewModel.ActiveTab?.Editor is null ||
+            FindVisualChild<EditorLayout>(this) is not { } editorLayout)
+        {
+            return;
+        }
+
+        editorLayout.TryHandleStylusShortcutKeyUpFromHost(e);
+    }
+
+    private bool IsInteractiveChromeFocus()
+    {
+        if (Keyboard.FocusedElement is not DependencyObject focused)
+        {
+            return false;
+        }
+
+        return focused is ButtonBase or Selector or Slider or ScrollBar
+            || FindVisualAncestor<ButtonBase>(focused) is not null
+            || FindVisualAncestor<Selector>(focused) is not null
+            || FindVisualAncestor<Slider>(focused) is not null
+            || FindVisualAncestor<ScrollBar>(focused) is not null;
+    }
+
+    private static bool IsTextEditingFocus()
+        => Keyboard.FocusedElement is TextBoxBase or PasswordBox;
+
+    private static T? FindVisualChild<T>(DependencyObject root)
+        where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var index = 0; index < count; index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindVisualChild<T>(child) is { } descendant)
+            {
+                return descendant;
+            }
+        }
+
+        return null;
+    }
+
+    private static T? FindVisualAncestor<T>(DependencyObject source)
+        where T : DependencyObject
+    {
+        var current = source;
+        while (current is not null)
+        {
+            if (current is T match)
+            {
+                return match;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return null;
     }
 }

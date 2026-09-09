@@ -4,7 +4,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkboardPdfStudio.ViewModels;
-using Microsoft.Win32;
 
 namespace InkboardPdfStudio.Views.Controls;
 
@@ -30,6 +29,11 @@ public partial class PageManagerOverlay : UserControl
 
     private void ThumbCard_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (Editor?.IsPageOperationInProgress == true)
+        {
+            return;
+        }
+
         if (sender is Border border)
         {
             _dragStartPoint = e.GetPosition(null);
@@ -39,7 +43,9 @@ public partial class PageManagerOverlay : UserControl
 
     private void ThumbCard_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || _dragSource is null)
+        if (Editor?.IsPageOperationInProgress == true ||
+            e.LeftButton != MouseButtonState.Pressed ||
+            _dragSource is null)
         {
             return;
         }
@@ -71,7 +77,7 @@ public partial class PageManagerOverlay : UserControl
 
     private ContentPresenter? GetItemContainerAt(Point position)
     {
-        for (int i = 0; i < ThumbnailGrid.Items.Count; i++)
+        for (var i = 0; i < ThumbnailGrid.Items.Count; i++)
         {
             var container = ThumbnailGrid.ItemContainerGenerator.ContainerFromIndex(i) as ContentPresenter;
             if (container != null && container.IsVisible)
@@ -84,6 +90,7 @@ public partial class PageManagerOverlay : UserControl
                 }
             }
         }
+
         return null;
     }
 
@@ -114,12 +121,14 @@ public partial class PageManagerOverlay : UserControl
         {
             index++;
         }
+
         return index;
     }
 
     private void ThumbnailGrid_PreviewDragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(typeof(PageManagerItemViewModel)))
+        if (Editor?.IsPageOperationInProgress == true ||
+            !e.Data.GetDataPresent(typeof(PageManagerItemViewModel)))
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
@@ -150,61 +159,42 @@ public partial class PageManagerOverlay : UserControl
     {
         ClearInsertionIndicator();
 
-        if (Editor is null || !Editor.HasDocument) return;
+        if (Editor is not { HasDocument: true } editor || editor.IsPageOperationInProgress)
+        {
+            e.Handled = true;
+            return;
+        }
 
-        if (!e.Data.GetDataPresent(typeof(PageManagerItemViewModel))) return;
-        if (e.Data.GetData(typeof(PageManagerItemViewModel)) is not PageManagerItemViewModel sourceItem) return;
+        if (!e.Data.GetDataPresent(typeof(PageManagerItemViewModel)) ||
+            e.Data.GetData(typeof(PageManagerItemViewModel)) is not PageManagerItemViewModel sourceItem)
+        {
+            e.Handled = true;
+            return;
+        }
 
         var mousePos = e.GetPosition(ThumbnailGrid);
         var container = GetItemContainerAt(mousePos);
+        var insertionIndex = container != null
+            ? GetInsertionIndex(container, mousePos)
+            : editor.PageManagerItems.Count;
 
-        int insertionIndex;
-        if (container != null)
-        {
-            insertionIndex = GetInsertionIndex(container, mousePos);
-        }
-        else
-        {
-            // Dropped outside any item — insert at end
-            insertionIndex = Editor.PageManagerItems.Count;
-        }
-
-        var sourceIndex = sourceItem.PageNumber - 1; // 0-based
+        var sourceIndex = sourceItem.PageNumber - 1;
         if (sourceIndex == insertionIndex || sourceIndex + 1 == insertionIndex)
         {
             e.Handled = true;
-            return; // Dropped at same position
+            return;
         }
 
-        // Calculate target page number for iText (1-based)
-        var pageCount = Editor.PageManagerItems.Count;
+        var pageCount = editor.PageManagerItems.Count;
         var targetPage = Math.Min(insertionIndex + 1, pageCount);
 
         try
         {
-            var fromPage = sourceItem.PageNumber;
-            Editor.CacheThumbnailPreviews();
-            Editor.RemapPageData(p =>
-            {
-                if (fromPage < targetPage)
-                {
-                    if (p > fromPage && p <= targetPage) return p - 1;
-                    if (p == fromPage) return targetPage;
-                }
-                else if (fromPage > targetPage)
-                {
-                    if (p >= targetPage && p < fromPage) return p + 1;
-                    if (p == fromPage) return targetPage;
-                }
-                return p;
-            });
-            Editor.SaveDocument();
-            Editor.PageOperationService.MovePage(Editor.DocumentPath, fromPage, targetPage);
-            await Editor.ReloadAfterPageChange();
+            await editor.MovePageTransactionalAsync(sourceItem.PageNumber, targetPage);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"移动页面失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Move page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         e.Handled = true;
@@ -224,7 +214,11 @@ public partial class PageManagerOverlay : UserControl
 
     private void CopyPage_Click(object sender, RoutedEventArgs e)
     {
-        if (Editor is null) return;
+        if (Editor is null || Editor.IsPageOperationInProgress)
+        {
+            return;
+        }
+
         var item = GetClickedItem(sender);
         if (item is not null)
         {
@@ -234,77 +228,102 @@ public partial class PageManagerOverlay : UserControl
 
     private async void PastePage_Click(object sender, RoutedEventArgs e)
     {
-        if (Editor is null || !Editor.HasDocument) return;
-        var targetItem = GetClickedItem(sender);
-        if (targetItem is null) return;
+        if (Editor is not { HasDocument: true } editor || editor.IsPageOperationInProgress)
+        {
+            return;
+        }
 
+        var targetItem = GetClickedItem(sender);
+        if (targetItem is null)
+        {
+            return;
+        }
+
+        string? tempPath = null;
         try
         {
             var afterPage = targetItem.PageNumber;
-            var isCopy = Editor.CopiedPageNumber > 0 && Editor.CopiedPageNumber <= Editor.TotalPages;
-            Editor.CacheThumbnailPreviews();
+            var isCopy = editor.CopiedPageNumber > 0 && editor.CopiedPageNumber <= editor.TotalPages;
             if (isCopy)
             {
-                Editor.RemapPageData(p => p > afterPage ? p + 1 : p);
+                await editor.CopyPageTransactionalAsync(editor.CopiedPageNumber, afterPage);
+                return;
             }
 
-            Editor.SaveDocument();
-
-            if (isCopy)
+            var clipboardImage = Clipboard.GetImage();
+            if (clipboardImage is null)
             {
-                Editor.PageOperationService.CopyPage(Editor.DocumentPath, Editor.CopiedPageNumber, afterPage);
+                return;
             }
-            else
+
+            tempPath = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                $"inkboard-page-image-{Guid.NewGuid():N}.png");
+            using (var stream = new System.IO.FileStream(tempPath, System.IO.FileMode.CreateNew))
             {
-                // Try to get image from clipboard
-                var clipboardImage = Clipboard.GetImage();
-                if (clipboardImage is not null)
-                {
-                    var tempPath = System.IO.Path.GetTempFileName() + ".png";
-                    using (var stream = new System.IO.FileStream(tempPath, System.IO.FileMode.Create))
-                    {
-                        var encoder = new PngBitmapEncoder();
-                        encoder.Frames.Add(BitmapFrame.Create(clipboardImage));
-                        encoder.Save(stream);
-                    }
-
-                    Editor.PageOperationService.InsertPageFromImage(Editor.DocumentPath, afterPage, tempPath);
-                    System.IO.File.Delete(tempPath);
-                }
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(clipboardImage));
+                encoder.Save(stream);
             }
 
-            await Editor.ReloadAfterPageChange();
+            await editor.InsertImagePageTransactionalAsync(afterPage, tempPath);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"粘贴页面失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Paste page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            TryDeleteTempFile(tempPath);
         }
     }
 
     private async void DeletePage_Click(object sender, RoutedEventArgs e)
     {
-        if (Editor is null || !Editor.HasDocument) return;
-        var item = GetClickedItem(sender);
-        if (item is null) return;
-
-        if (Editor.TotalPages <= 1)
+        if (Editor is not { HasDocument: true } editor || editor.IsPageOperationInProgress)
         {
-            MessageBox.Show("文档至少需要一页。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var item = GetClickedItem(sender);
+        if (item is null)
+        {
+            return;
+        }
+
+        if (editor.TotalPages <= 1)
+        {
+            MessageBox.Show("The document must keep at least one page.", "Page manager", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         try
         {
-            var deletedPage = item.PageNumber;
-            Editor.CacheThumbnailPreviews();
-            Editor.RemapPageData(p => p > deletedPage ? p - 1 : (p == deletedPage ? -1 : p));
-            Editor.SaveDocument();
-            Editor.PageOperationService.DeletePage(Editor.DocumentPath, deletedPage);
-            await Editor.ReloadAfterPageChange();
+            await editor.DeletePageTransactionalAsync(item.PageNumber);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"删除页面失败: {ex.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Delete page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private static void TryDeleteTempFile(string? tempPath)
+    {
+        if (string.IsNullOrWhiteSpace(tempPath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (System.IO.File.Exists(tempPath))
+            {
+                System.IO.File.Delete(tempPath);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup only.
         }
     }
 }

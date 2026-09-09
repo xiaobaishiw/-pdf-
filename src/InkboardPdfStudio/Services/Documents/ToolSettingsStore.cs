@@ -48,7 +48,7 @@ public sealed class ToolSettingsStore : IToolSettingsStore
             }
 
             var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_filePath, json);
+            AtomicFileWriter.WriteAllText(_filePath, json);
         }
         catch (Exception exception)
         {

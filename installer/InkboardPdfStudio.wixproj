@@ -1,0 +1,22 @@
+<Project Sdk="WixToolset.Sdk/4.0.5">
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <Platform>x64</Platform>
+    <TargetName>InkboardPdfStudio</TargetName>
+    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <Cultures>zh-CN</Cultures>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\InkboardPdfStudio\InkboardPdfStudio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="4.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <WixSource Include="Product.wxs" />
+    <WixSource Include="HarvestedFiles.wxs" />
+  </ItemGroup>
+</Project>

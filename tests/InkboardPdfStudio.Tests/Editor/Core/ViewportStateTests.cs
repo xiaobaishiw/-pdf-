@@ -24,9 +24,9 @@ public static class ViewportStateTests
 
     private static void ZoomBy_ClampsToUpperBound()
     {
-        var state = ViewportState.Default.ZoomBy(10.0);
+        var state = ViewportState.Default.ZoomBy(100.0);
 
-        TestAssert.Equal(4.0, state.Zoom);
+        TestAssert.Equal(15.0, state.Zoom);
     }
 
     private static void ZoomBy_ClampsToLowerBound()

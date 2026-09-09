@@ -9,9 +9,12 @@
     <RootNamespace>InkboardPdfStudio</RootNamespace>
     <AssemblyName>InkboardPdfStudio</AssemblyName>
     <AssemblyInformationalVersion>minimal-shell-0.1</AssemblyInformationalVersion>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="obj\**\*.cs;artifacts\**\*.cs" />
+    <Page Remove="artifacts\**\*.xaml" />
     <Resource Include="..\assets\**\*.png">
       <Link>assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Resource>

@@ -15,9 +15,13 @@ public partial class ContinuousPageSurface : UserControl
     {
         None,
         TopLeft,
+        Top,
         TopRight,
+        Right,
         BottomLeft,
+        Bottom,
         BottomRight,
+        Left,
     }
 
     public static readonly DependencyProperty EditorViewModelProperty =
@@ -37,6 +41,13 @@ public partial class ContinuousPageSurface : UserControl
     // Text selection state
     private bool _isSelecting;
     private Point _selectionStart;
+    private bool _isPlacingComment;
+    private bool _commentPlacementMoved;
+    private Point _commentPlacementStart;
+    private bool _isStylusPlacingComment;
+    private bool _stylusCommentPlacementMoved;
+    private Point _stylusCommentPlacementStart;
+    private StylusDevice? _activeCommentStylusDevice;
 
     // Shape drawing state
     private bool _isDrawingShape;
@@ -48,7 +59,7 @@ public partial class ContinuousPageSurface : UserControl
     private bool _isScalingLassoSelection;
     private Point _lassoMoveStart;
     private Point _lassoScalePivot;
-    private double _lassoScaleLastDistance;
+    private Point _lassoScaleLastPoint;
     private LassoResizeHandleKind _activeLassoResizeHandle = LassoResizeHandleKind.None;
     private readonly List<Point> _lassoPoints = new();
 
@@ -56,6 +67,8 @@ public partial class ContinuousPageSurface : UserControl
     private bool _isMovingImage;
     private bool _isResizingImage;
     private bool _isRotatingImage;
+    private bool _isMouseErasing;
+    private bool _isStylusErasing;
     private string _activeImageResizeHandle = string.Empty;
     private Point _imageInteractionStart;
 
@@ -69,7 +82,11 @@ public partial class ContinuousPageSurface : UserControl
     public ContinuousPageSurface()
     {
         InitializeComponent();
+        ContinuousHandwritingSurface.InkChanged += ContinuousHandwritingSurface_InkChanged;
     }
+
+    private void ContinuousHandwritingSurface_InkChanged(object? sender, EventArgs e)
+        => EditorViewModel?.MarkCurrentPageInkEdited();
 
     public EditorViewModel? EditorViewModel
     {
@@ -84,6 +101,136 @@ public partial class ContinuousPageSurface : UserControl
     }
 
     public HandwritingLayer HandwritingLayerControl => ContinuousHandwritingSurface;
+    public bool HasLassoSelection => ContinuousHandwritingSurface.HasSelection || (EditorViewModel?.HasSelectedAnnotations ?? false);
+    public bool CommitPendingPredictionStroke()
+        => ContinuousHandwritingSurface.CommitPendingPredictionStroke();
+
+    public void FocusWorkspaceForKeyboard()
+    {
+        Focusable = true;
+        Focus();
+        Keyboard.Focus(this);
+    }
+
+    public void BeginMouseEraser(Point point)
+    {
+        if (EditorViewModel is null)
+        {
+            return;
+        }
+
+        EditorViewModel.SelectPage((DataContext as ContinuousPageItemViewModel)?.PageNumber ?? EditorViewModel.CurrentPageNumber);
+        _isMouseErasing = true;
+        ContinuousHandwritingSurface.BeginEraserGesture();
+        SurfaceRoot.CaptureMouse();
+        ContinuousHandwritingSurface.EraseStrokesAtPoint(point);
+    }
+
+    public void ContinueMouseEraser(Point point)
+    {
+        if (_isMouseErasing && SurfaceRoot.IsMouseCaptured)
+        {
+            ContinuousHandwritingSurface.EraseStrokesAtPoint(point);
+        }
+    }
+
+    public void EndMouseEraser()
+    {
+        if (!_isMouseErasing)
+        {
+            return;
+        }
+
+        _isMouseErasing = false;
+        ContinuousHandwritingSurface.EndEraserGesture();
+        if (SurfaceRoot.IsMouseCaptured)
+        {
+            SurfaceRoot.ReleaseMouseCapture();
+        }
+    }
+
+    public void BeginStylusEraser(Point point)
+    {
+        if (EditorViewModel is null)
+        {
+            return;
+        }
+
+        EditorViewModel.SelectPage((DataContext as ContinuousPageItemViewModel)?.PageNumber ?? EditorViewModel.CurrentPageNumber);
+        _isStylusErasing = true;
+        ContinuousHandwritingSurface.BeginStylusEraserGesture(
+            point,
+            EditorViewModel.GetTemporaryEraserHitDiameter());
+    }
+
+    public void ContinueStylusEraser(Point point)
+    {
+        if (_isStylusErasing)
+        {
+            ContinuousHandwritingSurface.EraseStrokesAtPoint(point);
+        }
+    }
+
+    public void EndStylusEraser()
+    {
+        if (!_isStylusErasing)
+        {
+            return;
+        }
+
+        _isStylusErasing = false;
+        ContinuousHandwritingSurface.EndStylusEraserGesture();
+    }
+
+    public void SelectContentAt(Point point)
+    {
+        var toggle = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        var annotationHit = EditorViewModel?.SelectAnnotationAt(point, toggle) == true;
+        if (annotationHit)
+        {
+            if (!toggle) ContinuousHandwritingSurface.ClearInkSelection();
+        }
+        else if (ContinuousHandwritingSurface.SelectStrokeAtPoint(point, toggle))
+        {
+            if (!toggle) EditorViewModel?.ClearAnnotationSelections();
+        }
+        else if (!toggle)
+        {
+            ClearEditableSelection();
+        }
+        UpdateLassoSelectionHandlesVisual();
+        FocusWorkspaceForKeyboard();
+    }
+
+    public void ClearEditableSelection()
+    {
+        ContinuousHandwritingSurface.ClearInkSelection();
+        EditorViewModel?.ClearAnnotationSelections();
+        ClearLassoSelectionHandlesVisual();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    public void ApplySelectionColor(Color color)
+    {
+        var ink = ContinuousHandwritingSurface.ApplySelectedStrokeColor(color);
+        var annotations = EditorViewModel?.ApplySelectedAnnotationStrokeColor(color) ?? 0;
+        if (ink > 0 || annotations > 0) UpdateLassoSelectionHandlesVisual();
+    }
+
+    public void ApplySelectionThickness(double thickness)
+    {
+        var ink = ContinuousHandwritingSurface.ApplySelectedStrokeThickness(thickness);
+        var annotations = EditorViewModel?.ApplySelectedAnnotationThickness(thickness) ?? 0;
+        if (ink > 0 || annotations > 0) UpdateLassoSelectionHandlesVisual();
+    }
+
+    public void ApplySelectionFill(Color color)
+    {
+        if ((EditorViewModel?.ApplySelectedAnnotationFill(color) ?? 0) > 0)
+        {
+            UpdateLassoSelectionHandlesVisual();
+        }
+    }
 
     // ================================================================
     // Mouse handlers (delegate to unified pointer methods)
@@ -123,6 +270,60 @@ public partial class ContinuousPageSurface : UserControl
         HandlePointerUpAsync(e.GetTouchPoint(SurfaceRoot).Position, e.TouchDevice, e);
     }
 
+    private void SurfaceRoot_PreviewStylusDown(object sender, StylusDownEventArgs e)
+    {
+        if (EditorViewModel?.InputTool != EditorToolKind.Comment || DataContext is not ContinuousPageItemViewModel page)
+        {
+            return;
+        }
+
+        EditorViewModel.SelectPage(page.PageNumber);
+        if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        _isStylusPlacingComment = true;
+        _stylusCommentPlacementMoved = false;
+        _stylusCommentPlacementStart = ClampPoint(e.GetPosition(SurfaceRoot));
+        _activeCommentStylusDevice = e.StylusDevice;
+        Stylus.Capture(SurfaceRoot);
+        e.Handled = true;
+    }
+
+    private void SurfaceRoot_PreviewStylusMove(object sender, StylusEventArgs e)
+    {
+        if (_isStylusPlacingComment)
+        {
+            _stylusCommentPlacementMoved |= DistanceSquared(
+                _stylusCommentPlacementStart,
+                ClampPoint(e.GetPosition(SurfaceRoot))) >= 16;
+            e.Handled = true;
+            return;
+        }
+
+        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+    }
+
+    private void SurfaceRoot_PreviewStylusUp(object sender, StylusEventArgs e)
+    {
+        if (!_isStylusPlacingComment ||
+            (_activeCommentStylusDevice is not null && !ReferenceEquals(_activeCommentStylusDevice, e.StylusDevice)))
+        {
+            return;
+        }
+
+        _isStylusPlacingComment = false;
+        _activeCommentStylusDevice = null;
+        SurfaceRoot.ReleaseStylusCapture();
+        if (!_stylusCommentPlacementMoved)
+        {
+            EditorViewModel?.AddCommentAnnotation(ClampPoint(e.GetPosition(SurfaceRoot)));
+        }
+
+        e.Handled = true;
+    }
+
     // ================================================================
     // Unified pointer handling
     // ================================================================
@@ -137,15 +338,18 @@ public partial class ContinuousPageSurface : UserControl
         // Ensure this page is the current page for annotation operations
         EditorViewModel.SelectPage(page.PageNumber);
 
-        // Comment tool: place a comment annotation
-        if (EditorViewModel.SelectedTool == EditorToolKind.Comment)
+        if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject))
         {
-            if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject))
-            {
-                return;
-            }
+            return;
+        }
 
-            EditorViewModel.AddCommentAnnotation(ClampPoint(position));
+        // Comment tool: place a comment annotation
+        if (EditorViewModel.InputTool == EditorToolKind.Comment)
+        {
+            _isPlacingComment = true;
+            _commentPlacementMoved = false;
+            _commentPlacementStart = ClampPoint(position);
+            CapturePointer(touchDevice);
             e.Handled = true;
             return;
         }
@@ -180,20 +384,86 @@ public partial class ContinuousPageSurface : UserControl
             return;
         }
 
-        var hitImage = EditorViewModel.FindImageAtPoint(pointerPos);
-        if (hitImage is not null)
+        var isDirectSelectionTool = EditorViewModel.InputTool is EditorToolKind.Select or EditorToolKind.Lasso;
+        if (isDirectSelectionTool)
         {
-            EditorViewModel.SelectImageAnnotation(hitImage);
-            EditorViewModel.PushImageUndoState("Transform");
-            _isMovingImage = true;
-            _imageInteractionStart = pointerPos;
+            FocusWorkspaceForKeyboard();
+        }
+
+        if (isDirectSelectionTool &&
+            IsLassoResizeHandleHit(pointerPos, out var directResizeHandle, out var directResizePivot))
+        {
+            _isScalingLassoSelection = true;
+            _activeLassoResizeHandle = directResizeHandle;
+            _lassoScalePivot = directResizePivot;
+            _lassoScaleLastPoint = pointerPos;
             CapturePointer(touchDevice);
             e.Handled = true;
             return;
         }
 
+        if (isDirectSelectionTool &&
+            !Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+            IsLassoSelectionHit(pointerPos))
+        {
+            _isMovingLassoSelection = true;
+            _lassoMoveStart = pointerPos;
+            CapturePointer(touchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        if (isDirectSelectionTool)
+        {
+            var toggleSelection = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+            var annotationHit = EditorViewModel.SelectAnnotationAt(pointerPos, toggleSelection);
+            if (annotationHit)
+            {
+                if (!toggleSelection)
+                {
+                    ContinuousHandwritingSurface.ClearInkSelection();
+                }
+                UpdateLassoSelectionHandlesVisual();
+                FocusWorkspaceForKeyboard();
+                if (EditorViewModel.IsSelectedAnnotationAt(pointerPos))
+                {
+                    _isMovingLassoSelection = true;
+                    _lassoMoveStart = pointerPos;
+                    CapturePointer(touchDevice);
+                }
+                e.Handled = true;
+                return;
+            }
+
+            var inkHit = ContinuousHandwritingSurface.SelectStrokeAtPoint(pointerPos, toggleSelection);
+            if (inkHit)
+            {
+                if (!toggleSelection)
+                {
+                    EditorViewModel.ClearAnnotationSelections();
+                }
+                UpdateLassoSelectionHandlesVisual();
+                FocusWorkspaceForKeyboard();
+                if (ContinuousHandwritingSurface.IsPointOverSelectedStrokes(pointerPos))
+                {
+                    _isMovingLassoSelection = true;
+                    _lassoMoveStart = pointerPos;
+                    CapturePointer(touchDevice);
+                }
+                e.Handled = true;
+                return;
+            }
+
+            if (!toggleSelection)
+            {
+                ContinuousHandwritingSurface.ClearInkSelection();
+                EditorViewModel.ClearAnnotationSelections();
+                ClearLassoSelectionHandlesVisual();
+            }
+        }
+
         // Shape tool: begin drawing a shape rectangle
-        if (EditorViewModel.SelectedTool == EditorToolKind.Shape)
+        if (EditorViewModel.InputTool == EditorToolKind.Shape)
         {
             _isDrawingShape = true;
             _shapeStart = ClampPoint(position);
@@ -204,29 +474,9 @@ public partial class ContinuousPageSurface : UserControl
         }
 
         // Lasso tool: resize handle, selection move, or new lasso draw
-        if (EditorViewModel.SelectedTool == EditorToolKind.Lasso)
+        if (EditorViewModel.InputTool == EditorToolKind.Lasso)
         {
             var lassoPointer = ClampPoint(position);
-
-            if (IsLassoResizeHandleHit(lassoPointer, out var resizeHandle, out var resizePivot))
-            {
-                _isScalingLassoSelection = true;
-                _activeLassoResizeHandle = resizeHandle;
-                _lassoScalePivot = resizePivot;
-                _lassoScaleLastDistance = Math.Max(0.001, DistanceBetweenPoints(_lassoScalePivot, lassoPointer));
-                CapturePointer(touchDevice);
-                e.Handled = true;
-                return;
-            }
-
-            if (IsLassoSelectionHit(lassoPointer))
-            {
-                _isMovingLassoSelection = true;
-                _lassoMoveStart = lassoPointer;
-                CapturePointer(touchDevice);
-                e.Handled = true;
-                return;
-            }
 
             _isDrawingLasso = true;
             _lassoPoints.Clear();
@@ -244,7 +494,7 @@ public partial class ContinuousPageSurface : UserControl
         // - mouse: keep current desktop-like behavior
         // - touch: only intercept when the touch point actually lands on native text;
         //   otherwise let the parent ScrollViewer handle panning
-        if (EditorViewModel.SelectedTool != EditorToolKind.Select || !page.HasNativeText)
+        if (EditorViewModel.InputTool != EditorToolKind.Select || !page.HasNativeText)
         {
             return;
         }
@@ -279,6 +529,13 @@ public partial class ContinuousPageSurface : UserControl
 
     private void HandlePointerMove(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (_isPlacingComment && IsPointerCaptured(touchDevice))
+        {
+            _commentPlacementMoved |= DistanceSquared(_commentPlacementStart, ClampPoint(position)) >= 16;
+            e.Handled = true;
+            return;
+        }
+
         // Moving image annotation
         if (_isMovingImage && IsPointerCaptured(touchDevice))
         {
@@ -338,10 +595,9 @@ public partial class ContinuousPageSurface : UserControl
         if (_isScalingLassoSelection && IsPointerCaptured(touchDevice))
         {
             var scalePoint = ClampPoint(position);
-            var currentDistance = Math.Max(0.001, DistanceBetweenPoints(_lassoScalePivot, scalePoint));
-            var scaleFactor = currentDistance / Math.Max(0.001, _lassoScaleLastDistance);
-            _lassoScaleLastDistance = currentDistance;
-            ScaleLassoSelection(scaleFactor, _lassoScalePivot);
+            var (scaleX, scaleY) = CalculateLassoScaleFactors(scalePoint);
+            _lassoScaleLastPoint = scalePoint;
+            ScaleLassoSelection(scaleX, scaleY, _lassoScalePivot);
             e.Handled = true;
             return;
         }
@@ -392,6 +648,19 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void HandlePointerUpAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (_isPlacingComment && IsPointerCaptured(touchDevice))
+        {
+            _isPlacingComment = false;
+            ReleasePointer(touchDevice);
+            if (!_commentPlacementMoved)
+            {
+                EditorViewModel?.AddCommentAnnotation(ClampPoint(position));
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         // Moving image: done
         if (_isMovingImage && IsPointerCaptured(touchDevice))
         {
@@ -428,7 +697,7 @@ public partial class ContinuousPageSurface : UserControl
         {
             _isScalingLassoSelection = false;
             _lassoScalePivot = default;
-            _lassoScaleLastDistance = 0;
+            _lassoScaleLastPoint = default;
             _activeLassoResizeHandle = LassoResizeHandleKind.None;
             ReleasePointer(touchDevice);
             e.Handled = true;
@@ -571,10 +840,11 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void SurfaceRoot_MouseEnter(object sender, MouseEventArgs e)
     {
+        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
         if (EditorViewModel is null ||
             DataContext is not ContinuousPageItemViewModel page ||
             !page.HasNativeText ||
-            EditorViewModel.SelectedTool != EditorToolKind.Select)
+            EditorViewModel.InputTool != EditorToolKind.Select)
         {
             SurfaceRoot.Cursor = Cursors.Arrow;
             return;
@@ -587,10 +857,12 @@ public partial class ContinuousPageSurface : UserControl
     {
         CancelCursorProbe();
         SurfaceRoot.Cursor = Cursors.Arrow;
+        CommentHoverPreview.Visibility = Visibility.Collapsed;
     }
 
     private async void SurfaceRoot_MouseMove(object sender, MouseEventArgs e)
     {
+        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
         if (_isSelecting || _isDrawingShape || _isDrawingLasso || _isMovingImage || _isResizingImage || _isRotatingImage)
         {
             return;
@@ -599,12 +871,26 @@ public partial class ContinuousPageSurface : UserControl
         await UpdateSelectableTextCursorAsync(e.GetPosition(SurfaceRoot));
     }
 
+    private void UpdateCommentHoverPreview(Point position)
+    {
+        if (EditorViewModel?.InputTool != EditorToolKind.Comment || SurfaceRoot.ActualWidth <= 0 || SurfaceRoot.ActualHeight <= 0)
+        {
+            CommentHoverPreview.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var point = ClampPoint(position);
+        Canvas.SetLeft(CommentHoverPreview, point.X - 14);
+        Canvas.SetTop(CommentHoverPreview, point.Y - 14);
+        CommentHoverPreview.Visibility = Visibility.Visible;
+    }
+
     private async Task UpdateSelectableTextCursorAsync(Point position)
     {
         if (EditorViewModel is null ||
             DataContext is not ContinuousPageItemViewModel page ||
             !page.HasNativeText ||
-            EditorViewModel.SelectedTool != EditorToolKind.Select)
+            EditorViewModel.InputTool != EditorToolKind.Select)
         {
             SurfaceRoot.Cursor = Cursors.Arrow;
             return;
@@ -724,7 +1010,7 @@ public partial class ContinuousPageSurface : UserControl
         _isScalingLassoSelection = false;
         _lassoMoveStart = default;
         _lassoScalePivot = default;
-        _lassoScaleLastDistance = 0;
+        _lassoScaleLastPoint = default;
         _activeLassoResizeHandle = LassoResizeHandleKind.None;
         _lassoPoints.Clear();
         LassoDraft.Visibility = Visibility.Collapsed;
@@ -738,32 +1024,50 @@ public partial class ContinuousPageSurface : UserControl
     private void UpdateLassoSelectionHandlesVisual()
     {
         var bounds = ContinuousHandwritingSurface.GetSelectedStrokesDisplayBounds();
+        var annotationBounds = EditorViewModel?.GetSelectedAnnotationBounds() ?? Rect.Empty;
+        if (!annotationBounds.IsEmpty)
+        {
+            bounds = bounds.IsEmpty ? annotationBounds : Rect.Union(bounds, annotationBounds);
+        }
+
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1)
         {
             ClearLassoSelectionHandlesVisual();
             return;
         }
 
-        const double halfHandleSize = 12;
-        PositionLassoResizeHandle(LassoResizeHandleTopLeft, bounds.Left, bounds.Top, halfHandleSize);
-        PositionLassoResizeHandle(LassoResizeHandleTopRight, bounds.Right, bounds.Top, halfHandleSize);
-        PositionLassoResizeHandle(LassoResizeHandleBottomLeft, bounds.Left, bounds.Bottom, halfHandleSize);
-        PositionLassoResizeHandle(LassoResizeHandleBottomRight, bounds.Right, bounds.Bottom, halfHandleSize);
+        EditorViewModel?.SetEditableSelectionState(HasLassoSelection);
+
+        var centerX = bounds.Left + (bounds.Width / 2);
+        var centerY = bounds.Top + (bounds.Height / 2);
+        PositionLassoResizeHandle(LassoResizeHandleTopLeft, bounds.Left, bounds.Top);
+        PositionLassoResizeHandle(LassoResizeHandleTop, centerX, bounds.Top);
+        PositionLassoResizeHandle(LassoResizeHandleTopRight, bounds.Right, bounds.Top);
+        PositionLassoResizeHandle(LassoResizeHandleRight, bounds.Right, centerY);
+        PositionLassoResizeHandle(LassoResizeHandleBottomRight, bounds.Right, bounds.Bottom);
+        PositionLassoResizeHandle(LassoResizeHandleBottom, centerX, bounds.Bottom);
+        PositionLassoResizeHandle(LassoResizeHandleBottomLeft, bounds.Left, bounds.Bottom);
+        PositionLassoResizeHandle(LassoResizeHandleLeft, bounds.Left, centerY);
     }
 
     private void ClearLassoSelectionHandlesVisual()
     {
         HideLassoResizeHandle(LassoResizeHandleTopLeft);
+        HideLassoResizeHandle(LassoResizeHandleTop);
         HideLassoResizeHandle(LassoResizeHandleTopRight);
+        HideLassoResizeHandle(LassoResizeHandleRight);
         HideLassoResizeHandle(LassoResizeHandleBottomLeft);
+        HideLassoResizeHandle(LassoResizeHandleBottom);
         HideLassoResizeHandle(LassoResizeHandleBottomRight);
+        HideLassoResizeHandle(LassoResizeHandleLeft);
+        EditorViewModel?.SetEditableSelectionState(false);
     }
 
-    private static void PositionLassoResizeHandle(Border handle, double centerX, double centerY, double halfHandleSize)
+    private static void PositionLassoResizeHandle(Border handle, double centerX, double centerY)
     {
         handle.Visibility = Visibility.Visible;
-        Canvas.SetLeft(handle, centerX - halfHandleSize);
-        Canvas.SetTop(handle, centerY - halfHandleSize);
+        Canvas.SetLeft(handle, centerX - (handle.Width / 2));
+        Canvas.SetTop(handle, centerY - (handle.Height / 2));
     }
 
     private static void HideLassoResizeHandle(Border handle)
@@ -787,6 +1091,12 @@ public partial class ContinuousPageSurface : UserControl
         pivotPoint = default;
 
         var bounds = ContinuousHandwritingSurface.GetSelectedStrokesDisplayBounds();
+        var annotationBounds = EditorViewModel?.GetSelectedAnnotationBounds() ?? Rect.Empty;
+        if (!annotationBounds.IsEmpty)
+        {
+            bounds = bounds.IsEmpty ? annotationBounds : Rect.Union(bounds, annotationBounds);
+        }
+
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1)
         {
             return false;
@@ -794,9 +1104,13 @@ public partial class ContinuousPageSurface : UserControl
 
         const double hitRadius = 20;
         var topLeft = new Rect(bounds.Left - hitRadius, bounds.Top - hitRadius, hitRadius * 2, hitRadius * 2);
+        var top = new Rect(bounds.Left + (bounds.Width / 2) - hitRadius, bounds.Top - hitRadius, hitRadius * 2, hitRadius * 2);
         var topRight = new Rect(bounds.Right - hitRadius, bounds.Top - hitRadius, hitRadius * 2, hitRadius * 2);
+        var right = new Rect(bounds.Right - hitRadius, bounds.Top + (bounds.Height / 2) - hitRadius, hitRadius * 2, hitRadius * 2);
         var bottomLeft = new Rect(bounds.Left - hitRadius, bounds.Bottom - hitRadius, hitRadius * 2, hitRadius * 2);
+        var bottom = new Rect(bounds.Left + (bounds.Width / 2) - hitRadius, bounds.Bottom - hitRadius, hitRadius * 2, hitRadius * 2);
         var bottomRight = new Rect(bounds.Right - hitRadius, bounds.Bottom - hitRadius, hitRadius * 2, hitRadius * 2);
+        var left = new Rect(bounds.Left - hitRadius, bounds.Top + (bounds.Height / 2) - hitRadius, hitRadius * 2, hitRadius * 2);
 
         if (topLeft.Contains(point))
         {
@@ -805,10 +1119,24 @@ public partial class ContinuousPageSurface : UserControl
             return true;
         }
 
+        if (top.Contains(point))
+        {
+            handleKind = LassoResizeHandleKind.Top;
+            pivotPoint = new Point(bounds.Left + (bounds.Width / 2), bounds.Bottom);
+            return true;
+        }
+
         if (topRight.Contains(point))
         {
             handleKind = LassoResizeHandleKind.TopRight;
             pivotPoint = new Point(bounds.Left, bounds.Bottom);
+            return true;
+        }
+
+        if (right.Contains(point))
+        {
+            handleKind = LassoResizeHandleKind.Right;
+            pivotPoint = new Point(bounds.Left, bounds.Top + (bounds.Height / 2));
             return true;
         }
 
@@ -823,6 +1151,20 @@ public partial class ContinuousPageSurface : UserControl
         {
             handleKind = LassoResizeHandleKind.BottomRight;
             pivotPoint = new Point(bounds.Left, bounds.Top);
+            return true;
+        }
+
+        if (bottom.Contains(point))
+        {
+            handleKind = LassoResizeHandleKind.Bottom;
+            pivotPoint = new Point(bounds.Left + (bounds.Width / 2), bounds.Top);
+            return true;
+        }
+
+        if (left.Contains(point))
+        {
+            handleKind = LassoResizeHandleKind.Left;
+            pivotPoint = new Point(bounds.Right, bounds.Top + (bounds.Height / 2));
             return true;
         }
 
@@ -851,15 +1193,68 @@ public partial class ContinuousPageSurface : UserControl
         UpdateLassoSelectionHandlesVisual();
     }
 
-    private void ScaleLassoSelection(double scaleFactor, Point pivotPoint)
+    private (double ScaleX, double ScaleY) CalculateLassoScaleFactors(Point currentPoint)
     {
-        if (Math.Abs(scaleFactor - 1.0) < 0.001)
+        var scaleX = 1.0;
+        var scaleY = 1.0;
+
+        if (_activeLassoResizeHandle is LassoResizeHandleKind.TopLeft or
+            LassoResizeHandleKind.BottomLeft or
+            LassoResizeHandleKind.Left)
+        {
+            scaleX = CalculateScaleRatio(
+                _lassoScalePivot.X - currentPoint.X,
+                _lassoScalePivot.X - _lassoScaleLastPoint.X);
+        }
+        else if (_activeLassoResizeHandle is LassoResizeHandleKind.TopRight or
+                 LassoResizeHandleKind.BottomRight or
+                 LassoResizeHandleKind.Right)
+        {
+            scaleX = CalculateScaleRatio(
+                currentPoint.X - _lassoScalePivot.X,
+                _lassoScaleLastPoint.X - _lassoScalePivot.X);
+        }
+
+        if (_activeLassoResizeHandle is LassoResizeHandleKind.TopLeft or
+            LassoResizeHandleKind.TopRight or
+            LassoResizeHandleKind.Top)
+        {
+            scaleY = CalculateScaleRatio(
+                _lassoScalePivot.Y - currentPoint.Y,
+                _lassoScalePivot.Y - _lassoScaleLastPoint.Y);
+        }
+        else if (_activeLassoResizeHandle is LassoResizeHandleKind.BottomLeft or
+                 LassoResizeHandleKind.BottomRight or
+                 LassoResizeHandleKind.Bottom)
+        {
+            scaleY = CalculateScaleRatio(
+                currentPoint.Y - _lassoScalePivot.Y,
+                _lassoScaleLastPoint.Y - _lassoScalePivot.Y);
+        }
+
+        return (scaleX, scaleY);
+    }
+
+    private static double CalculateScaleRatio(double currentDistance, double previousDistance)
+    {
+        if (currentDistance <= 0.001 || previousDistance <= 0.001)
+        {
+            return 1.0;
+        }
+
+        return Math.Clamp(currentDistance / previousDistance, 0.2, 5.0);
+    }
+
+    private void ScaleLassoSelection(double scaleX, double scaleY, Point pivotPoint)
+    {
+        if (Math.Abs(scaleX - 1.0) < 0.001 && Math.Abs(scaleY - 1.0) < 0.001)
         {
             return;
         }
 
-        var scaledInkCount = ContinuousHandwritingSurface.ScaleSelectedStrokes(scaleFactor, pivotPoint);
-        if (scaledInkCount > 0)
+        var scaledInkCount = ContinuousHandwritingSurface.ScaleSelectedStrokes(scaleX, scaleY, pivotPoint);
+        var scaledAnnotationCount = EditorViewModel?.ScaleSelectedAnnotations(scaleX, scaleY, pivotPoint) ?? 0;
+        if (scaledInkCount > 0 || scaledAnnotationCount > 0)
         {
             EditorViewModel?.MarkCurrentPageInkEdited();
             UpdateLassoSelectionHandlesVisual();

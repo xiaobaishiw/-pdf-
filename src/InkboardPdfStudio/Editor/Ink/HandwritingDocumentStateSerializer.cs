@@ -66,10 +66,11 @@ public static class HandwritingDocumentStateSerializer
             reader.Read();
             var pressure = reader.GetDouble();
 
+            var timestampMs = 0d;
             reader.Read();
             if (reader.TokenType == JsonTokenType.Number)
             {
-                _ = reader.GetInt64();
+                timestampMs = reader.GetDouble();
                 reader.Read();
             }
 
@@ -78,7 +79,7 @@ public static class HandwritingDocumentStateSerializer
                 throw new JsonException("Unexpected handwriting point payload.");
             }
 
-            return new HandwritingPoint(x, y, pressure);
+            return new HandwritingPoint(x, y, pressure, timestampMs);
         }
 
         public override void Write(Utf8JsonWriter writer, HandwritingPoint value, JsonSerializerOptions options)
@@ -87,6 +88,7 @@ public static class HandwritingDocumentStateSerializer
             writer.WriteNumberValue(value.X);
             writer.WriteNumberValue(value.Y);
             writer.WriteNumberValue(value.Pressure);
+            writer.WriteNumberValue(value.TimestampMs);
             writer.WriteEndArray();
         }
     }

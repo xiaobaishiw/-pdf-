@@ -9,28 +9,28 @@
             <Setter Property="MinHeight" Value="128" />
             <Setter Property="Padding" Value="12" />
             <Setter Property="CornerRadius" Value="16" />
-            <Setter Property="Background" Value="#FFFDF4" />
-            <Setter Property="BorderBrush" Value="#E5D18B" />
-            <Setter Property="BorderThickness" Value="3" />
+            <Setter Property="Background" Value="{Binding FillBrush}" />
+            <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
+            <Setter Property="BorderThickness" Value="{Binding BorderThickness}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter Property="Background" Value="#FFF8E7E7" />
-                    <Setter Property="BorderBrush" Value="#C94A4A" />
+                    <Setter Property="Background" Value="{Binding FillBrush}" />
+                    <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
 
         <Style x:Key="ContinuousShapeAnnotationCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="#11C94A4A" />
-            <Setter Property="BorderBrush" Value="#C94A4A" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Background" Value="{Binding FillBrush}" />
+            <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
+            <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter Property="Background" Value="#33C94A4A" />
-                    <Setter Property="BorderBrush" Value="#A62F2F" />
-                    <Setter Property="BorderThickness" Value="3" />
+                    <Setter Property="Background" Value="{Binding FillBrush}" />
+                    <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
+                    <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -54,15 +54,16 @@
         </Style>
 
         <Style x:Key="ContinuousLassoResizeHandleStyle" TargetType="Border">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Background" Value="#FFFFFF" />
-            <Setter Property="BorderBrush" Value="#CC4D4D" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Background" Value="#4A90D9" />
+            <Setter Property="BorderBrush" Value="#4A90D9" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Visibility" Value="Collapsed" />
             <Setter Property="IsHitTestVisible" Value="True" />
         </Style>
+
     </UserControl.Resources>
 
     <Border Background="White"
@@ -83,6 +84,9 @@
               PreviewTouchDown="SurfaceRoot_PreviewTouchDown"
               PreviewTouchMove="SurfaceRoot_PreviewTouchMove"
               PreviewTouchUp="SurfaceRoot_PreviewTouchUp"
+              PreviewStylusDown="SurfaceRoot_PreviewStylusDown"
+              PreviewStylusMove="SurfaceRoot_PreviewStylusMove"
+              PreviewStylusUp="SurfaceRoot_PreviewStylusUp"
               MouseEnter="SurfaceRoot_MouseEnter"
               MouseMove="SurfaceRoot_MouseMove"
               MouseLeave="SurfaceRoot_MouseLeave">
@@ -91,13 +95,28 @@
                    Stretch="Fill"
                    HorizontalAlignment="Stretch"
                    VerticalAlignment="Stretch"
-                   SnapsToDevicePixels="True"
-                   RenderOptions.BitmapScalingMode="HighQuality" />
+                   SnapsToDevicePixels="True">
+                <Image.Style>
+                    <Style TargetType="Image">
+                        <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsInteractiveScaling}" Value="True">
+                                <Setter Property="RenderOptions.BitmapScalingMode" Value="LowQuality" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Image.Style>
+            </Image>
 
             <controls:HandwritingLayer x:Name="ContinuousHandwritingSurface"
                                        SelectedTool="{Binding EditorViewModel.SelectedTool, ElementName=Root}"
                                        IsRecognitionModeEnabled="{Binding EditorViewModel.IsRecognitionModeEnabled, ElementName=Root}"
+                                       IsLinePredictionEnabled="{Binding EditorViewModel.ActiveToolSettings.LinePredictionEnabled, ElementName=Root}"
+                                       IsPenTipHighlightEnabled="{Binding EditorViewModel.IsPenTipHighlightEnabled, ElementName=Root}"
+                                       IsTemporaryEraserActive="{Binding EditorViewModel.IsTemporaryEraserActive, ElementName=Root}"
+                                       IsTemporarySelectionActive="{Binding EditorViewModel.IsTemporarySelectionActive, ElementName=Root}"
                                        CurrentDrawingAttributes="{Binding EditorViewModel.CurrentDrawingAttributes, ElementName=Root}"
+                                       EraserHitDiameter="{Binding EditorViewModel.EraserHitDiameter, ElementName=Root}"
                                        Strokes="{Binding InkStrokes}"
                                        Width="{Binding LayoutWidth}"
                                        Height="{Binding LayoutHeight}"
@@ -217,7 +236,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -232,7 +251,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -247,7 +266,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -262,7 +281,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -277,7 +296,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -292,7 +311,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -307,6 +326,17 @@
             <Canvas x:Name="CommentLayer"
                     ClipToBounds="True"
                     Panel.ZIndex="20">
+                <Border x:Name="CommentHoverPreview"
+                        Width="28"
+                        Height="28"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        Background="#DCEBFF"
+                        BorderBrush="#2563EB"
+                        BorderThickness="1"
+                        CornerRadius="14">
+                    <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#2563EB" FontWeight="Bold" />
+                </Border>
                 <ItemsControl ItemsSource="{Binding CommentAnnotations}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -320,28 +350,20 @@
                         </Style>
                     </ItemsControl.ItemContainerStyle>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Tag="CommentAnnotationRoot"
-                                    Style="{StaticResource ContinuousCommentAnnotationCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="批注"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource AppMutedTextBrush}" />
-                                    <TextBox Margin="0,8,0,0"
-                                             Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             Padding="0"
-                                             FontSize="12"
-                                             TextWrapping="Wrap"
-                                             AcceptsReturn="True"
-                                             VerticalScrollBarVisibility="Auto"
-                                             HorizontalScrollBarVisibility="Disabled"
-                                             Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
+                         <DataTemplate>
+                            <Button Tag="CommentAnnotationRoot"
+                                    Width="28"
+                                    Height="28"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Command="{Binding EditorViewModel.OpenCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}">
+                                <Border Width="24" Height="24" Background="#2563EB" CornerRadius="12">
+                                    <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" />
+                                </Border>
+                            </Button>
+                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Canvas>
@@ -362,6 +384,26 @@
                 <Border x:Name="LassoResizeHandleBottomRight"
                         Style="{StaticResource ContinuousLassoResizeHandleStyle}"
                         Cursor="SizeNWSE" />
+                <Border x:Name="LassoResizeHandleTop"
+                        Width="20"
+                        Height="6"
+                        Style="{StaticResource ContinuousLassoResizeHandleStyle}"
+                        Cursor="SizeNS" />
+                <Border x:Name="LassoResizeHandleRight"
+                        Width="6"
+                        Height="20"
+                        Style="{StaticResource ContinuousLassoResizeHandleStyle}"
+                        Cursor="SizeWE" />
+                <Border x:Name="LassoResizeHandleBottom"
+                        Width="20"
+                        Height="6"
+                        Style="{StaticResource ContinuousLassoResizeHandleStyle}"
+                        Cursor="SizeNS" />
+                <Border x:Name="LassoResizeHandleLeft"
+                        Width="6"
+                        Height="20"
+                        Style="{StaticResource ContinuousLassoResizeHandleStyle}"
+                        Cursor="SizeWE" />
                 <Polyline x:Name="LassoDraft"
                           Style="{StaticResource ContinuousLassoDraftStyle}" />
             </Canvas>

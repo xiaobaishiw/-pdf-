@@ -13,6 +13,7 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
     private double _layoutHeight;
     private bool _hasNativeText;
     private double _displayScale = 1.0;
+    private bool _isInteractiveScaling;
 
     public ContinuousPageItemViewModel(int pageNumber, StrokeCollection? inkStrokes = null,
         ObservableCollection<ShapeAnnotationViewModel>? shapeAnnotations = null,
@@ -70,6 +71,12 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
                 RaisePropertyChanged(nameof(DisplayHeight));
             }
         }
+    }
+
+    public bool IsInteractiveScaling
+    {
+        get => _isInteractiveScaling;
+        set => SetProperty(ref _isInteractiveScaling, value);
     }
 
     public double DisplayWidth => LayoutWidth * DisplayScale;

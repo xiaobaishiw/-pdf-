@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="obj\**\*.cs;artifacts\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\InkboardPdfStudio\InkboardPdfStudio.csproj" />
   </ItemGroup>
 </Project>

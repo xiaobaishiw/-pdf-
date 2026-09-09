@@ -21,6 +21,13 @@ public partial class AnnotationToolGlyph : UserControl
             typeof(AnnotationToolGlyph),
             new PropertyMetadata(Brushes.Black));
 
+    public static readonly DependencyProperty ToolIconBrushProperty =
+        DependencyProperty.Register(
+            nameof(ToolIconBrush),
+            typeof(Brush),
+            typeof(AnnotationToolGlyph),
+            new PropertyMetadata(Brushes.Transparent));
+
     public static readonly DependencyProperty GlyphSizeProperty =
         DependencyProperty.Register(
             nameof(GlyphSize),
@@ -51,6 +58,12 @@ public partial class AnnotationToolGlyph : UserControl
     {
         get => (Brush)GetValue(GlyphBrushProperty);
         set => SetValue(GlyphBrushProperty, value);
+    }
+
+    public Brush ToolIconBrush
+    {
+        get => (Brush)GetValue(ToolIconBrushProperty);
+        set => SetValue(ToolIconBrushProperty, value);
     }
 
     public double GlyphSize
@@ -86,7 +99,6 @@ public partial class AnnotationToolGlyph : UserControl
         ShapeGlyph.Visibility = !useMore && Tool == EditorToolKind.Shape ? Visibility.Visible : Visibility.Collapsed;
         LassoGlyph.Visibility = !useMore && Tool == EditorToolKind.Lasso ? Visibility.Visible : Visibility.Collapsed;
         CommentGlyph.Visibility = !useMore && Tool == EditorToolKind.Comment ? Visibility.Visible : Visibility.Collapsed;
-        SignatureGlyph.Visibility = !useMore && Tool == EditorToolKind.Signature ? Visibility.Visible : Visibility.Collapsed;
         MoreGlyph.Visibility = useMore ? Visibility.Visible : Visibility.Collapsed;
     }
 }

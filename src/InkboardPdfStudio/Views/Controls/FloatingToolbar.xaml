@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:core="clr-namespace:InkboardPdfStudio.Editor.Core"
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
+             xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
              xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels">
     <UserControl.Resources>
         <Style x:Key="ConnectedToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource FloatingToolbarButton}">
@@ -101,6 +102,7 @@
 
     <Grid>
         <Border x:Name="Chrome"
+                motion:UiMotion.AnimateOnLoad="True"
                 Style="{StaticResource ToolbarChromeStyle}"
                 Background="{DynamicResource AppSurfaceBrush}"
                 BorderBrush="{DynamicResource AppBorderBrush}"
@@ -158,6 +160,40 @@
                         </ItemsControl.Style>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:EditorToolbarEntryViewModel}">
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Orientation" Value="Vertical" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Horizontal}">
+                                                    <Setter Property="Orientation" Value="Horizontal" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <Border Margin="4,4,4,4"
+                                            Background="#D8E0EA">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                            <Setter Property="Width" Value="1" />
+                                            <Setter Property="Height" Value="22" />
+                                                <Setter Property="Margin" Value="4,4,4,4" />
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Tool}" Value="{x:Static core:EditorToolKind.Comment}">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsSettingsButton}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Vertical}">
+                                                        <Setter Property="Width" Value="22" />
+                                                        <Setter Property="Height" Value="1" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
                                 <Button>
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource ConnectedToolbarButtonStyle}">
@@ -219,6 +255,7 @@
                                     </Button.Style>
                                     <controls:AnnotationToolGlyph Tool="{Binding Tool}"
                                                                   GlyphBrush="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                                  ToolIconBrush="{Binding ToolIconBrush}"
                                                                   ShowMoreGlyph="{Binding IsSettingsButton}">
                                         <controls:AnnotationToolGlyph.Style>
                                             <Style TargetType="controls:AnnotationToolGlyph">
@@ -232,6 +269,7 @@
                                         </controls:AnnotationToolGlyph.Style>
                                     </controls:AnnotationToolGlyph>
                                 </Button>
+                                </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

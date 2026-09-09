@@ -11,10 +11,26 @@
         <InkCanvas x:Name="InkSurface"
                    Background="Transparent"
                    EditingMode="Ink"
+                   Stylus.IsPressAndHoldEnabled="False"
+                   Stylus.IsFlicksEnabled="False"
                    ClipToBounds="True"
                    PreviewMouseLeftButtonDown="InkSurface_PreviewMouseLeftButtonDown"
                    PreviewMouseMove="InkSurface_PreviewMouseMove"
-                   PreviewMouseLeftButtonUp="InkSurface_PreviewMouseLeftButtonUp" />
+                   PreviewMouseLeftButtonUp="InkSurface_PreviewMouseLeftButtonUp"
+                   MouseEnter="InkSurface_MouseEnter"
+                   MouseLeave="InkSurface_MouseLeave"
+                   PreviewStylusDown="InkSurface_PreviewStylusDown"
+                   PreviewStylusMove="InkSurface_PreviewStylusMove"
+                   PreviewStylusUp="InkSurface_PreviewStylusUp"
+                   PreviewTouchDown="InkSurface_PreviewTouchDown"
+                   PreviewTouchMove="InkSurface_PreviewTouchMove"
+                   PreviewTouchUp="InkSurface_PreviewTouchUp"
+                   StrokeCollected="InkSurface_StrokeCollected" />
+        <InkCanvas x:Name="PredictionOverlay"
+                   Panel.ZIndex="5"
+                   Background="Transparent"
+                   IsHitTestVisible="False"
+                   ClipToBounds="True" />
         <Canvas x:Name="LassoOverlay"
                 Panel.ZIndex="10"
                 IsHitTestVisible="False"
@@ -25,6 +41,18 @@
                       StrokeDashArray="3,2"
                       Fill="Transparent"
                       Visibility="Collapsed" />
+        </Canvas>
+        <Canvas x:Name="TipHighlightOverlay"
+                Panel.ZIndex="20"
+                IsHitTestVisible="False"
+                ClipToBounds="True">
+            <Ellipse x:Name="TipHighlightRing"
+                     Width="20"
+                     Height="20"
+                     Fill="Transparent"
+                     StrokeThickness="1.5"
+                     Opacity="0"
+                     Visibility="Collapsed" />
         </Canvas>
     </Grid>
 </UserControl>

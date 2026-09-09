@@ -20,7 +20,12 @@ public static class RibbonToolbarTemplateTests
         RibbonToolbar_ShouldExposeTabPanelPlaceholders();
         RibbonToolbar_ShouldUseImageAssetsForTheTopStartPanel();
         RibbonToolbar_ShouldBindTheSaveAndMergeCommands();
+        RibbonToolbar_ShouldBindWorkingStartActions();
+        RibbonToolbar_ShouldDisableUnsupportedStartActionsExplicitly();
         RibbonToolbar_ShouldExposeUndoAndRedoButtonsInTheEditTab();
+        RibbonToolbar_ShouldFillPenAndHighlighterGlyphsFromToolColors();
+       RibbonToolbar_ShouldExposeWhiteboardExpansionRestrictionCheckboxes();
+        RibbonToolbar_ShouldIsolateDocumentSpecificControls();
     }
 
     private static XDocument LoadRibbonToolbarDocument()
@@ -39,6 +44,94 @@ public static class RibbonToolbarTemplateTests
             "RibbonToolbar.xaml"));
 
         return XDocument.Load(ribbonPath);
+    }
+
+    private static void RibbonToolbar_ShouldFillPenAndHighlighterGlyphsFromToolColors()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var controlsNs = "clr-namespace:InkboardPdfStudio.Views.Controls";
+        var glyphs = document.Descendants()
+            .Where(element => element.Name.LocalName == "AnnotationToolGlyph" && element.Name.NamespaceName == controlsNs)
+            .ToArray();
+
+        TestAssert.True(
+            glyphs.Any(glyph => ((string?)glyph.Attribute("ToolIconBrush"))?.Contains("PenToolIconBrush", StringComparison.Ordinal) == true) &&
+            glyphs.Any(glyph => ((string?)glyph.Attribute("ToolIconBrush"))?.Contains("HighlighterToolIconBrush", StringComparison.Ordinal) == true),
+            "The ribbon pen and highlighter glyphs should use their respective tool colors instead of tinting the button chrome.");
+    }
+
+    private static void RibbonToolbar_ShouldExposeWhiteboardExpansionRestrictionCheckboxes()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var labels = document.Descendants(ns + "CheckBox")
+            .Select(checkBox => (string?)checkBox.Attribute("Content"))
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var label in new[] { "上", "下", "左", "右" })
+        {
+            TestAssert.True(labels.Contains(label), $"The Page tab should expose a {label} expansion restriction checkbox.");
+        }
+
+        TestAssert.True(
+            document.Descendants(ns + "CheckBox").Any(checkBox =>
+                ((string?)checkBox.Attribute("IsChecked") ?? string.Empty).Contains("IsWhiteboardTopExpansionBlocked", StringComparison.Ordinal)),
+            "The top restriction checkbox should bind to the whiteboard state.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Border").Any(border =>
+                border.Descendants(ns + "TextBlock")
+                    .Any(text => (string?)text.Attribute("Text") == "推展边限制") &&
+                ((string?)border.Attribute("Visibility") ?? string.Empty)
+                    .Contains("IsWhiteboardDocument", StringComparison.Ordinal)),
+            "The expansion restriction group should only be visible for whiteboard documents.");
+    }
+
+    private static void RibbonToolbar_ShouldIsolateDocumentSpecificControls()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var pdfOnlyAssets = new[]
+        {
+            "icon-ocr.png",
+            "icon-crop.png",
+            "icon-split.png",
+            "icon-merge.png",
+            "icon-delete-page.png",
+        };
+
+       foreach (var asset in pdfOnlyAssets)
+       {
+            var isStandalonePdfOnlyButton = asset is "icon-crop.png" or "icon-split.png";
+            var button = document.Descendants(ns + "Button").Single(button =>
+                (isStandalonePdfOnlyButton ? button.Attribute("Command") is null : button.Attribute("Command") is not null) &&
+                button.Descendants(ns + "Image").Any(image =>
+                    ((string?)image.Attribute("Source") ?? string.Empty).Contains(asset, StringComparison.Ordinal)));
+            TestAssert.True(
+                ((string?)button.Attribute("Visibility") ?? string.Empty).Contains("IsPdfDocument", StringComparison.Ordinal),
+                $"The {asset} action should only be visible for PDF documents.");
+        }
+
+        var pageManagerButton = document.Descendants(ns + "Button").Single(button =>
+            ((string?)button.Attribute("Command") ?? string.Empty).Contains("OpenPageManagerCommand", StringComparison.Ordinal));
+        TestAssert.True(
+            ((string?)pageManagerButton.Ancestors(ns + "Border").First().Attribute("Visibility") ?? string.Empty)
+                .Contains("IsPdfDocument", StringComparison.Ordinal),
+            "The page manager group should only be visible for PDF documents.");
+
+        var whiteMarginButton = document.Descendants(ns + "Button").Single(button =>
+            ((string?)button.Attribute("Command") ?? string.Empty).Contains("OpenWhiteMarginCommand", StringComparison.Ordinal));
+        TestAssert.True(
+            ((string?)whiteMarginButton.Ancestors(ns + "Border").First().Attribute("Visibility") ?? string.Empty)
+                .Contains("IsPdfDocument", StringComparison.Ordinal),
+            "The white margin group should only be visible for PDF documents.");
+
+        var pageDisplayText = document.Descendants(ns + "TextBlock").Single(text =>
+            (string?)text.Attribute("Text") == "页面显示");
+        TestAssert.True(
+            ((string?)pageDisplayText.Ancestors(ns + "Border").First().Attribute("Visibility") ?? string.Empty)
+                .Contains("IsPdfDocument", StringComparison.Ordinal),
+            "The page display group should only be visible for PDF documents.");
     }
 
     private static void RibbonToolbar_ShouldNotShowTheProductHeaderRow()
@@ -90,9 +183,9 @@ public static class RibbonToolbarTemplateTests
             "The top tab strip should not have an outer frame.");
 
         TestAssert.True(
-            ribbonDocument.Descendants(ribbonNs + "WrapPanel").Any(panel =>
+            ribbonDocument.Descendants(ribbonNs + "DockPanel").Any(panel =>
                 (string?)panel.Attribute("Grid.Row") == "0" &&
-                panel.Descendants(ribbonNs + "RadioButton").Any()),
+                panel.Descendants(ribbonNs + "WrapPanel").Any(tabs => tabs.Descendants(ribbonNs + "RadioButton").Any())),
             "The top tab strip should render as real radio-button tabs.");
 
         var stylesPath = Path.GetFullPath(Path.Combine(
@@ -191,27 +284,30 @@ public static class RibbonToolbarTemplateTests
         var startPanel = panelBorders[0];
         var commentPanel = panelBorders[3];
 
-        string[] annotationAssets =
+        string[] annotationTools =
         {
-            "icon-select.png",
-            "icon-pen.png",
-            "icon-highlighter.png",
-            "icon-eraser.png",
-            "icon-shape.png",
-            "icon-lasso.png",
-            "icon-comment.png",
-            "icon-signatur.png",
+            "Select",
+            "Pen",
+            "Highlighter",
+            "Eraser",
+            "Shape",
+            "Lasso",
+            "Comment",
         };
 
-        foreach (var assetName in annotationAssets)
+        foreach (var toolName in annotationTools)
         {
             TestAssert.True(
-                commentPanel.Descendants(ns + "Image").Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(assetName)),
-                $"The Comment tab should contain the annotation tool asset {assetName}.");
+                commentPanel.Descendants().Any(element =>
+                    element.Name.LocalName == "AnnotationToolGlyph" &&
+                    ((string?)element.Attribute("Tool") ?? string.Empty).Contains(toolName, StringComparison.Ordinal)),
+                $"The Comment tab should contain the {toolName} annotation glyph.");
 
             TestAssert.True(
-                !startPanel.Descendants(ns + "Image").Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(assetName)),
-                $"The Start tab should no longer contain the annotation tool asset {assetName}.");
+                !startPanel.Descendants().Any(element =>
+                    element.Name.LocalName == "AnnotationToolGlyph" &&
+                    ((string?)element.Attribute("Tool") ?? string.Empty).Contains(toolName, StringComparison.Ordinal)),
+                $"The Start tab should no longer contain the {toolName} annotation glyph.");
         }
     }
 
@@ -232,32 +328,30 @@ public static class RibbonToolbarTemplateTests
 
         var commentPanel = panelGrid.Elements(ns + "Border").ElementAt(3);
 
-        var tools = new (string Asset, string ToolName)[]
+        var tools = new[]
         {
-            ("icon-select.png", "Select"),
-            ("icon-pen.png", "Pen"),
-            ("icon-highlighter.png", "Highlighter"),
-            ("icon-eraser.png", "Eraser"),
-            ("icon-shape.png", "Shape"),
-            ("icon-lasso.png", "Lasso"),
-            ("icon-comment.png", "Comment"),
-            ("icon-signatur.png", "Signature"),
+            "Select",
+            "Pen",
+            "Highlighter",
+            "Eraser",
+            "Shape",
+            "Lasso",
+            "Comment",
         };
 
-        foreach (var (asset, toolName) in tools)
+        foreach (var toolName in tools)
         {
             var button = commentPanel
                 .Descendants(ns + "Button")
-                .Single(item => item.Descendants(ns + "Image")
-                    .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(asset)));
+                .Single(item => ((string?)item.Attribute("CommandParameter") ?? string.Empty).Contains(toolName, StringComparison.Ordinal));
 
             TestAssert.True(
                 ((string?)button.Attribute("Command") ?? string.Empty).Contains("SelectToolCommand"),
-                $"The {asset} button should select a tool instead of being a dead icon.");
+                $"The {toolName} button should select a tool instead of being a dead icon.");
 
             TestAssert.True(
                 ((string?)button.Attribute("CommandParameter") ?? string.Empty).Contains(toolName),
-                $"The {asset} button should pass {toolName} to the tool-selection command.");
+                $"The {toolName} button should pass {toolName} to the tool-selection command.");
         }
     }
 
@@ -331,7 +425,7 @@ public static class RibbonToolbarTemplateTests
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         var tabStrip = document
-            .Descendants(ns + "WrapPanel")
+            .Descendants(ns + "DockPanel")
             .Single(panel =>
                 (string?)panel.Attribute("Grid.Row") == "0" &&
                 panel.Descendants(ns + "RadioButton").Any());
@@ -435,12 +529,18 @@ public static class RibbonToolbarTemplateTests
                 .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains("icon-merge.png")));
 
         TestAssert.True(
-            ((string?)saveButton.Attribute("Command") ?? string.Empty).Contains("SaveDocumentCommand"),
-            "The save button should call the new handwriting-aware save command.");
+            ((string?)saveButton.Attribute("Command") ?? string.Empty).Contains("SaveActiveDocumentCommand"),
+            "The save button should call the active-document save command.");
 
         TestAssert.True(
             ((string?)mergeButton.Attribute("Command") ?? string.Empty).Contains("MergeDocumentCommand"),
             "The merge button should call the new handwriting-aware merge command.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button =>
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains("OpenDocumentCommand", StringComparison.Ordinal) &&
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains("AncestorType=Window", StringComparison.Ordinal)),
+            "The file-tab open button should use the main-window async document workflow so tabs and duplicate-open protection stay consistent.");
     }
 
     private static void RibbonToolbar_ShouldExposeUndoAndRedoButtonsInTheEditTab()
@@ -457,5 +557,47 @@ public static class RibbonToolbarTemplateTests
             document.Descendants(ns + "Button").Any(button =>
                 ((string?)button.Attribute("Command") ?? string.Empty).Contains("ApplicationCommands.Redo")),
             "The Edit tab should expose a real redo button.");
+    }
+
+    private static void RibbonToolbar_ShouldBindWorkingStartActions()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        string[] expected =
+        {
+            "icon-picture.png|InsertImageCommand",
+            "icon-export-pdf.png|ExportDocumentCommand",
+            "icon-rotate.png|RotateSelectedImagesCommand",
+            "icon-delete-page.png|DeleteCurrentPageCommand",
+        };
+
+        foreach (var mapping in expected)
+        {
+            var parts = mapping.Split('|');
+            TestAssert.True(
+                document.Descendants(ns + "Button").Any(button =>
+                    button.Descendants(ns + "Image")
+                        .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(parts[0], StringComparison.Ordinal)) &&
+                    ((string?)button.Attribute("Command") ?? string.Empty).Contains(parts[1], StringComparison.Ordinal)),
+                $"The {parts[0]} action should bind to {parts[1]}.");
+        }
+    }
+
+    private static void RibbonToolbar_ShouldDisableUnsupportedStartActionsExplicitly()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        foreach (var asset in new[] { "icon-text.png", "icon-underline.png", "icon-link.png", "icon-crop.png", "icon-split.png" })
+        {
+            var buttons = document.Descendants(ns + "Button")
+                .Where(button => button.Descendants(ns + "Image")
+                    .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(asset, StringComparison.Ordinal)))
+                .ToList();
+
+            TestAssert.True(buttons.Any(button => (string?)button.Attribute("IsEnabled") == "False"), $"The unsupported {asset} action should be visibly disabled.");
+            TestAssert.True(buttons.Any(button => !string.IsNullOrWhiteSpace((string?)button.Attribute("ToolTip"))), $"The unsupported {asset} action should explain its state.");
+        }
     }
 }

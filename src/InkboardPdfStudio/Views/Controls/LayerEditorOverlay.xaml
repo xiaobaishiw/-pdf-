@@ -1,0 +1,75 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.LayerEditorOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Width="760"
+            Height="600"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="20"
+            Background="White"
+            BorderBrush="#D8E0EA"
+            BorderThickness="1"
+            CornerRadius="14">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="图层白板"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               Foreground="#182230" />
+                    <TextBlock Text="{Binding Layer.Name, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                               Margin="0,4,0,0"
+                               Foreground="#657386" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="缩放"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0"
+                               Foreground="#657386" />
+                    <Slider x:Name="LayerZoomSlider"
+                            Width="130"
+                            Minimum="0.5"
+                            Maximum="3"
+                            Value="{Binding Layer.ViewportZoom, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+                    <Button Command="{Binding Editor.CloseLayerEditorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            Content="取消"
+                            Padding="10,5"
+                            Margin="12,0,0,0" />
+                </StackPanel>
+            </DockPanel>
+            <ScrollViewer x:Name="LayerScrollViewer"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          ScrollChanged="LayerScrollViewer_ScrollChanged">
+                <Border Background="#F3F6FB"
+                        BorderBrush="#D8E0EA"
+                        BorderThickness="1"
+                        Padding="14"
+                        Width="708"
+                        Height="498">
+                    <Border.LayoutTransform>
+                        <ScaleTransform ScaleX="{Binding Layer.ViewportZoom, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        ScaleY="{Binding Layer.ViewportZoom, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                    </Border.LayoutTransform>
+                    <InkCanvas x:Name="LayerInkCanvas"
+                               Background="White"
+                               Width="680"
+                               Height="470"
+                               EditingMode="Ink" />
+                </Border>
+            </ScrollViewer>
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                <TextBlock Text="内容保存在当前主文档的图层中"
+                           VerticalAlignment="Center"
+                           Foreground="#657386" />
+                <Button DockPanel.Dock="Right"
+                        Click="Save_Click"
+                        Content="保存图层"
+                        Padding="14,7"
+                        Background="#2563EB"
+                        Foreground="White" />
+            </DockPanel>
+        </DockPanel>
+    </Border>
+</UserControl>

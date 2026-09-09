@@ -53,7 +53,7 @@ public sealed class DocumentSessionStore : IDocumentSessionStore
             }
 
             var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-            File.WriteAllText(_filePath, json);
+            AtomicFileWriter.WriteAllText(_filePath, json);
         }
         catch (Exception exception)
         {

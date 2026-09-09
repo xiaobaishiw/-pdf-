@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="InkboardPdfStudio"
+           Manufacturer="Inkboard"
+           Version="0.1.0"
+           UpgradeCode="{8A6A8A2A-3F7C-4C2E-9D44-5D1F9B9E2E11}"
+           InstallerVersion="500"
+           Compressed="yes"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 Inkboard PDF Studio。" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <ui:WixUI Id="WixUI_InstallDir" />
+
+    <Feature Id="MainFeature" Title="InkboardPdfStudio" Level="1">
+      <ComponentGroupRef Id="HarvestedPublishFiles" />
+      <ComponentRef Id="ApplicationShortcutComponent" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="InkboardPdfStudio" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="Inkboard PDF Studio" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <Fragment>
+    <DirectoryRef Id="ProgramMenuDir">
+      <Component Id="ApplicationShortcutComponent" Guid="*">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="Inkboard PDF Studio"
+                  Target="[INSTALLFOLDER]InkboardPdfStudio.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="DesktopShortcut"
+                  Directory="DesktopFolder"
+                  Name="Inkboard PDF Studio"
+                  Target="[INSTALLFOLDER]InkboardPdfStudio.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Inkboard\InkboardPdfStudio"
+                       Name="Installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

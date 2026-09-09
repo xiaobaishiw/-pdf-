@@ -9,4 +9,14 @@ public interface IRecentDocumentsService
     void RecordOpened(PdfDocumentInfo document);
     void RecordClosed(PdfDocumentInfo document);
     void RemoveDocument(string filePath);
+
+    void ReplaceDocumentPath(string previousPath, string currentPath, string? title = null)
+    {
+    }
+
+    void RecordOpened(string filePath, string title)
+        => RecordOpened(new PdfDocumentInfo(filePath, title, 1, false));
+
+    void RecordClosed(string filePath, string title)
+        => RecordClosed(new PdfDocumentInfo(filePath, title, 1, false));
 }

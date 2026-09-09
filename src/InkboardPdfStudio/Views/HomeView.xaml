@@ -1,201 +1,165 @@
 <UserControl x:Class="InkboardPdfStudio.Views.HomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
+             motion:UiMotion.AnimateOnLoad="True">
     <UserControl.Resources>
-        <Style x:Key="RecentFilesToggleButtonBaseStyle"
-               TargetType="Button"
-               >
-            <Setter Property="MinWidth" Value="72" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="3" />
-            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="OverridesDefaultStyle" Value="True" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style x:Key="HomeActionButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="MinWidth" Value="150" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Padding" Value="22,8" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <Style x:Key="HomeIconButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <Style x:Key="HomeNavigationBackButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="8,0,0,0" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="12"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="RecentFilesCompactToggleButtonStyle"
-               TargetType="Button"
-               BasedOn="{StaticResource RecentFilesToggleButtonBaseStyle}">
-            <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
-            <Setter Property="Foreground" Value="White" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsDetailedRecentFilesView}" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-                    <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="RecentFilesDetailedToggleButtonStyle"
-               TargetType="Button"
-               BasedOn="{StaticResource RecentFilesToggleButtonBaseStyle}">
-            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsDetailedRecentFilesView}" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
-                    <Setter Property="Foreground" Value="White" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="DetailedRecentFileItemContainerStyle" TargetType="ListBoxItem">
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <ContentPresenter HorizontalAlignment="Stretch"
-                                          VerticalAlignment="Stretch" />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="DetailedRecentFileRowButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="16">
-                            <ContentPresenter HorizontalAlignment="Stretch"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#F3F5F8" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="DetailedRecentFileMenuButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="3" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome"
-                                Background="{TemplateBinding Background}"
+                        <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="12">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center" />
+                            <TextBlock x:Name="Icon" Text="&#x2039;" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E2E7EF" />
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Icon" Property="Opacity" Value="0.32" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <Style x:Key="RoundedRecentFileContextMenuStyle" TargetType="ContextMenu">
-            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="3" />
-            <Setter Property="Padding" Value="4" />
-            <Setter Property="HasDropShadow" Value="True" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Style x:Key="HomeNavigationForwardButton" TargetType="Button" BasedOn="{StaticResource HomeNavigationBackButton}">
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ContextMenu">
+                    <ControlTemplate TargetType="Button">
                         <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="12">
+                            <TextBlock x:Name="Icon" Text="&#x203A;" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Icon" Property="Opacity" Value="0.32" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FolderMoreButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style x:Key="FolderContextMenu" TargetType="ContextMenu">
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
+        <Style x:Key="HomeCardButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Padding" Value="18" />
+            <Setter Property="Margin" Value="0,0,16,16" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="14"
                                 Padding="{TemplateBinding Padding}">
-                            <ItemsPresenter />
+                            <ContentPresenter />
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#AEBFD6" />
+                                <Setter TargetName="Chrome" Property="Effect" Value="{DynamicResource FloatingShadow}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.92" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <Style x:Key="RecentFileCompactCardButtonStyle" TargetType="Button">
+        <Style x:Key="HomeBreadcrumbButton" TargetType="Button">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <TextBlock Text="{TemplateBinding Content}"
+                                   ToolTip="{TemplateBinding ToolTip}"
+                                   Foreground="{TemplateBinding Foreground}"
+                                   FontSize="{TemplateBinding FontSize}"
+                                   FontWeight="{TemplateBinding FontWeight}"
+                                   TextTrimming="CharacterEllipsis"
+                                   TextWrapping="NoWrap"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Center" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RecentDialogRowButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Stretch" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Padding" Value="12,10" />
+        </Style>
+        <Style x:Key="HomeDetailRowButton" TargetType="Button">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="12,9" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Chrome"
-                                CornerRadius="17"
                                 Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="#F2F5FA" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#F0F4F9" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#D5DFEC" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="1" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
@@ -204,6 +168,84 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="HomeModeButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Width" Value="72" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Margin" Value="2,0,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+        </Style>
+        <Style x:Key="HomeLibraryCardModeButton" TargetType="Button" BasedOn="{StaticResource HomeModeButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDetailedLibraryView}" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="Foreground" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HomeLibraryDetailModeButton" TargetType="Button" BasedOn="{StaticResource HomeModeButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDetailedLibraryView}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="Foreground" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HomeRecentListModeButton" TargetType="Button" BasedOn="{StaticResource HomeModeButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecentCardView}" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="Foreground" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HomeRecentCardModeButton" TargetType="Button" BasedOn="{StaticResource HomeModeButton}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecentCardView}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AppInkBrush}" />
+                    <Setter Property="Foreground" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LibraryCardPanel" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Visible" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDetailedLibraryView}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LibraryDetailPanel" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDetailedLibraryView}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="RecentOverlayListPanel" TargetType="ScrollViewer">
+            <Setter Property="Visibility" Value="Visible" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecentCardView}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="RecentOverlayCardPanel" TargetType="ScrollViewer">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsRecentCardView}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
@@ -213,305 +255,439 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Margin="20,20,20,12"
-                Padding="18"
-                Style="{DynamicResource GlassCard}">
+        <Border Margin="20,20,20,12" Padding="18" Style="{DynamicResource GlassCard}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="&#x6700;&#x8FD1;&#x6253;&#x5F00;&#x6587;&#x4EF6;"
-                               FontSize="26"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource AppTextBrush}" />
-                    <TextBlock Margin="0,6,0,0"
-                               Text="&#x4ECE;&#x6700;&#x8FD1;&#x7684; PDF &#x5904;&#x7406;&#x8BB0;&#x5F55;&#x7EE7;&#x7EED;"
-                               Foreground="{DynamicResource AppMutedTextBrush}" />
-                </StackPanel>
-
+                <TextBlock Text="首页"
+                           FontSize="26"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource AppTextBrush}"
+                           VerticalAlignment="Center" />
                 <Button Grid.Column="1"
-                        Content="&#x6253;&#x5F00; PDF"
-                        Command="{Binding DataContext.OpenPdfCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        Style="{DynamicResource PillButton}"
-                        MinWidth="170"
-                        Height="52"
-                        Padding="24,10"
-                        Margin="16,0,0,0"
-                        VerticalAlignment="Center" />
-
-                <Border Grid.Column="2"
-                        Width="320"
-                        Height="38"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        Margin="12,0,0,0"
-                        Padding="12,6"
-                        Background="{DynamicResource AppSurfaceBrush}"
-                        BorderBrush="{DynamicResource AppBorderBrush}"
-                        BorderThickness="3"
-                        CornerRadius="20">
-                    <TextBox BorderThickness="0"
-                             Background="Transparent"
-                             Padding="0"
-                             VerticalContentAlignment="Center"
-                             Text="&#x641C;&#x7D22;&#x6587;&#x4EF6;&#x6216;&#x6587;&#x4EF6;&#x5939;" />
-                </Border>
+                        Content="打开文档"
+                        Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Style="{StaticResource HomeActionButton}" />
+                <Button Grid.Column="2"
+                        Content="新建文档"
+                        Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Style="{StaticResource HomeActionButton}" />
+                <Grid Grid.Column="3" HorizontalAlignment="Right">
+                    <TextBox Width="280"
+                             Height="38"
+                             Padding="12,5"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="搜索文件夹或文档"
+                             VerticalContentAlignment="Center" />
+                    <TextBlock Text="搜索文件夹或文档"
+                               Margin="14,0,0,0"
+                               IsHitTestVisible="False"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}, ConverterParameter=Inverse}" />
+                </Grid>
             </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1"
-                      Margin="20,0,20,20"
-                      VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="1" Margin="20,0,20,20" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <Border Margin="0,10,0,0"
-                        Padding="16"
-                        Style="{DynamicResource GlassCard}">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                <Border Padding="18" Style="{DynamicResource GlassCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="我的文件库" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+                            <TextBlock Text="按文件夹组织 PDF 和白板，支持无限层级" Margin="0,5,0,0" Foreground="{DynamicResource AppMutedTextBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{Binding RecentDocumentsCountLabel}" Click="OpenRecentFilesButton_Click" Style="{StaticResource HomeActionButton}" />
+                            <Button Command="{Binding GoBackCommand}" Style="{StaticResource HomeNavigationBackButton}" ToolTip="后退" AutomationProperties.Name="后退" />
+                            <Button Command="{Binding GoForwardCommand}" Style="{StaticResource HomeNavigationForwardButton}" ToolTip="前进" AutomationProperties.Name="前进" />
+                            <Button Content="新建文件夹" Click="NewFolderButton_Click" Style="{StaticResource HomeActionButton}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-                            <StackPanel>
-                                <TextBlock Text="&#x6700;&#x8FD1;&#x6253;&#x5F00;&#x6587;&#x4EF6;"
-                                           FontSize="22"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource AppTextBrush}" />
-                                <TextBlock Margin="0,6,0,0"
-                                           Text="&#x6309;&#x7167;&#x6700;&#x65B0;&#x7684;&#x6253;&#x5F00;&#x65F6;&#x95F4;&#x6392;&#x5217;"
-                                           Foreground="{DynamicResource AppMutedTextBrush}" />
-                            </StackPanel>
-
-                            <Border Grid.Column="1"
-                                    VerticalAlignment="Top"
-                                    Style="{DynamicResource ToolbarGroupCard}">
+                <Grid Margin="4,16,4,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ItemsControl Grid.Column="0" Margin="0,0,18,0" ItemsSource="{Binding Breadcrumbs}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"
+                                            motion:UiMotion.AnimateChildrenOnLoad="True"
+                                            motion:UiMotion.ChildrenStaggerMilliseconds="18" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Content="&#x7B80;&#x7565;"
-                                            Command="{Binding ShowCompactRecentFilesViewCommand}"
-                                            Style="{StaticResource RecentFilesCompactToggleButtonStyle}" />
-                                    <Button Content="&#x8BE6;&#x7EC6;"
-                                            Margin="6,0,0,0"
-                                            Command="{Binding ShowDetailedRecentFilesViewCommand}"
-                                            Style="{StaticResource RecentFilesDetailedToggleButtonStyle}" />
+                                    <Button Content="{Binding Title}" ToolTip="{Binding Title}" Command="{Binding DataContext.GoToBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource HomeBreadcrumbButton}" MaxWidth="220" />
+                                    <TextBlock Text="/" Foreground="{DynamicResource AppMutedTextBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Grid.Column="1" HorizontalAlignment="Right" Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="3">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="卡片" Command="{Binding ShowLibraryCardViewCommand}" Style="{StaticResource HomeLibraryCardModeButton}" AutomationProperties.Name="文件库卡片模式" />
+                            <Button Content="详细" Command="{Binding ShowLibraryDetailViewCommand}" Style="{StaticResource HomeLibraryDetailModeButton}" AutomationProperties.Name="文件库详细模式" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Border Margin="0,0,0,14"
+                        Padding="14,11"
+                        Background="#FFF7E8"
+                        BorderBrush="#F1D28F"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        motion:UiMotion.AnimateWhenVisible="True"
+                        Visibility="{Binding HasLibraryError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding LibraryErrorMessage}"
+                                   Foreground="#7A4D00"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="重试"
+                                Command="{Binding RefreshLibraryCommand}"
+                                Margin="12,0,0,0"
+                                Padding="12,5"
+                                Style="{StaticResource PillButton}" />
+                        <Button Grid.Column="2"
+                                Content="×"
+                                Command="{Binding DismissLibraryErrorCommand}"
+                                Margin="6,0,0,0"
+                                Padding="8,3"
+                                Style="{StaticResource PillButton}"
+                                ToolTip="隐藏提示" />
+                    </Grid>
+                </Border>
+
+                <Border Margin="0,0,0,14"
+                        Padding="28"
+                        Background="{DynamicResource AppSurfaceBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        motion:UiMotion.AnimateWhenVisible="True"
+                        Visibility="{Binding IsLibraryEmpty, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding LibraryEmptyTitle}"
+                                   FontSize="20"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AppTextBrush}"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding LibraryEmptyDescription}"
+                                   Margin="0,6,0,14"
+                                   Foreground="{DynamicResource AppMutedTextBrush}"
+                                   HorizontalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button Content="打开文档"
+                                    Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Style="{StaticResource HomeActionButton}" />
+                            <Button Content="新建文件夹"
+                                    Command="{Binding NewFolderCommand}"
+                                    Style="{StaticResource HomeActionButton}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Style="{StaticResource LibraryCardPanel}">
+                <ItemsControl ItemsSource="{Binding Folders}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel motion:UiMotion.AnimateChildrenOnLoad="True"
+                                       motion:UiMotion.ChildrenStaggerMilliseconds="24" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Width="260" Height="148" Margin="0,0,16,16">
+                                <Button Style="{StaticResource HomeCardButton}"
+                                        Margin="0"
+                                        Background="{Binding ColorHex}"
+                                        Command="{Binding DataContext.EnterFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="📁" FontSize="28" />
+                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{DynamicResource AppMutedTextBrush}" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    </Grid>
+                                </Button>
+                                <Button Content="⋯"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,8,8,0"
+                                        Style="{StaticResource FolderMoreButton}"
+                                        Click="FolderMoreButton_Click">
+                                    <Button.ContextMenu>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                                     Style="{StaticResource FolderContextMenu}">
+                                            <MenuItem Header="打开" Click="OpenFolderMenuItem_Click" />
+                                            <MenuItem Header="新建子文件夹" Click="CreateChildFolderMenuItem_Click" />
+                                            <MenuItem Header="重命名" Click="RenameFolderMenuItem_Click" />
+                                            <MenuItem Header="移动到…" Click="MoveFolderMenuItem_Click" />
+                                            <MenuItem Header="卡片背景色…" Click="FolderCardColorMenuItem_Click" />
+                                            <Separator />
+                                            <MenuItem Header="在资源管理器中显示" Click="RevealFolderMenuItem_Click" />
+                                            <MenuItem Header="删除空文件夹" Click="DeleteFolderMenuItem_Click" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <ItemsControl ItemsSource="{Binding LibraryDocuments}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel motion:UiMotion.AnimateChildrenOnLoad="True"
+                                       motion:UiMotion.ChildrenStaggerMilliseconds="24" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Width="260" Height="148" Margin="0,0,16,16">
+                                <Button Margin="0"
+                                        Style="{StaticResource HomeCardButton}"
+                                        Background="{Binding CardColorHex}"
+                                        Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding FilePath}">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                        <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="#C9D8EC" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        </Border>
+                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    </Grid>
+                                </Button>
+                                <Button Content="&#x22EF;"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,8,8,0"
+                                        Style="{StaticResource FolderMoreButton}"
+                                        ToolTip="&#x6587;&#x4ef6;&#x64cd;&#x4f5c;"
+                                        Click="DocumentMoreButton_Click">
+                                    <Button.ContextMenu>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                                     Style="{StaticResource FolderContextMenu}">
+                                            <MenuItem Header="&#x6253;&#x5f00;" Click="OpenDocumentMenuItem_Click" />
+                                            <MenuItem Header="卡片背景色…" Click="DocumentCardColorMenuItem_Click" />
+                                            <MenuItem Header="&#x91cd;&#x547d;&#x540d;" Click="RenameDocumentMenuItem_Click" />
+                                            <MenuItem Header="&#x79fb;&#x52a8;&#x5230;" Click="MoveDocumentMenuItem_Click" />
+                                            <Separator />
+                                            <MenuItem Header="&#x5728;&#x8d44;&#x6e90;&#x7ba1;&#x7406;&#x5668;&#x4e2d;&#x663e;&#x793a;" Click="RevealDocumentMenuItem_Click" />
+                                            <MenuItem Header="&#x5220;&#x9664;" Click="DeleteDocumentMenuItem_Click" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Style="{StaticResource LibraryDetailPanel}" Margin="0,0,0,10" Grid.IsSharedSizeScope="True">
+                    <Border Padding="14,10" Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="LibraryDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="LibraryDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="LibraryDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="LibraryDetailMeta" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="名称" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="类型" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="2" Text="路径" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="3" Text="项目 / 修改时间" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding Folders}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel motion:UiMotion.AnimateChildrenOnLoad="True"
+                                            motion:UiMotion.ChildrenStaggerMilliseconds="16" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource HomeDetailRowButton}" Command="{Binding DataContext.EnterFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="LibraryDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="LibraryDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="LibraryDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="LibraryDetailMeta" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Column="1" Text="文件夹" ToolTip="文件夹" Foreground="{DynamicResource AppInkBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding FilePath}" />
+                                        <TextBlock Grid.Column="3" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding LibraryDocuments}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel motion:UiMotion.AnimateChildrenOnLoad="True"
+                                            motion:UiMotion.ChildrenStaggerMilliseconds="16" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource HomeDetailRowButton}" Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding FilePath}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="LibraryDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="LibraryDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="LibraryDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="LibraryDetailMeta" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FilePath}" />
+                                        <TextBlock Grid.Column="3" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.RowSpan="2"
+              Background="#660F1724"
+              motion:UiMotion.AnimateWhenVisible="True"
+              Visibility="Collapsed">
+            <Border Width="900"
+                    MaxHeight="720"
+                    Margin="28"
+                    Padding="24"
+                    Background="{DynamicResource AppSurfaceBrush}"
+                    BorderBrush="{DynamicResource AppBorderBrush}"
+                    BorderThickness="2"
+                    CornerRadius="22"
+                    Effect="{DynamicResource FloatingShadow}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <Grid Grid.IsSharedSizeScope="True">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid>
+                        <StackPanel>
+                            <TextBlock Text="最近文件" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+                            <TextBlock Text="保留最近打开的 40 个 PDF 或白板" Margin="0,4,0,0" Foreground="{DynamicResource AppMutedTextBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <Border Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="3">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="卡片" Command="{Binding ShowRecentCardViewCommand}" Style="{StaticResource HomeRecentCardModeButton}" AutomationProperties.Name="最近文件卡片模式" />
+                                    <Button Content="列表" Command="{Binding ShowRecentListViewCommand}" Style="{StaticResource HomeRecentListModeButton}" AutomationProperties.Name="最近文件列表模式" />
                                 </StackPanel>
                             </Border>
-                        </Grid>
-
-                        <Grid Margin="0,16,0,0">
+                            <Button Content="×" Command="{Binding CloseRecentFilesCommand}" Style="{StaticResource HomeIconButton}" Margin="12,0,0,0" ToolTip="关闭最近文件" />
+                        </StackPanel>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" Margin="0,20,0,12" VerticalScrollBarVisibility="Auto" Style="{StaticResource RecentOverlayListPanel}">
+                        <StackPanel>
+                            <Border Padding="14,10" Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="RecentDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="RecentDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="RecentDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="RecentDetailMeta" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="名称" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="类型" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="2" Text="路径" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="3" Text="最近打开" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                </Grid>
+                            </Border>
                             <ItemsControl ItemsSource="{Binding RecentDocuments}">
-                                <ItemsControl.Style>
-                                    <Style TargetType="ItemsControl">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDetailedRecentFilesView}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </ItemsControl.Style>
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <WrapPanel ItemWidth="294" ItemHeight="134" />
+                                        <StackPanel motion:UiMotion.AnimateChildrenOnLoad="True"
+                                                    motion:UiMotion.ChildrenStaggerMilliseconds="16" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Width="280"
-                                                Height="120"
-                                                Margin="0,0,14,14"
-                                                Style="{DynamicResource GlassCard}"
-                                                Padding="0">
+                                        <Button Style="{StaticResource HomeDetailRowButton}" Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding FilePath}">
                                             <Grid>
-                                                <Button Style="{StaticResource RecentFileCompactCardButtonStyle}"
-                                                        Margin="3"
-                                                        Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding FilePath}">
-                                                    <Grid>
-                                                        <Grid.RowDefinitions>
-                                                            <RowDefinition Height="Auto" />
-                                                            <RowDefinition Height="*" />
-                                                        </Grid.RowDefinitions>
-                                                        <Grid Grid.Row="0">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <TextBlock Text="{Binding Title}"
-                                                                       FontSize="17"
-                                                                       FontWeight="SemiBold"
-                                                                       Foreground="{DynamicResource AppTextBrush}"
-                                                                       TextTrimming="CharacterEllipsis"
-                                                                       VerticalAlignment="Top" />
-                                                            <Border Grid.Column="1"
-                                                                    HorizontalAlignment="Right"
-                                                                    VerticalAlignment="Top"
-                                                                    Margin="12,0,0,0"
-                                                                    Padding="8,3"
-                                                                    Background="{DynamicResource AppSoftBlueBrush}"
-                                                                    CornerRadius="10"
-                                                                    SnapsToDevicePixels="True">
-                                                                <TextBlock Text="{Binding Badge}"
-                                                                           Foreground="{DynamicResource AppTextBrush}"
-                                                                           FontSize="11" />
-                                                            </Border>
-                                                        </Grid>
-                                                        <TextBlock Grid.Row="1"
-                                                                   VerticalAlignment="Bottom"
-                                                                   Text="{Binding OpenedLabel}"
-                                                                   Foreground="{DynamicResource AppMutedTextBrush}" />
-                                                    </Grid>
-                                                </Button>
-                                                <Button HorizontalAlignment="Right"
-                                                        VerticalAlignment="Bottom"
-                                                        Margin="0,0,6,6"
-                                                        Style="{StaticResource DetailedRecentFileMenuButtonStyle}"
-                                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        Click="RecentFileMoreButton_Click">
-                                                    <Button.ContextMenu>
-                                                        <ContextMenu Style="{StaticResource RoundedRecentFileContextMenuStyle}">
-                                                            <MenuItem Header="打开文件原位置"
-                                                                      Command="{Binding PlacementTarget.Tag.OpenFileLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                            <MenuItem Header="删除"
-                                                                      Command="{Binding PlacementTarget.Tag.DeleteRecentDocumentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                        </ContextMenu>
-                                                    </Button.ContextMenu>
-                                                    <Grid Width="14"
-                                                          Height="4"
-                                                          HorizontalAlignment="Center"
-                                                          VerticalAlignment="Center">
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Left"
-                                                                 VerticalAlignment="Center" />
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Center"
-                                                                 VerticalAlignment="Center" />
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Right"
-                                                                 VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </Button>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="RecentDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="RecentDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="RecentDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="RecentDetailMeta" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" TextAlignment="Left" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding FilePath}" />
+                                                <TextBlock Grid.Column="3" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                             </Grid>
-                                        </Border>
+                                        </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-
-                            <ListBox ItemsSource="{Binding RecentDocuments}"
-                                     BorderThickness="0"
-                                     Background="Transparent"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     ItemContainerStyle="{StaticResource DetailedRecentFileItemContainerStyle}">
-                                <ListBox.Style>
-                                    <Style TargetType="ListBox">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDetailedRecentFilesView}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </ListBox.Style>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{DynamicResource GlassCard}"
-                                                HorizontalAlignment="Stretch"
-                                                Padding="18,10"
-                                                MinHeight="60"
-                                                Margin="0,0,0,8">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <Button Grid.Column="0"
-                                                        Grid.ColumnSpan="2"
-                                                        Style="{StaticResource DetailedRecentFileRowButtonStyle}"
-                                                        Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding FilePath}">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding Title}"
-                                                                   VerticalAlignment="Center"
-                                                                   FontSize="16"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource AppTextBrush}"
-                                                                   Margin="0,0,12,0"
-                                                                   TextTrimming="CharacterEllipsis" />
-                                                        <TextBlock Grid.Column="1"
-                                                                   Margin="0,0,14,0"
-                                                                   VerticalAlignment="Center"
-                                                                   Text="{Binding OpenedLabel}"
-                                                                   Foreground="{DynamicResource AppMutedTextBrush}"
-                                                                   TextAlignment="Right" />
-                                                    </Grid>
-                                                </Button>
-
-                                                <Button Grid.Column="2"
-                                                        HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center"
-                                                        Margin="0"
-                                                        Style="{StaticResource DetailedRecentFileMenuButtonStyle}"
-                                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                        Click="RecentFileMoreButton_Click">
-                                                    <Button.ContextMenu>
-                                                        <ContextMenu Style="{StaticResource RoundedRecentFileContextMenuStyle}">
-                                                            <MenuItem Header="打开文件原位置"
-                                                                      Command="{Binding PlacementTarget.Tag.OpenFileLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                            <MenuItem Header="删除"
-                                                                      Command="{Binding PlacementTarget.Tag.DeleteRecentDocumentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                        </ContextMenu>
-                                                    </Button.ContextMenu>
-                                                    <Grid Width="14"
-                                                          Height="4"
-                                                          HorizontalAlignment="Center"
-                                                          VerticalAlignment="Center">
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Left"
-                                                                 VerticalAlignment="Center" />
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Center"
-                                                                 VerticalAlignment="Center" />
-                                                        <Ellipse Width="3"
-                                                                 Height="3"
-                                                                 Fill="{DynamicResource AppMutedTextBrush}"
-                                                                 HorizontalAlignment="Right"
-                                                                 VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                        <ScrollViewer Grid.Row="1" Margin="0,20,0,12" VerticalScrollBarVisibility="Auto" Style="{StaticResource RecentOverlayCardPanel}">
+                            <ItemsControl ItemsSource="{Binding RecentDocuments}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel ItemWidth="280"
+                                               ItemHeight="208"
+                                               motion:UiMotion.AnimateChildrenOnLoad="True"
+                                               motion:UiMotion.ChildrenStaggerMilliseconds="22" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Width="264" Height="192" Margin="0,0,16,16" Padding="18" Style="{StaticResource HomeCardButton}" Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding FilePath}">
+                                        <Grid>
+                                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                            <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="#C9D8EC" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" /></Border>
+                                            <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                            <Grid Grid.Row="2" Margin="0,14,0,0">
+                                                <TextBlock Text="{Binding FilePath}"
+                                                           Foreground="{DynamicResource AppMutedTextBrush}"
+                                                           FontSize="11"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding FilePath}"
+                                                           TextWrapping="NoWrap"
+                                                           MaxWidth="150"
+                                                           Margin="0,0,92,0" />
+                                                <TextBlock Text="{Binding OpenedLabel}"
+                                                           ToolTip="{Binding OpenedLabel}"
+                                                           Foreground="{DynamicResource AppMutedTextBrush}"
+                                                           FontSize="12"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center"
+                                                           MaxWidth="88"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           TextWrapping="NoWrap" />
                                             </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2" Text="点击文件即可打开；最近记录会在打开、关闭或保存时自动更新。" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="12" />
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

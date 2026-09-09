@@ -19,11 +19,13 @@ public static class PdfWorkspaceTemplateTests
         PdfWorkspace_ShouldExposeLassoSelectionLayer();
         PdfWorkspace_ShouldRouteLassoSelectionIntoTheHandwritingLayer();
         PdfWorkspace_ShouldDragSelectedLassoContentInsteadOfStartingANewLasso();
+        PdfWorkspace_ShouldExposeSelectionStylingActionsAndKeyboardFocus();
         PdfWorkspace_ShouldResizeSelectedLassoInkWithCornerHandles();
         PdfWorkspace_ShouldRenderSelectionHighlightRects();
         PdfWorkspace_ShouldHostTheHandwritingLayerAboveThePageImage();
         PdfWorkspace_ShouldGateTextSelectionByNativeTextAvailability();
         PdfWorkspace_ShouldExposeTouchHandlersAndTouchPanMode();
+        PdfWorkspace_ShouldExposeMouseEraserRouting();
         PdfWorkspace_ShouldRemoveTheOuterWorkspaceInset();
     }
 
@@ -99,8 +101,9 @@ public static class PdfWorkspaceTemplateTests
             "The pager should expose a next-page button.");
 
         TestAssert.True(
-            document.Descendants().Any(text => text.Name.LocalName == "TextBlock" && (string?)text.Attribute("Text") == "{Binding CurrentPageDisplay}"),
-            "The pager should keep the current page counter in the center.");
+            document.Descendants().Any(text => text.Name.LocalName == "TextBox" &&
+                                               ((string?)text.Attribute("Text") ?? string.Empty).Contains("CurrentPageDisplay", StringComparison.Ordinal)),
+            "The pager should keep the editable current page counter in the center.");
 
         TestAssert.True(
             !document.Descendants().Any(button =>
@@ -239,9 +242,10 @@ public static class PdfWorkspaceTemplateTests
             "The workspace should expose a dedicated floating layer for page comments.");
 
         TestAssert.True(
-            document.Descendants(ns + "TextBox").Any(text =>
-                (string?)text.Attribute("Text") == "{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"),
-            "Comment annotations should keep their text editable through a two-way textbox binding.");
+            document.Descendants(ns + "Button").Any(button =>
+                (string?)button.Attribute("Tag") == "CommentAnnotationRoot" &&
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains("OpenCommentCommand", StringComparison.Ordinal)),
+            "Comment annotations should render as clickable bubble buttons that reopen their content.");
 
         TestAssert.True(
             source.Contains("EditorToolKind.Comment", StringComparison.Ordinal) &&
@@ -338,11 +342,11 @@ public static class PdfWorkspaceTemplateTests
         var source = File.ReadAllText(path);
 
         TestAssert.True(
-            source.Contains("HandwritingSurface.SelectStrokesInsideLasso", StringComparison.Ordinal),
+            source.Contains("GetActiveHandwritingLayer()?.SelectStrokesInsideLasso", StringComparison.Ordinal),
             "The workspace lasso should select hand-drawn strokes as well as annotations.");
 
         TestAssert.True(
-            source.Contains("HandwritingSurface.ClearInkSelection", StringComparison.Ordinal),
+            source.Contains("GetActiveHandwritingLayer()?.ClearInkSelection", StringComparison.Ordinal),
             "Starting a new lasso should clear the previous ink selection.");
 
         TestAssert.True(
@@ -374,14 +378,19 @@ public static class PdfWorkspaceTemplateTests
 
         TestAssert.True(
             source.Contains("IsLassoSelectionHit", StringComparison.Ordinal) &&
-            source.Contains("HandwritingSurface.IsPointOverSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("GetActiveHandwritingLayer()?.IsPointOverSelectedStrokes", StringComparison.Ordinal) &&
             source.Contains("IsSelectedAnnotationAt", StringComparison.Ordinal),
             "Pointer down in an existing lasso selection should be detected before starting a new lasso path.");
 
         TestAssert.True(
-            source.Contains("HandwritingSurface.MoveSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("GetActiveHandwritingLayer()?.MoveSelectedStrokes", StringComparison.Ordinal) &&
             source.Contains("MoveSelectedAnnotations", StringComparison.Ordinal),
             "Dragging a lasso selection should move both selected ink strokes and selected annotations.");
+
+        TestAssert.True(
+            source.Contains("SelectAnnotationAt", StringComparison.Ordinal) &&
+            source.Contains("SelectStrokeAtPoint", StringComparison.Ordinal),
+            "Direct selection should hit-test annotations and ink instead of requiring a lasso first.");
     }
 
     private static void PdfWorkspace_ShouldResizeSelectedLassoInkWithCornerHandles()
@@ -404,13 +413,26 @@ public static class PdfWorkspaceTemplateTests
         var source = File.ReadAllText(path);
 
         TestAssert.True(
-            !document.Descendants().Any(border => (string?)border.Attribute(xNs + "Name") == "LassoSelectionBounds"),
-            "The workspace should not add a second inner lasso bounds box when the dashed outline already exists.");
+            !document.Descendants().Any(border =>
+                (string?)border.Attribute(xNs + "Name") == "LassoSelectionFrame"),
+            "The workspace should not draw a second outer selection frame.");
 
         TestAssert.True(
             document.Descendants().Count(border =>
-                ((string?)border.Attribute("Style")) == "{StaticResource LassoResizeHandleStyle}") >= 4,
-            "The workspace should expose corner handles for resizing selected lasso ink.");
+                ((string?)border.Attribute("Style")) == "{StaticResource LassoResizeHandleStyle}") >= 8,
+            "The workspace should expose four corner and four edge resize handles.");
+
+        var handleNames = document
+            .Descendants()
+            .Select(element => (string?)element.Attribute(xNs + "Name"))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .ToHashSet(StringComparer.Ordinal);
+        TestAssert.True(
+            handleNames.Contains("LassoResizeHandleTop") &&
+            handleNames.Contains("LassoResizeHandleRight") &&
+            handleNames.Contains("LassoResizeHandleBottom") &&
+            handleNames.Contains("LassoResizeHandleLeft"),
+            "The inner selection outline should support resizing from all four edges.");
 
         TestAssert.True(
             source.Contains("_isScalingLassoSelection", StringComparison.Ordinal) &&
@@ -418,9 +440,41 @@ public static class PdfWorkspaceTemplateTests
             "Pointer down on a lasso resize handle should enter a dedicated scaling state.");
 
         TestAssert.True(
-            source.Contains("HandwritingSurface.ScaleSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("GetActiveHandwritingLayer()?.ScaleSelectedStrokes", StringComparison.Ordinal) &&
+            source.Contains("ScaleSelectedAnnotations", StringComparison.Ordinal) &&
+            source.Contains("CalculateLassoScaleFactors", StringComparison.Ordinal) &&
             source.Contains("UpdateLassoSelectionHandlesVisual", StringComparison.Ordinal),
-            "Dragging a lasso resize handle should scale selected ink strokes and refresh the resize handles.");
+            "Dragging a resize handle should independently scale selected ink and annotations on both axes.");
+    }
+
+    private static void PdfWorkspace_ShouldExposeSelectionStylingActionsAndKeyboardFocus()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "PdfWorkspace.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        foreach (var member in new[]
+        {
+            "ApplySelectionColor",
+            "ApplySelectionThickness",
+            "ApplySelectionFill",
+            "FocusWorkspaceForKeyboard",
+            "Keyboard.Focus(this)",
+        })
+        {
+            TestAssert.True(source.Contains(member, StringComparison.Ordinal),
+                $"PDF workspace should expose {member} for the bottom bar, right-click menu, and keyboard shortcuts.");
+        }
     }
 
     private static void PdfWorkspace_ShouldRenderSelectionHighlightRects()
@@ -515,6 +569,20 @@ public static class PdfWorkspaceTemplateTests
             source.Contains("UpdateTouchPanningMode", StringComparison.Ordinal) &&
             source.Contains("CurrentPageHasNativeText", StringComparison.Ordinal),
             "The page workspace code-behind should derive touch panning from the selected tool and the page's native text flag.");
+    }
+
+    private static void PdfWorkspace_ShouldExposeMouseEraserRouting()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "PdfWorkspace.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("BeginMouseEraser", StringComparison.Ordinal) &&
+            source.Contains("ContinueMouseEraser", StringComparison.Ordinal) &&
+            source.Contains("EndMouseEraser", StringComparison.Ordinal),
+            "PDF page input should expose a complete mouse eraser gesture for single and continuous modes.");
     }
 
     private static void PdfWorkspace_ShouldRemoveTheOuterWorkspaceInset()

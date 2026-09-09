@@ -6,11 +6,14 @@ using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas;
 using iText.Kernel.Pdf.Extgstate;
 using WpfColor = System.Windows.Media.Color;
+using FilePath = System.IO.Path;
 
 namespace InkboardPdfStudio.Services.Documents;
 
 public sealed class PageOperationService : IPageOperationService
 {
+    private const double MaximumPdfPageDimension = 14400;
+
     public void InsertBlankPage(string pdfPath, int afterPage, double width, double height)
     {
         using var reader = new PdfReader(pdfPath);
@@ -151,110 +154,220 @@ public sealed class PageOperationService : IPageOperationService
 
     public void AddWhiteMargin(string pdfPath, int pageNumber, double marginSize, string direction, WpfColor color)
     {
-        using var reader = new PdfReader(pdfPath);
-        using var writer = new PdfWriter(pdfPath + ".tmp");
-        using var pdfDoc = new PdfDocument(reader, writer);
-
-        if (pageNumber < 1 || pageNumber > pdfDoc.GetNumberOfPages())
-        {
-            return;
-        }
-
-        ApplyMarginToPage(pdfDoc, pageNumber, marginSize, direction, color);
-        pdfDoc.Close();
-        ReplaceFile(pdfPath);
+        RewriteWithWhiteMargin(pdfPath, new[] { pageNumber }, marginSize, direction, color);
     }
 
     public void AddWhiteMarginToAll(string pdfPath, double marginSize, string direction, WpfColor color)
     {
-        using var reader = new PdfReader(pdfPath);
-        using var writer = new PdfWriter(pdfPath + ".tmp");
-        using var pdfDoc = new PdfDocument(reader, writer);
+        RewriteWithWhiteMargin(pdfPath, null, marginSize, direction, color);
+    }
 
-        var pageCount = pdfDoc.GetNumberOfPages();
-        for (var i = 1; i <= pageCount; i++)
+    private static void RewriteWithWhiteMargin(
+        string pdfPath,
+        IReadOnlyCollection<int>? selectedPages,
+        double marginSize,
+        string direction,
+        WpfColor color)
+    {
+        var fullPath = FilePath.GetFullPath(pdfPath);
+        if (!File.Exists(fullPath))
         {
-            ApplyMarginToPage(pdfDoc, i, marginSize, direction, color);
+            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
         }
 
-        pdfDoc.Close();
-        ReplaceFile(pdfPath);
+        ValidateMarginSize(marginSize);
+        var normalizedDirection = NormalizeDirection(direction);
+        var temporaryPath = FilePath.Combine(
+            FilePath.GetDirectoryName(fullPath) ?? FilePath.GetTempPath(),
+            $".{FilePath.GetFileName(fullPath)}.{Guid.NewGuid():N}.margin.tmp");
+
+        try
+        {
+            using (var reader = new PdfReader(fullPath))
+            using (var writer = new PdfWriter(temporaryPath))
+            using (var pdfDoc = new PdfDocument(reader, writer))
+            {
+                var pageCount = pdfDoc.GetNumberOfPages();
+                var pages = selectedPages is null
+                    ? Enumerable.Range(1, pageCount).ToArray()
+                    : selectedPages.Distinct().OrderBy(page => page).ToArray();
+
+                if (pages.Any(page => page < 1 || page > pageCount))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(selectedPages), "The selected page is outside the PDF page range.");
+                }
+
+                foreach (var page in pages)
+                {
+                    ApplyMarginToPage(pdfDoc, page, marginSize, normalizedDirection, color);
+                }
+            }
+
+            ReplaceFile(fullPath, temporaryPath);
+        }
+        finally
+        {
+            TryDelete(temporaryPath);
+        }
     }
 
     private static void ApplyMarginToPage(PdfDocument pdfDoc, int pageNumber, double marginSize, string direction, WpfColor color)
     {
-        var sourcePage = pdfDoc.GetPage(pageNumber);
-        var oldSize = sourcePage.GetPageSize();
+        var page = pdfDoc.GetPage(pageNumber);
+        var oldSize = page.GetPageSize();
         var oldWidth = oldSize.GetWidth();
         var oldHeight = oldSize.GetHeight();
         var margin = (float)marginSize;
+        var rawDirection = MapVisibleDirectionToRawDirection(direction, page.GetRotation());
 
-        float newWidth, newHeight, offsetX, offsetY;
-        switch (direction)
+        var newLeft = oldSize.GetLeft();
+        var newBottom = oldSize.GetBottom();
+        var newWidth = oldWidth;
+        var newHeight = oldHeight;
+        Rectangle marginRectangle;
+        switch (rawDirection)
         {
             case "right":
-                newWidth = oldWidth + margin;
-                newHeight = oldHeight;
-                offsetX = 0;
-                offsetY = 0;
+                newWidth += margin;
+                marginRectangle = new Rectangle(oldSize.GetRight(), oldSize.GetBottom(), margin, oldHeight);
                 break;
             case "left":
-                newWidth = oldWidth + margin;
-                newHeight = oldHeight;
-                offsetX = margin;
-                offsetY = 0;
+                newLeft -= margin;
+                newWidth += margin;
+                marginRectangle = new Rectangle(newLeft, oldSize.GetBottom(), margin, oldHeight);
                 break;
             case "top":
-                newWidth = oldWidth;
-                newHeight = oldHeight + margin;
-                offsetX = 0;
-                offsetY = 0;
+                newHeight += margin;
+                marginRectangle = new Rectangle(oldSize.GetLeft(), oldSize.GetTop(), oldWidth, margin);
                 break;
             case "bottom":
-                newWidth = oldWidth;
-                newHeight = oldHeight + margin;
-                offsetX = 0;
-                offsetY = margin;
+                newBottom -= margin;
+                newHeight += margin;
+                marginRectangle = new Rectangle(oldSize.GetLeft(), newBottom, oldWidth, margin);
                 break;
             default:
-                return;
+                throw new ArgumentOutOfRangeException(nameof(direction));
         }
 
-        // Create a new page with the larger size
-        var newPage = pdfDoc.AddNewPage(new PageSize(newWidth, newHeight));
-        var canvas = new PdfCanvas(newPage);
+        if (newWidth > MaximumPdfPageDimension || newHeight > MaximumPdfPageDimension)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(marginSize),
+                $"The resulting page cannot exceed {MaximumPdfPageDimension:0} PDF points on either side.");
+        }
 
-        // Fill the entire new page with the margin color
+        var expandedPageSize = new Rectangle(newLeft, newBottom, newWidth, newHeight);
+        page.SetMediaBox(expandedPageSize);
+        page.SetCropBox(expandedPageSize);
+
+        // Draw only the new strip behind the existing page content. Keeping the
+        // original page object preserves links, forms, native annotations, rotation,
+        // resources, and document outlines while avoiding an O(n) page move.
+        var canvas = new PdfCanvas(page.NewContentStreamBefore(), page.GetResources(), pdfDoc);
         canvas.SaveState();
         var r = color.R / 255.0f;
         var g = color.G / 255.0f;
         var b = color.B / 255.0f;
         canvas.SetFillColor(new DeviceRgb(r, g, b));
-        canvas.Rectangle(0, 0, newWidth, newHeight);
+        canvas.Rectangle(
+            marginRectangle.GetLeft(),
+            marginRectangle.GetBottom(),
+            marginRectangle.GetWidth(),
+            marginRectangle.GetHeight());
         canvas.Fill();
         canvas.RestoreState();
+    }
 
-        // Draw original page content at the offset position
-        var formXObject = sourcePage.CopyAsFormXObject(pdfDoc);
-        canvas.AddXObjectAt(formXObject, offsetX, offsetY);
+    private static string MapVisibleDirectionToRawDirection(string direction, int rotation)
+    {
+        var normalizedRotation = ((rotation % 360) + 360) % 360;
+        return normalizedRotation switch
+        {
+            90 => direction switch
+            {
+                "left" => "bottom",
+                "right" => "top",
+                "top" => "left",
+                "bottom" => "right",
+                _ => direction,
+            },
+            180 => direction switch
+            {
+                "left" => "right",
+                "right" => "left",
+                "top" => "bottom",
+                "bottom" => "top",
+                _ => direction,
+            },
+            270 => direction switch
+            {
+                "left" => "top",
+                "right" => "bottom",
+                "top" => "right",
+                "bottom" => "left",
+                _ => direction,
+            },
+            _ => direction,
+        };
+    }
 
-        // Replace the original page with the new one
-        var newPageIndex = pdfDoc.GetPageNumber(newPage);
-        pdfDoc.RemovePage(pageNumber);
-        // After removing the old page, the new page index shifts
-        var correctedIndex = newPageIndex > pageNumber ? newPageIndex - 1 : newPageIndex;
-        pdfDoc.MovePage(correctedIndex, Math.Min(pageNumber, pdfDoc.GetNumberOfPages()));
+    private static void ValidateMarginSize(double marginSize)
+    {
+        if (!double.IsFinite(marginSize) || marginSize <= 0 || marginSize > MaximumPdfPageDimension)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(marginSize),
+                $"Margin size must be greater than zero and no more than {MaximumPdfPageDimension:0} PDF points.");
+        }
+    }
+
+    private static string NormalizeDirection(string direction)
+        => direction?.Trim().ToLowerInvariant() switch
+        {
+            "left" => "left",
+            "right" => "right",
+            "top" => "top",
+            "bottom" => "bottom",
+            _ => throw new ArgumentException("Margin direction must be left, right, top, or bottom.", nameof(direction)),
+        };
+
+    private static void ReplaceFile(string pdfPath, string temporaryPath)
+    {
+        try
+        {
+            File.Replace(temporaryPath, pdfPath, null);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            File.Move(temporaryPath, pdfPath, overwrite: true);
+        }
+        catch (IOException)
+        {
+            File.Move(temporaryPath, pdfPath, overwrite: true);
+        }
     }
 
     private static void ReplaceFile(string pdfPath)
     {
-        var tmpPath = pdfPath + ".tmp";
-        if (!File.Exists(tmpPath))
+        var temporaryPath = pdfPath + ".tmp";
+        if (File.Exists(temporaryPath))
         {
-            return;
+            ReplaceFile(pdfPath, temporaryPath);
         }
+    }
 
-        File.Copy(tmpPath, pdfPath, overwrite: true);
-        File.Delete(tmpPath);
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup only. The original PDF has already remained valid.
+        }
     }
 }

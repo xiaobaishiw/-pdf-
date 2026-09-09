@@ -26,6 +26,6 @@ public sealed record ViewportState(double Zoom, double OffsetX, double OffsetY)
 
     private static double ClampZoom(double zoom)
     {
-        return Math.Clamp(zoom, 0.25, 4.0);
+        return Math.Clamp(zoom, 0.25, 15.0);
     }
 }

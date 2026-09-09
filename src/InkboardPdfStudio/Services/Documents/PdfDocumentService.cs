@@ -29,8 +29,10 @@ public sealed class PdfDocumentService : IPdfDocumentService
     {
     }
 
-    private PdfDocumentService(string samplePath, IPdfEngine engine)
+    public PdfDocumentService(string samplePath, IPdfEngine engine)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(samplePath);
+        ArgumentNullException.ThrowIfNull(engine);
         _samplePath = Path.GetFullPath(samplePath);
         _engine = engine;
     }
@@ -64,8 +66,7 @@ public sealed class PdfDocumentService : IPdfDocumentService
         for (var pageNumber = 1; pageNumber <= engineDocument.PageCount; pageNumber++)
         {
             var layout = _engine.GetPageLayout(engineDocument, pageNumber);
-            var nativeText = _engine.GetNativeText(engineDocument, pageNumber);
-            layouts.Add(new PdfPageLayoutInfo(layout.Width, layout.Height, nativeText.IsAvailable));
+            layouts.Add(new PdfPageLayoutInfo(layout.Width, layout.Height, layout.HasNativeText));
         }
 
         return layouts;

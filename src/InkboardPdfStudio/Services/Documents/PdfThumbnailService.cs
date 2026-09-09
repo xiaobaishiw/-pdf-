@@ -41,30 +41,31 @@ public sealed class PdfThumbnailService : IPdfThumbnailService
     {
         var engineDocument = GetEngineDocument(document);
         const int maxConcurrency = 3;
-        using var gate = new SemaphoreSlim(maxConcurrency, maxConcurrency);
-        var tasks = new List<Task>(document.PageCount);
+        var nextPage = 0;
+        var workerCount = Math.Min(maxConcurrency, document.PageCount);
 
-        for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
+        async Task RenderWorkerAsync()
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var page = pageNumber;
-            tasks.Add(Task.Run(async () =>
+            while (true)
             {
-                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
+                cancellationToken.ThrowIfCancellationRequested();
+                var pageNumber = Interlocked.Increment(ref nextPage);
+                if (pageNumber > document.PageCount)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var image = await _engine.RenderThumbnail(engineDocument, page, TargetThumbnailWidth, cancellationToken).ConfigureAwait(false);
-                    onPageRendered(page, image);
+                    return;
                 }
-                finally
-                {
-                    gate.Release();
-                }
-            }, cancellationToken));
+
+                var image = await _engine
+                    .RenderThumbnail(engineDocument, pageNumber, TargetThumbnailWidth, cancellationToken)
+                    .ConfigureAwait(false);
+                onPageRendered(pageNumber, image);
+            }
         }
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        var workers = Enumerable.Range(0, workerCount)
+            .Select(_ => RenderWorkerAsync())
+            .ToArray();
+        await Task.WhenAll(workers).ConfigureAwait(false);
     }
 
     private PdfEngineDocument GetEngineDocument(PdfDocumentInfo document)

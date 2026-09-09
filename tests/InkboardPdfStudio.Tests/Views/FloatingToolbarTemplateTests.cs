@@ -10,6 +10,19 @@ public static class FloatingToolbarTemplateTests
         FloatingToolbar_ShouldUseASmallerChrome();
         FloatingToolbar_ShouldUseSmallerToolButtons();
         FloatingToolbar_ShouldKeepSettingsPopupTighter();
+        FloatingToolbar_ShouldPassEntryToolColorIntoGlyph();
+    }
+
+    private static void FloatingToolbar_ShouldPassEntryToolColorIntoGlyph()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "FloatingToolbar.xaml"));
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("ToolIconBrush=\"{Binding ToolIconBrush}\"", StringComparison.Ordinal),
+            "The floating toolbar should pass each pen or highlighter entry color into the glyph fill.");
     }
 
     private static XDocument LoadFloatingToolbarDocument()
@@ -110,7 +123,9 @@ public static class FloatingToolbarTemplateTests
         var buttonStyle = toolbarDocument
             .Descendants(toolbarNs + "Style")
             .Single(style => (string?)style.Attribute("TargetType") == "Button" &&
-                             ((string?)style.Attribute("BasedOn") ?? string.Empty).Contains("FloatingToolbarButton"));
+                             ((string?)style.Attribute("BasedOn") ?? string.Empty).Contains("ConnectedToolbarButtonStyle") &&
+                             style.Descendants(toolbarNs + "DataTrigger").Any(trigger =>
+                                 ((string?)trigger.Attribute("Binding") ?? string.Empty).Contains("IsCompactDensity")));
 
         var compactSizeTrigger = buttonStyle
             .Descendants(toolbarNs + "DataTrigger")
@@ -119,14 +134,14 @@ public static class FloatingToolbarTemplateTests
                 (string?)trigger.Attribute("Value") == "True");
 
         TestAssert.Equal(
-            "38",
+            "42",
             (string?)compactSizeTrigger.Elements(toolbarNs + "Setter")
                 .Single(setter => (string?)setter.Attribute("Property") == "Width")
                 .Attribute("Value"),
             "The compact floating toolbar buttons should shrink further.");
 
         TestAssert.Equal(
-            "38",
+            "42",
             (string?)compactSizeTrigger.Elements(toolbarNs + "Setter")
                 .Single(setter => (string?)setter.Attribute("Property") == "Height")
                 .Attribute("Value"),
@@ -139,7 +154,7 @@ public static class FloatingToolbarTemplateTests
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         TestAssert.True(
-            document.Descendants(ns + "Border").Any(border => (string?)border.Attribute("Margin") == "8,0,0,0"),
+            document.Descendants(ns + "Border").Any(border => (string?)border.Attribute("Margin") == "8"),
             "The settings popup should sit closer to the floating toolbar.");
     }
 }

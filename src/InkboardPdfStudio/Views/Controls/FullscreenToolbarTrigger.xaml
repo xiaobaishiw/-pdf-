@@ -136,6 +136,7 @@
                PlacementTarget="{Binding ElementName=PopupAnchor}"
                Placement="Bottom"
                AllowsTransparency="True"
+               PopupAnimation="Fade"
                IsOpen="{Binding IsFullscreenToolbarExpanded, Mode=OneWay}"
                StaysOpen="False">
             <Grid Width="{Binding ActualWidth, ElementName=PopupAnchor}">

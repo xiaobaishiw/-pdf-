@@ -21,6 +21,9 @@ public sealed class ToolSettingsEntry
     public double Thickness { get; set; }
     public double Opacity { get; set; }
     public bool SmoothLines { get; set; }
+    public bool LinePredictionEnabled { get; set; }
+    public bool PenTipHighlightEnabled { get; set; }
+    public bool TemporaryEraserSyncsTipSize { get; set; }
 }
 
 public sealed class ColorSlotEntry

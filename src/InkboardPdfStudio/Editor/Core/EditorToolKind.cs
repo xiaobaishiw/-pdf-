@@ -8,6 +8,5 @@ public enum EditorToolKind
     Eraser,
     Shape,
     Lasso,
-    Comment,
-    Signature
+    Comment
 }

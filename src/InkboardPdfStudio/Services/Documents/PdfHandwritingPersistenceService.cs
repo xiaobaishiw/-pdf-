@@ -164,11 +164,6 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         annotation.SetFlag(PdfAnnotation.PRINT);
         annotation.SetNormalAppearance(appearance.GetPdfObject());
 
-        if (stroke.Opacity < 0.999)
-        {
-            annotation.SetOpacity(new PdfNumber((float)Math.Clamp(stroke.Opacity, 0.05, 1.0)));
-        }
-
         return annotation;
     }
 

@@ -5,4 +5,5 @@ public sealed record HandwritingDocumentState(
     IReadOnlyList<HandwritingPageState> Pages,
     IReadOnlyList<HandwritingCommentState>? Comments = null,
     IReadOnlyList<HandwritingShapeState>? Shapes = null,
-    IReadOnlyList<HandwritingImageState>? Images = null);
+    IReadOnlyList<HandwritingImageState>? Images = null,
+    IReadOnlyList<HandwritingLayerState>? Layers = null);

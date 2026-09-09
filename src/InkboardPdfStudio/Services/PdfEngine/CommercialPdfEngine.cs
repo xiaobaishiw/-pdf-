@@ -4,6 +4,7 @@ using System.Windows.Media;
 using iText.Kernel.Geom;
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas.Parser;
+using iText.Kernel.Pdf.Canvas.Parser.Data;
 using iText.Kernel.Pdf.Canvas.Parser.Listener;
 using InkboardPdfStudio.Services.Documents;
 using PDFtoImage;
@@ -14,7 +15,8 @@ namespace InkboardPdfStudio.Services.PdfEngine;
 
 public sealed class CommercialPdfEngine : IPdfEngine
 {
-    private const int DefaultPageDpi = 220;
+    private const int DefaultPageDpi = 168;
+    private const int InteractivePreviewPageDpi = 108;
 
     public PdfEngineCapabilities Capabilities { get; } = new(
         IsOffline: true,
@@ -40,7 +42,11 @@ public sealed class CommercialPdfEngine : IPdfEngine
         {
             var page = document.GetPage(pageNumber);
             var pageSize = page.GetPageSizeWithRotation();
-            pageLayouts[pageNumber - 1] = new PdfEnginePageLayout(pageSize.GetWidth(), pageSize.GetHeight(), page.GetRotation());
+            pageLayouts[pageNumber - 1] = new PdfEnginePageLayout(
+                pageSize.GetWidth(),
+                pageSize.GetHeight(),
+                page.GetRotation(),
+                PageContainsNativeText(page));
         }
 
         return new PdfEngineDocument(
@@ -66,7 +72,9 @@ public sealed class CommercialPdfEngine : IPdfEngine
             throw new ArgumentOutOfRangeException(nameof(scale), scale, "The render scale must be greater than zero.");
         }
 
-        var renderDpi = Math.Max(72, (int)Math.Round(DefaultPageDpi * scale, MidpointRounding.AwayFromZero));
+        var effectiveBaseDpi = scale > 1.35 ? DefaultPageDpi : InteractivePreviewPageDpi;
+        var scaledDpi = effectiveBaseDpi * Math.Pow(Math.Max(0.5, scale), 0.82);
+        var renderDpi = Math.Clamp((int)Math.Round(scaledDpi, MidpointRounding.AwayFromZero), 72, 240);
         var renderOptions = new PdfRenderOptions
         {
             Dpi = renderDpi,
@@ -110,6 +118,11 @@ public sealed class CommercialPdfEngine : IPdfEngine
     {
         ValidatePageNumber(document, pageNumber);
 
+        if (!document.PageLayouts[pageNumber - 1].HasNativeText)
+        {
+            return new PdfEngineNativeTextResult(false, string.Empty, Array.Empty<Rect>());
+        }
+
         using var reader = new PdfReader(document.OpenReadStream());
         using var pdfDocument = new PdfDocument(reader);
         var page = pdfDocument.GetPage(pageNumber);
@@ -122,11 +135,44 @@ public sealed class CommercialPdfEngine : IPdfEngine
             Array.Empty<Rect>());
     }
 
+    private static bool PageContainsNativeText(PdfPage page)
+    {
+        try
+        {
+            var listener = new NativeTextPresenceListener();
+            var processor = new PdfCanvasProcessor(listener);
+            processor.ProcessPageContent(page);
+            return listener.HasText;
+        }
+        catch
+        {
+            // Text detection is a capability hint; a malformed text stream must not block opening/rendering the PDF.
+            return false;
+        }
+    }
+
     private static void ValidatePageNumber(PdfEngineDocument document, int pageNumber)
     {
         if (pageNumber < 1 || pageNumber > document.PageCount)
         {
             throw new ArgumentOutOfRangeException(nameof(pageNumber), pageNumber, "The requested page is outside the document range.");
         }
+    }
+
+    private sealed class NativeTextPresenceListener : IEventListener
+    {
+        private static readonly ICollection<EventType> SupportedEvents = new[] { EventType.RENDER_TEXT };
+
+        public bool HasText { get; private set; }
+
+        public void EventOccurred(IEventData data, EventType type)
+        {
+            if (!HasText && type == EventType.RENDER_TEXT && data is TextRenderInfo textRenderInfo)
+            {
+                HasText = !string.IsNullOrWhiteSpace(textRenderInfo.GetText());
+            }
+        }
+
+        public ICollection<EventType> GetSupportedEvents() => SupportedEvents;
     }
 }

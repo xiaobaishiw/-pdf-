@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
         xmlns:input="clr-namespace:System.Windows.Input;assembly=PresentationCore"
+        xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
         xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels"
         xmlns:views="clr-namespace:InkboardPdfStudio.Views"
         Title="{Binding WindowTitle}"
@@ -15,7 +16,13 @@
     <Window.InputBindings>
         <KeyBinding Key="O"
                     Modifiers="Ctrl"
-                    Command="{Binding DataContext.OpenPdfCommand, RelativeSource={RelativeSource Self}}" />
+                    Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource Self}}" />
+        <KeyBinding Key="N"
+                    Modifiers="Ctrl"
+                    Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource Self}}" />
+        <KeyBinding Key="N"
+                    Modifiers="Control+Shift"
+                    Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource Self}}" />
         <KeyBinding Key="W"
                     Modifiers="Ctrl"
                     Command="{Binding DataContext.BackToHomeCommand, RelativeSource={RelativeSource Self}}" />
@@ -67,8 +74,6 @@
         <KeyBinding Key="S"
                     Modifiers="Ctrl"
                     Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource Self}}" />
-        <KeyBinding Key="Delete"
-                    Command="{x:Static input:ApplicationCommands.Delete}" />
         <KeyBinding Key="M"
                     Modifiers="Control+Shift"
                     Command="{Binding DataContext.Editor.MergeDocumentCommand, RelativeSource={RelativeSource Self}}" />
@@ -154,9 +159,39 @@
         </Grid.RowDefinitions>
 
         <controls:DocumentTabStrip Grid.Row="0"
+                                   motion:UiMotion.AnimateWhenVisible="True"
                                    Style="{StaticResource DocumentTabStripVisibilityStyle}" />
 
         <ContentControl Grid.Row="1"
-                        Content="{Binding CurrentViewModel}" />
+                        motion:UiMotion.AnimateContentChanges="True"
+                        Content="{Binding CurrentViewModel, NotifyOnTargetUpdated=True}" />
+
+        <Border Grid.Row="1"
+                Panel.ZIndex="50"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,12,18,0"
+                Padding="12,8"
+                CornerRadius="10"
+                Background="#F7FBFF"
+                BorderBrush="#B7D7F8"
+                BorderThickness="1"
+                IsHitTestVisible="False"
+                motion:UiMotion.AnimateWhenVisible="True"
+                Visibility="{Binding IsRestoringSession, Converter={StaticResource BooleanToVisibilityConverter}}"
+                AutomationProperties.Name="正在恢复上次工作区">
+            <StackPanel Orientation="Horizontal">
+                <ProgressBar Width="42"
+                             Height="3"
+                             Margin="0,0,10,0"
+                             VerticalAlignment="Center"
+                             IsIndeterminate="True" />
+                <TextBlock Text="正在恢复上次工作区…"
+                           Foreground="{DynamicResource AppTextBrush}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

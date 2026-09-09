@@ -14,6 +14,8 @@ public sealed class ImageAnnotationViewModel : ObservableObject
     private ImageSource? _image;
     private bool _isSelected;
     private double _rotation;
+    private Color _borderColor = Color.FromRgb(74, 144, 217);
+    private double _borderThickness = 2;
 
     public ImageAnnotationViewModel(int pageNumber, double baseX, double baseY, double baseWidth, double baseHeight, string imageId)
     {
@@ -79,6 +81,26 @@ public sealed class ImageAnnotationViewModel : ObservableObject
         set => SetProperty(ref _rotation, value);
     }
 
+    public Color BorderColor
+    {
+        get => _borderColor;
+        set
+        {
+            if (SetProperty(ref _borderColor, value))
+            {
+                RaisePropertyChanged(nameof(BorderBrush));
+            }
+        }
+    }
+
+    public double BorderThickness
+    {
+        get => _borderThickness;
+        set => SetProperty(ref _borderThickness, Math.Clamp(value, 0, 20));
+    }
+
+    public SolidColorBrush BorderBrush => new(BorderColor);
+
     public static ImageAnnotationViewModel Create(int pageNumber, Rect displayBounds, double pageScale, string imageId)
     {
         var scale = pageScale > 0 ? pageScale : 1.0;
@@ -100,6 +122,13 @@ public sealed class ImageAnnotationViewModel : ObservableObject
         Y = BaseY * scale;
         Width = BaseWidth * scale;
         Height = BaseHeight * scale;
+    }
+
+    public void TranslateInWorld(Vector delta)
+    {
+        BaseX += delta.X;
+        BaseY += delta.Y;
+        UpdateDisplayBounds(1);
     }
 
     public void SetImageForDisplaySize(BitmapSource source, double displayWidth, double displayHeight)
@@ -183,5 +212,29 @@ public sealed class ImageAnnotationViewModel : ObservableObject
         BaseHeight = Math.Min(newHeight, basePageSize.Height - BaseY);
 
         UpdateDisplayBounds(scale);
+    }
+
+    public void ScaleAroundDisplayPoint(double scaleFactor, Point displayPivot, double pageScale, Size basePageSize)
+        => ScaleAroundDisplayPoint(scaleFactor, scaleFactor, displayPivot, pageScale, basePageSize);
+
+    public void ScaleAroundDisplayPoint(
+        double scaleX,
+        double scaleY,
+        Point displayPivot,
+        double pageScale,
+        Size basePageSize)
+    {
+        var current = new Rect(X, Y, Width, Height);
+        var left = displayPivot.X + ((current.Left - displayPivot.X) * scaleX);
+        var top = displayPivot.Y + ((current.Top - displayPivot.Y) * scaleY);
+        var right = displayPivot.X + ((current.Right - displayPivot.X) * scaleX);
+        var bottom = displayPivot.Y + ((current.Bottom - displayPivot.Y) * scaleY);
+        ResizeByDisplayDelta(
+            left - current.Left,
+            top - current.Top,
+            right - current.Right,
+            bottom - current.Bottom,
+            pageScale,
+            basePageSize);
     }
 }

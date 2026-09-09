@@ -2,5 +2,12 @@ namespace InkboardPdfStudio.Services.Documents;
 
 public interface IUnsavedChangesPromptService
 {
-    bool ShouldSaveChanges(string documentTitle);
+    UnsavedChangesDecision ConfirmClose(string documentTitle);
+}
+
+public enum UnsavedChangesDecision
+{
+    Save,
+    DontSave,
+    Cancel,
 }

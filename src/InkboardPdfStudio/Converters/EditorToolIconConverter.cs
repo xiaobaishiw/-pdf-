@@ -20,7 +20,6 @@ public sealed class EditorToolIconConverter : IValueConverter
             EditorToolKind.Shape => "icon-shape.png",
             EditorToolKind.Lasso => "icon-lasso.png",
             EditorToolKind.Comment => "icon-comment.png",
-            EditorToolKind.Signature => "icon-signatur.png",
             _ => "icon-more.png",
         };
 

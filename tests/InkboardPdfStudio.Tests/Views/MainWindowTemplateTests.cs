@@ -9,7 +9,10 @@ public static class MainWindowTemplateTests
     {
         MainWindow_ShouldHostTheDocumentTabStrip();
         MainWindow_ShouldKeepTheCurrentViewHost();
+        MainWindow_ShouldAnimateViewTransitions();
         MainWindow_ShouldExposeTheCoreKeyboardShortcuts();
+        MainWindow_ShouldRouteFallbackShortcutsThroughTheActiveEditor();
+        MainWindow_ShouldKeepToolShortcutsInTheEditorLayer();
     }
 
     private static XDocument LoadMainWindowDocument()
@@ -35,6 +38,25 @@ public static class MainWindowTemplateTests
         TestAssert.True(
             document.Descendants().Any(element => element.Name.LocalName == "DocumentTabStrip"),
             "The main window should show a dedicated tab strip above the active view.");
+
+        var tabStripPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Views",
+            "Controls",
+            "DocumentTabStrip.xaml"));
+        var tabStrip = XDocument.Load(tabStripPath);
+        var ns = tabStrip.Root?.Name.Namespace ?? XNamespace.None;
+        TestAssert.True(
+            tabStrip.Descendants(ns + "Button").Any(button =>
+                (string?)button.Attribute("Command") == "{Binding NewDocumentCommand}"),
+            "The tab-strip add button should create a document instead of only opening a PDF.");
     }
 
     private static void MainWindow_ShouldKeepTheCurrentViewHost()
@@ -43,8 +65,46 @@ public static class MainWindowTemplateTests
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         TestAssert.True(
-            document.Descendants(ns + "ContentControl").Any(element => (string?)element.Attribute("Content") == "{Binding CurrentViewModel}"),
+            document.Descendants(ns + "ContentControl").Any(element =>
+                ((string?)element.Attribute("Content") ?? string.Empty).Contains("CurrentViewModel", StringComparison.Ordinal)),
             "The main window should still route the active home or editor view through CurrentViewModel.");
+    }
+
+    private static void MainWindow_ShouldAnimateViewTransitions()
+    {
+        var document = LoadMainWindowDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        var viewHost = document.Descendants(ns + "ContentControl")
+            .Single(element => ((string?)element.Attribute("Content") ?? string.Empty).Contains("CurrentViewModel", StringComparison.Ordinal));
+
+        TestAssert.True(
+            ((string?)viewHost.Attribute("Content") ?? string.Empty).Contains("NotifyOnTargetUpdated=True", StringComparison.Ordinal),
+            "The view host should notify the motion system when its content changes.");
+        TestAssert.Equal(
+            "True",
+            viewHost.Attributes().Single(attribute => attribute.Name.LocalName.EndsWith("AnimateContentChanges", StringComparison.Ordinal)).Value,
+            "The view host should animate page transitions.");
+
+        var appSourcePath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "App.xaml.cs"));
+        var motionSourcePath = Path.Combine(Path.GetDirectoryName(appSourcePath)!, "Infrastructure", "UiMotion.cs");
+        var appSource = File.ReadAllText(appSourcePath);
+        var motionSource = File.ReadAllText(motionSourcePath);
+
+        TestAssert.True(appSource.Contains("UiMotion.Initialize()", StringComparison.Ordinal), "The application should initialize shared UI motion at startup.");
+        TestAssert.True(
+            motionSource.Contains("typeof(ButtonBase)", StringComparison.Ordinal) &&
+            motionSource.Contains("SystemParameters.ClientAreaAnimation", StringComparison.Ordinal),
+            "Shared control motion should cover button interactions while respecting system animation preferences.");
     }
 
     private static void MainWindow_ShouldExposeTheCoreKeyboardShortcuts()
@@ -59,11 +119,12 @@ public static class MainWindowTemplateTests
                 ((string?)binding.Attribute("Command") ?? string.Empty).Contains(commandToken, StringComparison.Ordinal) &&
                 (parameter is null || (string?)binding.Attribute("CommandParameter") == parameter));
 
-        TestAssert.True(HasBinding("O", "Ctrl", "OpenPdfCommand"), "Ctrl+O should open a PDF.");
+        TestAssert.True(HasBinding("O", "Ctrl", "OpenDocumentCommand"), "Ctrl+O should open any supported document.");
+        TestAssert.True(HasBinding("N", "Ctrl", "NewDocumentCommand"), "Ctrl+N should create a new document.");
         TestAssert.True(HasBinding("W", "Ctrl", "BackToHomeCommand"), "Ctrl+W should close the active tab.");
         TestAssert.True(HasBinding("Tab", "Ctrl", "NextTabCommand"), "Ctrl+Tab should move to the next tab.");
         TestAssert.True(HasBinding("Tab", "Control+Shift", "PreviousTabCommand"), "Ctrl+Shift+Tab should move to the previous tab.");
-        TestAssert.True(HasBinding("S", "Ctrl", "SaveDocumentCommand"), "Ctrl+S should save the current document.");
+        TestAssert.True(HasBinding("S", "Ctrl", "SaveActiveDocumentCommand"), "Ctrl+S should save the active document.");
         TestAssert.True(HasBinding("M", "Control+Shift", "MergeDocumentCommand"), "Ctrl+Shift+M should merge the current document.");
         TestAssert.True(HasBinding("Z", "Ctrl", "Undo"), "Ctrl+Z should undo the last edit.");
         TestAssert.True(HasBinding("Y", "Ctrl", "Redo"), "Ctrl+Y should redo the last edit.");
@@ -79,5 +140,53 @@ public static class MainWindowTemplateTests
         TestAssert.True(HasBinding("OemComma", "Ctrl", "OpenSettingsCommand"), "Ctrl+, should open the settings popover.");
         TestAssert.True(HasBinding("T", "Control+Alt", "ToggleToolbarOrientationCommand"), "Ctrl+Alt+T should switch the floating toolbar orientation.");
         TestAssert.True(HasBinding("R", "Control+Alt", "ToggleRecognitionModeCommand"), "Ctrl+Alt+R should toggle recognition mode.");
+    }
+
+    public static void MainWindow_ShouldRouteFallbackShortcutsThroughTheActiveEditor()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "MainWindow.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        foreach (var member in new[]
+        {
+            "PreviewKeyDown += MainWindow_PreviewKeyDown",
+            "TrySelectToolShortcutFromHost",
+            "DeleteActiveSelection",
+            "NudgeActiveSelection",
+            "ScaleActiveSelection",
+            "UndoActive",
+            "RedoActive",
+            "viewModel.CanPasteImage()",
+        })
+        {
+            TestAssert.True(source.Contains(member, StringComparison.Ordinal),
+                $"MainWindow should keep a reliable fallback route for {member}.");
+        }
+    }
+
+    private static void MainWindow_ShouldKeepToolShortcutsInTheEditorLayer()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        foreach (var shortcut in new[] { "Key.P", "Key.H", "Key.E", "Key.V", "Key.L", "Key.S", "Key.C" })
+        {
+            TestAssert.True(source.Contains(shortcut, StringComparison.Ordinal),
+                $"The editor should expose the {shortcut} tool shortcut.");
+        }
+
+        TestAssert.True(source.Contains("Keyboard.Modifiers == ModifierKeys.None", StringComparison.Ordinal),
+            "Tool shortcuts should not steal modified text and document shortcuts.");
     }
 }

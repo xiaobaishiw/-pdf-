@@ -21,6 +21,7 @@ public static class PdfHandwritingPersistenceServiceTests
         SaveEditableState_ShouldRoundTripTheShapePayload();
         SaveEditableState_ShouldWriteInkAnnotationsForOtherPdfReaders();
         SaveEditableState_ShouldWriteInkAppearanceStreamForOtherPdfReaders();
+        SaveEditableState_ShouldApplyInkOpacityOnlyInTheAppearanceStream();
         SaveEditableState_ShouldWriteInkAnnotationsInPdfCoordinateSpace();
         SaveEditableState_ShouldRespectPageRotationWhenWritingInkAnnotations();
         MergeIntoPdf_ShouldStripTheEditablePayloadFromTheFile();
@@ -181,6 +182,37 @@ public static class PdfHandwritingPersistenceServiceTests
             TestAssert.True(
                 Math.Abs(borderWidth!.GetValue()) < 0.001,
                 "Ink annotations should not rely on a fallback border width when a vector appearance stream is present.");
+        }
+        finally
+        {
+            TryDelete(pdfPath);
+        }
+    }
+
+    private static void SaveEditableState_ShouldApplyInkOpacityOnlyInTheAppearanceStream()
+    {
+        var service = new PdfHandwritingPersistenceService();
+        var pdfPath = CreateTempPdfCopy();
+        var state = CreateState(pdfPath);
+
+        try
+        {
+            service.SaveEditableState(pdfPath, state);
+
+            using var reader = new PdfReader(pdfPath);
+            using var document = new PdfDocument(reader);
+            var annotation = document.GetPage(1).GetAnnotations().First(item => item.GetSubtype().Equals(PdfName.Ink));
+            var annotationDictionary = annotation.GetPdfObject();
+            var appearanceDictionary = annotationDictionary.GetAsDictionary(PdfName.AP);
+            var normalAppearance = appearanceDictionary?.GetAsStream(PdfName.N);
+
+            TestAssert.True(
+                annotationDictionary.GetAsNumber(PdfName.CA) is null,
+                "Ink annotation opacity must not be applied a second time outside its appearance stream.");
+            var appearanceResources = normalAppearance?.GetAsDictionary(PdfName.Resources);
+            TestAssert.True(
+                appearanceResources?.GetAsDictionary(PdfName.ExtGState) is not null,
+                "The vector appearance stream should retain the single source of ink opacity.");
         }
         finally
         {

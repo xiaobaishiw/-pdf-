@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Ink;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkboardPdfStudio.Editor.Core;
@@ -17,6 +18,8 @@ public static class EditorViewModelTests
         ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool();
         RecognitionMode_ShouldDefaultOffAndToggleFromExistingToolbarAction();
         SelectTool_ShouldDriveTouchPanningState();
+        DrawingAttributes_ShouldUseRoundHighlighterTipsAndSyncStylusEraserSize();
+        TemporarySelection_ShouldOverrideInputOnlyUntilReleased();
         RibbonTabSelection_ShouldDefaultToStart();
         RibbonTabSelection_ShouldChangeWhenSelected();
         ToggleFullscreen_ShouldExposeTriggerState();
@@ -29,11 +32,16 @@ public static class EditorViewModelTests
         EnsureInitialDocumentLoadedAsync_ShouldPopulateThumbnailPreviews();
         EnsureInitialDocumentLoadedAsync_ShouldExposeFailureState();
         SelectPage_ShouldUpdateActiveThumbnailAndCurrentPageImage();
+        SelectPage_ShouldReuseARecentlyRenderedPageImage();
         OpenDocumentFromDialog_ShouldReplaceCurrentDocument();
         SelectTextAsync_ShouldCopyOnlyTheCurrentPageSelection();
         SelectTextAsync_WhenTextLayerIsEmpty_ShouldNotUseOfflineOcr();
         SelectTextAsync_ShouldReanchorHighlightsWhenPageScaleChanges();
         HasTextAtAsync_ShouldProbeTheNativeTextLayerWithoutChangingSelectionState();
+        CommentPlacement_ShouldCreateOnlyAfterClickAndCancelPendingBubbleOnClose();
+        RestoreHandwritingDocumentState_ShouldReplaceLayersInsteadOfAccumulatingThem();
+       DeleteCurrentPage_ShouldUseTransactionalPdfAndEditableStateRollback();
+        DocumentKindSpecificCommands_ShouldStayIsolated();
     }
 
     private static void ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool()
@@ -67,14 +75,10 @@ public static class EditorViewModelTests
             item => TestAssert.Equal(EditorToolKind.Eraser, item.Tool),
             item => TestAssert.Equal(EditorToolKind.Shape, item.Tool),
             item => TestAssert.Equal(EditorToolKind.Lasso, item.Tool),
-            item => TestAssert.Equal(EditorToolKind.Comment, item.Tool),
-            item =>
-            {
-                TestAssert.Equal(EditorToolKind.Signature, item.Tool);
-            }
+            item => TestAssert.Equal(EditorToolKind.Comment, item.Tool)
         );
 
-        TestAssert.Equal(9, items.Count);
+        TestAssert.Equal(8, items.Count);
     }
 
     private static void RecognitionMode_ShouldDefaultOffAndToggleFromExistingToolbarAction()
@@ -100,6 +104,7 @@ public static class EditorViewModelTests
 
         viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
         viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+        viewModel.SelectTool(EditorToolKind.Select);
 
         TestAssert.True(viewModel.CurrentPageHasNativeText, "The first page should report native text.");
         TestAssert.True(viewModel.CanPanPageWithTouch, "Select should keep touch panning available for blank-space drag.");
@@ -110,6 +115,126 @@ public static class EditorViewModelTests
 
         viewModel.SelectTool(EditorToolKind.Pen);
         TestAssert.True(!viewModel.CanPanPageWithTouch, "Any non-Select tool should disable touch panning.");
+    }
+
+    private static void DrawingAttributes_ShouldUseRoundHighlighterTipsAndSyncStylusEraserSize()
+    {
+        var viewModel = CreateViewModel();
+
+        viewModel.SelectTool(EditorToolKind.Pen);
+        viewModel.ActiveToolSettings!.Thickness = 7;
+        viewModel.ActiveToolSettings.TemporaryEraserSyncsTipSize = false;
+
+        TestAssert.Equal(7d, viewModel.GetTemporaryEraserHitDiameter() ?? 0);
+
+        viewModel.SelectTool(EditorToolKind.Highlighter);
+        TestAssert.Equal(StylusTip.Ellipse, viewModel.CurrentDrawingAttributes.StylusTip);
+        TestAssert.Equal(viewModel.CurrentDrawingAttributes.Width, viewModel.CurrentDrawingAttributes.Height);
+        TestAssert.Equal(viewModel.CurrentDrawingAttributes.Height, viewModel.GetTemporaryEraserHitDiameter() ?? 0);
+
+        var highlighterDiameter = viewModel.CurrentDrawingAttributes.Height;
+        viewModel.SelectTool(EditorToolKind.Eraser);
+        TestAssert.Equal(highlighterDiameter, viewModel.EraserHitDiameter);
+        TestAssert.Equal(highlighterDiameter, viewModel.GetTemporaryEraserHitDiameter() ?? 0);
+    }
+
+    private static void TemporarySelection_ShouldOverrideInputOnlyUntilReleased()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.SelectTool(EditorToolKind.Pen);
+
+        viewModel.BeginTemporarySelection();
+
+        TestAssert.True(viewModel.IsTemporarySelectionActive);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.SelectedTool);
+        TestAssert.Equal(EditorToolKind.Select, viewModel.InputTool);
+        TestAssert.Equal(EditorToolKind.Select, viewModel.DisplayedTool);
+
+        viewModel.EndTemporarySelection();
+
+        TestAssert.True(!viewModel.IsTemporarySelectionActive);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.InputTool);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.DisplayedTool);
+    }
+
+    private static void DeleteCurrentPage_ShouldUseTransactionalPdfAndEditableStateRollback()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "ViewModels",
+            "EditorViewModel.cs"));
+        var source = File.ReadAllText(path);
+
+        foreach (var requirement in new[]
+        {
+            "CaptureCurrentHandwritingDocumentState()",
+            ".delete-page.backup",
+            "File.Copy(documentPath, backupPath, overwrite: false)",
+            "Task.Run(() => _pageOperationService.DeletePage",
+            "RestoreHandwritingDocumentState(originalState)",
+            "Delete page backup cleanup failed",
+        })
+        {
+            TestAssert.True(source.Contains(requirement, StringComparison.Ordinal),
+                $"Deleting a page should keep PDF and editable state transactional for {requirement}.");
+        }
+    }
+
+    private static void CommentPlacement_ShouldCreateOnlyAfterClickAndCancelPendingBubbleOnClose()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var comment = viewModel.AddCommentAnnotation(new Point(60, 60));
+        TestAssert.True(comment is not null);
+        TestAssert.True(viewModel.IsCommentActionOpen);
+        TestAssert.Equal(1, viewModel.CurrentPageCommentAnnotations.Count);
+
+        viewModel.CloseAllPopups();
+
+        TestAssert.True(!viewModel.IsCommentActionOpen);
+        TestAssert.True(!viewModel.IsCommentEditorOpen);
+        TestAssert.Equal(0, viewModel.CurrentPageCommentAnnotations.Count);
+
+        var opened = viewModel.AddCommentAnnotation(new Point(60, 60));
+        TestAssert.True(opened is not null);
+        viewModel.CreateTextComment();
+        TestAssert.True(ReferenceEquals(opened, viewModel.ActiveComment));
+        TestAssert.True(viewModel.IsCommentEditorOpen);
+    }
+
+    private static void RestoreHandwritingDocumentState_ShouldReplaceLayersInsteadOfAccumulatingThem()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var state = new InkboardPdfStudio.Editor.Ink.HandwritingDocumentState(
+            viewModel.DocumentPath,
+            Array.Empty<InkboardPdfStudio.Editor.Ink.HandwritingPageState>(),
+            Layers: new[]
+            {
+                new InkboardPdfStudio.Editor.Ink.HandwritingLayerState(
+                    "layer-1",
+                    "One",
+                    new InkboardPdfStudio.Editor.Ink.HandwritingDocumentState(
+                        viewModel.DocumentPath + "#layer-1",
+                        Array.Empty<InkboardPdfStudio.Editor.Ink.HandwritingPageState>())),
+            });
+
+        viewModel.RestoreHandwritingDocumentState(state);
+        viewModel.RestoreHandwritingDocumentState(state);
+
+        TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+        TestAssert.Equal("layer-1", viewModel.DocumentLayers[0].Id);
     }
 
     private static void RibbonTabSelection_ShouldDefaultToStart()
@@ -253,6 +378,27 @@ public static class EditorViewModelTests
         TestAssert.True(!viewModel.Thumbnails[0].IsActive);
         TestAssert.True(viewModel.CurrentPageImage is BitmapSource);
         TestAssert.Equal("\u7B2C 3 / \u5171 4 \u9875", viewModel.CurrentPageStatus);
+    }
+
+    private static void SelectPage_ShouldReuseARecentlyRenderedPageImage()
+    {
+        var pageImageService = new CountingPdfPageImageService();
+        var viewModel = new EditorViewModel(
+            new StubPdfDocumentService(),
+            new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(),
+            pageImageService);
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.SelectPage(2);
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+        var renderCountAfterTwoPages = pageImageService.RenderCount;
+
+        viewModel.SelectPage(1);
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        TestAssert.Equal(renderCountAfterTwoPages, pageImageService.RenderCount,
+            "Returning to a recently rendered page at the same zoom should use the bounded page-image cache.");
     }
 
     private static void OpenDocumentFromDialog_ShouldReplaceCurrentDocument()
@@ -426,6 +572,67 @@ public static class EditorViewModelTests
         TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
     }
 
+    private static void DocumentKindSpecificCommands_ShouldStayIsolated()
+    {
+        var pdfViewModel = CreateViewModel();
+        pdfViewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+
+        TestAssert.True(pdfViewModel.IsPdfDocument);
+        TestAssert.True(pdfViewModel.ToggleRecognitionModeCommand.CanExecute(null));
+        TestAssert.True(pdfViewModel.SetPageDisplayModeCommand.CanExecute(PageDisplayMode.SinglePage));
+        TestAssert.True(pdfViewModel.MergeDocumentCommand.CanExecute(null));
+        TestAssert.True(pdfViewModel.OpenPageManagerCommand.CanExecute(null));
+        TestAssert.True(pdfViewModel.OpenAddPageCommand.CanExecute(null));
+        TestAssert.True(pdfViewModel.OpenWhiteMarginCommand.CanExecute(null));
+        TestAssert.True(!pdfViewModel.ToggleWhiteboardAppearancePickerCommand.CanExecute(null));
+
+        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-document-kind-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "board.inkboard");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var whiteboardService = new WhiteboardDocumentService();
+            whiteboardService.Create(path);
+            var whiteboardViewModel = new EditorViewModel(
+                new StubPdfDocumentService(),
+                new StubPdfFileDialogService(null),
+                new StubPdfThumbnailService(),
+                new StubPdfPageImageService(),
+                new StubPdfTextSelectionService(PdfTextSelectionResult.Empty),
+                new WindowsOfflineOcrService(),
+                new StubClipboardService(),
+                new PdfHandwritingPersistenceService(),
+                whiteboardDocumentService: whiteboardService,
+                whiteboardRecoveryService: new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService));
+            whiteboardViewModel.OpenDocument(path);
+
+            TestAssert.True(whiteboardViewModel.IsWhiteboardDocument);
+            TestAssert.True(!whiteboardViewModel.ToggleRecognitionModeCommand.CanExecute(null));
+            TestAssert.True(!whiteboardViewModel.SetPageDisplayModeCommand.CanExecute(PageDisplayMode.Continuous));
+            TestAssert.True(!whiteboardViewModel.MergeDocumentCommand.CanExecute(null));
+            TestAssert.True(!whiteboardViewModel.OpenPageManagerCommand.CanExecute(null));
+            TestAssert.True(!whiteboardViewModel.OpenAddPageCommand.CanExecute(null));
+            TestAssert.True(!whiteboardViewModel.OpenWhiteMarginCommand.CanExecute(null));
+            TestAssert.True(whiteboardViewModel.ToggleWhiteboardAppearancePickerCommand.CanExecute(null));
+
+            whiteboardViewModel.ToggleRecognitionModeCommand.Execute(null);
+            whiteboardViewModel.SetPageDisplayModeCommand.Execute(PageDisplayMode.Continuous);
+            whiteboardViewModel.OpenPageManagerCommand.Execute(null);
+            whiteboardViewModel.OpenAddPageCommand.Execute(null);
+            TestAssert.True(!whiteboardViewModel.IsRecognitionModeEnabled);
+            TestAssert.True(whiteboardViewModel.IsSinglePageMode);
+            TestAssert.True(!whiteboardViewModel.IsPageManagerOpen);
+            TestAssert.True(!whiteboardViewModel.IsAddPageOpen);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private static EditorViewModel CreateViewModel()
         => new(new StubPdfDocumentService(), new StubPdfFileDialogService(null), new StubPdfThumbnailService(), new StubPdfPageImageService());
 
@@ -532,6 +739,22 @@ public static class EditorViewModelTests
             var bitmap = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, pixels, 4);
             bitmap.Freeze();
             return bitmap;
+        }
+    }
+
+    private sealed class CountingPdfPageImageService : IPdfPageImageService
+    {
+        private int _renderCount;
+
+        public int RenderCount => Volatile.Read(ref _renderCount);
+
+        public Task<ImageSource> RenderPageAsync(PdfDocumentInfo document, int pageNumber, double scale = 1.0, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _renderCount);
+            var pixels = new byte[] { (byte)(40 + pageNumber), 120, 220, 255 };
+            var bitmap = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, pixels, 4);
+            bitmap.Freeze();
+            return Task.FromResult<ImageSource>(bitmap);
         }
     }
 

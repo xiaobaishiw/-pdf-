@@ -1,7 +1,8 @@
 <UserControl x:Class="InkboardPdfStudio.Views.Controls.DocumentTabStrip"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels">
+             xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels"
+             xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure">
     <UserControl.Resources>
         <Style x:Key="DocumentTabButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
@@ -9,12 +10,33 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="150" />
+            <Setter Property="ToolTipService.ShowDuration" Value="15000" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}">
-                            <ContentPresenter />
+                        <Border x:Name="TabHitArea"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Margin="-3,-3,-34,0">
+                            <ContentPresenter Margin="13,0,0,0"
+                                              VerticalAlignment="Center" />
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="TabHitArea" Property="Background" Value="#B9DBFF" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabHitArea" Property="Background" Value="#EAF4FF" />
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsActive}" Value="True" />
+                                    <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="TabHitArea" Property="Background" Value="#A9D1FF" />
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -23,11 +45,11 @@
         <Style x:Key="DocumentTabCloseButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="24" />
             <Setter Property="Height" Value="24" />
-            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="Margin" Value="2,0,0,0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
@@ -91,10 +113,10 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Background="{DynamicResource AppSurfaceBrush}"
+    <Border Background="{DynamicResource AppChromeBrush}"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="0,0,0,1"
-            Padding="12,8,12,0">
+            Padding="16,10,16,0">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -108,12 +130,16 @@
                 <ItemsControl ItemsSource="{Binding DocumentTabs}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
+                            <StackPanel Orientation="Horizontal"
+                                        motion:UiMotion.AnimateChildrenOnLoad="True"
+                                        motion:UiMotion.ChildrenStaggerMilliseconds="18" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:DocumentTabViewModel}">
-                            <Border Margin="0,0,8,0"
+                            <Border
+                                    Margin="0,0,8,0"
+                                    Width="220"
                                     Padding="3,3,6,0"
                                     CornerRadius="12,12,0,0"
                                     BorderBrush="{DynamicResource AppBorderBrush}"
@@ -125,7 +151,6 @@
                                         <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                <Setter Property="Background" Value="White" />
                                                 <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
@@ -134,23 +159,41 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <Grid MinWidth="170" Height="32">
+                                <Grid Height="32">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Button Style="{StaticResource DocumentTabButtonStyle}"
+                                    <Button Grid.Column="0"
+                                            Style="{StaticResource DocumentTabButtonStyle}"
                                             Tag="{Binding}"
                                             Click="TabButton_Click"
-                                            HorizontalContentAlignment="Stretch">
-                                        <TextBlock Text="{Binding DisplayTitle}"
-                                                   FontSize="13"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AppTextBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"
-                                                   Margin="10,0,0,0" />
+                                            HorizontalContentAlignment="Stretch"
+                                            Background="Transparent">
+                                        <Button.ToolTip>
+                                            <ToolTip Placement="Mouse"
+                                                     HasDropShadow="True"
+                                                     Background="#F7FBFF"
+                                                     BorderBrush="#9CC8FF"
+                                                     BorderThickness="1"
+                                                     Padding="8,5">
+                                                <TextBlock Text="{Binding DisplayTitle}"
+                                                           Foreground="#1F2937"
+                                                           FontSize="12"
+                                                           TextWrapping="NoWrap"
+                                                           MaxWidth="480" />
+                                            </ToolTip>
+                                        </Button.ToolTip>
+                                                <TextBlock Text="{Binding DisplayTitle}"
+                                                           Margin="0,0,32,0"
+                                                           FontSize="13"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AppTextBrush}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           TextWrapping="NoWrap"
+                                                           ToolTip="{Binding DisplayTitle}"
+                                                           VerticalAlignment="Center" />
                                     </Button>
 
                                     <Button Grid.Column="1"
@@ -163,6 +206,47 @@
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center" />
                                     </Button>
+
+                                    <ProgressBar Grid.ColumnSpan="2"
+                                                 Height="2"
+                                                 VerticalAlignment="Bottom"
+                                                 Margin="8,0,8,0"
+                                                 IsIndeterminate="True"
+                                                 IsHitTestVisible="False"
+                                                 Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <Border Height="3"
+                                            VerticalAlignment="Bottom"
+                                            HorizontalAlignment="Stretch"
+                                            Background="{DynamicResource AppAccentRedBrush}"
+                                            IsHitTestVisible="False">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Opacity" Value="0" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                        <DataTrigger.EnterActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                                     To="1"
+                                                                                     Duration="0:0:0.22" />
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </DataTrigger.EnterActions>
+                                                        <DataTrigger.ExitActions>
+                                                            <BeginStoryboard>
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                                     To="0"
+                                                                                     Duration="0:0:0.18" />
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </DataTrigger.ExitActions>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
                                 </Grid>
                             </Border>
                         </DataTemplate>
@@ -172,7 +256,7 @@
 
             <Button Grid.Column="1"
                     Style="{StaticResource DocumentTabAddButtonStyle}"
-                    Command="{Binding OpenPdfCommand}"
+                    Command="{Binding NewDocumentCommand}"
                     ToolTip="打开新文档">
                 <TextBlock Text="+"
                            FontSize="18"

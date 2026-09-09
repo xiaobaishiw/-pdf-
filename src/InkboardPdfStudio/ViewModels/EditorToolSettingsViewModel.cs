@@ -10,12 +10,23 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     private double _thickness;
     private double _opacity;
     private bool _smoothLines;
+    private bool _linePredictionEnabled;
+    private bool _penTipHighlightEnabled;
+    private bool _temporaryEraserSyncsTipSize;
     private bool _isCustomColorPickerOpen;
     private byte _red;
     private byte _green;
     private byte _blue;
 
-    public EditorToolSettingsViewModel(EditorToolKind tool, Color color, double thickness, double opacity, bool smoothLines)
+    public EditorToolSettingsViewModel(
+        EditorToolKind tool,
+        Color color,
+        double thickness,
+        double opacity,
+        bool smoothLines,
+        bool linePredictionEnabled = false,
+        bool penTipHighlightEnabled = false,
+        bool temporaryEraserSyncsTipSize = false)
     {
         Tool = tool;
         _red = color.R;
@@ -24,16 +35,22 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
         _thickness = thickness;
         _opacity = opacity;
         _smoothLines = smoothLines;
+        _linePredictionEnabled = linePredictionEnabled;
+        _penTipHighlightEnabled = penTipHighlightEnabled;
+        _temporaryEraserSyncsTipSize = temporaryEraserSyncsTipSize;
     }
 
     public EditorToolKind Tool { get; }
 
     public bool HasColor => Tool is EditorToolKind.Pen or EditorToolKind.Highlighter
-        or EditorToolKind.Shape or EditorToolKind.Comment or EditorToolKind.Signature;
+        or EditorToolKind.Shape or EditorToolKind.Comment;
 
     public bool HasThickness => Tool is not EditorToolKind.Select and not EditorToolKind.Lasso;
 
     public bool HasOpacity => HasColor;
+
+    public bool HasLinePrediction => Tool is EditorToolKind.Pen
+        or EditorToolKind.Highlighter;
 
     public double Thickness
     {
@@ -51,6 +68,24 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     {
         get => _smoothLines;
         set => SetProperty(ref _smoothLines, value);
+    }
+
+    public bool LinePredictionEnabled
+    {
+        get => _linePredictionEnabled;
+        set => SetProperty(ref _linePredictionEnabled, value);
+    }
+
+    public bool PenTipHighlightEnabled
+    {
+        get => _penTipHighlightEnabled;
+        set => SetProperty(ref _penTipHighlightEnabled, value);
+    }
+
+    public bool TemporaryEraserSyncsTipSize
+    {
+        get => _temporaryEraserSyncsTipSize;
+        set => SetProperty(ref _temporaryEraserSyncsTipSize, value);
     }
 
     public bool IsCustomColorPickerOpen

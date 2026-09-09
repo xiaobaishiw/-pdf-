@@ -1,4 +1,6 @@
 using System.Windows.Media;
+using System.Windows.Ink;
+using System.Windows.Input;
 using InkboardPdfStudio.Editor.Core;
 using InkboardPdfStudio.Editor.Ink;
 
@@ -10,6 +12,8 @@ public static class HandwritingDocumentStateTests
     {
         SerializeRoundTrip_ShouldPreserveAllStrokeData();
         SerializeRoundTrip_ShouldPreserveShapeAnnotations();
+        SerializeRoundTrip_ShouldPreserveCommentAndLayerMetadata();
+        InkCodec_ShouldRoundTripPressureAndDrawingAttributes();
     }
 
     private static void SerializeRoundTrip_ShouldPreserveAllStrokeData()
@@ -98,5 +102,92 @@ public static class HandwritingDocumentStateTests
         TestAssert.Equal(36d, restored.Shapes[0].Y);
         TestAssert.Equal(180d, restored.Shapes[0].Width);
         TestAssert.Equal(96d, restored.Shapes[0].Height);
+    }
+
+    private static void SerializeRoundTrip_ShouldPreserveCommentAndLayerMetadata()
+    {
+        var layerContent = new HandwritingDocumentState(
+            "C:\\docs\\sample.pdf#layer:layer-1",
+            new[] { new HandwritingPageState(1, Array.Empty<HandwritingStroke>(), 680, 470) });
+        var original = new HandwritingDocumentState(
+            "C:\\docs\\sample.pdf",
+            Array.Empty<HandwritingPageState>(),
+            new[]
+            {
+                new HandwritingCommentState(
+                    2,
+                    42,
+                    58,
+                    "Layer note",
+                    Colors.DarkBlue,
+                    Colors.LightBlue,
+                    2.5,
+                    "comment-1",
+                    CommentAnnotationKind.Layer,
+                    "layer-1"),
+            },
+            Layers: new[]
+            {
+                new HandwritingLayerState("layer-1", "Review layer", layerContent, 1.5, 18, 24, 2),
+            });
+
+        var restored = HandwritingDocumentStateSerializer.Deserialize(
+            HandwritingDocumentStateSerializer.Serialize(original));
+
+        TestAssert.Equal(1, restored.Comments?.Count ?? 0);
+        TestAssert.Equal("comment-1", restored.Comments![0].Id);
+        TestAssert.Equal(CommentAnnotationKind.Layer, restored.Comments[0].Kind);
+        TestAssert.Equal("layer-1", restored.Comments[0].LayerId);
+        TestAssert.Equal(1, restored.Layers?.Count ?? 0);
+        TestAssert.Equal("Review layer", restored.Layers![0].Name);
+        TestAssert.Equal(1.5, restored.Layers[0].ViewportZoom);
+        TestAssert.Equal(18d, restored.Layers[0].ViewportOffsetX);
+        TestAssert.Equal(24d, restored.Layers[0].ViewportOffsetY);
+        TestAssert.Equal(2, restored.Layers[0].CurrentPageNumber);
+    }
+
+    private static void InkCodec_ShouldRoundTripPressureAndDrawingAttributes()
+    {
+        var attributes = new DrawingAttributes
+        {
+            Color = Color.FromArgb(120, 250, 204, 21),
+            Width = 12,
+            Height = 12,
+            FitToCurve = true,
+            IsHighlighter = true,
+            StylusTip = StylusTip.Ellipse,
+            IgnorePressure = false,
+        };
+        var source = new StrokeCollection
+        {
+            new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(10, 20, 0.12f),
+                    new StylusPoint(18, 30, 0.62f),
+                    new StylusPoint(40, 50, 0.94f),
+                })
+            {
+                DrawingAttributes = attributes,
+            },
+        };
+
+        var encoded = HandwritingInkCodec.Encode(source);
+        TestAssert.True(encoded is not null && encoded.Length < 2000);
+        TestAssert.True(HandwritingInkCodec.TryDecode(encoded, out var restored));
+        TestAssert.Equal(1, restored.Count);
+        TestAssert.Equal(3, restored[0].StylusPoints.Count);
+        for (var index = 0; index < source[0].StylusPoints.Count; index++)
+        {
+            TestAssert.True(Math.Abs(source[0].StylusPoints[index].X - restored[0].StylusPoints[index].X) < 0.02);
+            TestAssert.True(Math.Abs(source[0].StylusPoints[index].Y - restored[0].StylusPoints[index].Y) < 0.02);
+            TestAssert.True(
+                Math.Abs(source[0].StylusPoints[index].PressureFactor - restored[0].StylusPoints[index].PressureFactor) < 0.001);
+        }
+        TestAssert.Equal(12d, restored[0].DrawingAttributes.Width);
+        TestAssert.Equal(12d, restored[0].DrawingAttributes.Height);
+        TestAssert.Equal(StylusTip.Ellipse, restored[0].DrawingAttributes.StylusTip);
+        TestAssert.True(restored[0].DrawingAttributes.IsHighlighter);
+        TestAssert.True(!restored[0].DrawingAttributes.IgnorePressure);
     }
 }
