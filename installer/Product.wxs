@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="InkboardPdfStudio"
+  <Package Name="Inkboard PDF Studio"
            Manufacturer="Inkboard"
-           Version="0.1.0"
+           Version="$(var.AppVersion)"
+           Language="2052"
            UpgradeCode="{8A6A8A2A-3F7C-4C2E-9D44-5D1F9B9E2E11}"
            InstallerVersion="500"
            Compressed="yes"
@@ -11,6 +12,7 @@
     <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 Inkboard PDF Studio。" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="obj\License.rtf" />
     <ui:WixUI Id="WixUI_InstallDir" />
 
     <Feature Id="MainFeature" Title="InkboardPdfStudio" Level="1">
@@ -62,7 +64,7 @@
                        Name="InkboardPdfStudio.Document"
                        Type="string"
                        Value="" />
-        <RegistryValue Root="HKCU"
+        <RegistryValue Root="HKLM"
                        Key="Software\Inkboard\InkboardPdfStudio"
                        Name="FileAssociationRegistered"
                        Type="integer"

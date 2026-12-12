@@ -1,22 +1,13 @@
 <Project Sdk="WixToolset.Sdk/4.0.5">
   <PropertyGroup>
     <OutputType>Package</OutputType>
-    <Platform>x64</Platform>
-    <TargetName>InkboardPdfStudio</TargetName>
-    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <TargetName>InkboardPdfStudio-$(AppVersion)-win-x64</TargetName>
     <Cultures>zh-CN</Cultures>
+    <DefineConstants>AppVersion=$(AppVersion);Payload=$(Payload)</DefineConstants>
   </PropertyGroup>
-
   <ItemGroup>
-    <ProjectReference Include="..\src\InkboardPdfStudio\InkboardPdfStudio.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <Compile Include="obj\HarvestedFiles.wxs" />
     <PackageReference Include="WixToolset.UI.wixext" Version="4.0.5" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <WixSource Include="Product.wxs" />
-    <WixSource Include="HarvestedFiles.wxs" />
   </ItemGroup>
 </Project>
