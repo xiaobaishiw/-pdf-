@@ -14,6 +14,38 @@ public partial class DocumentTabStrip : UserControl
         DataContextChanged += (_, e) => DebugLog.Write($"DocumentTabStrip DataContextChanged: old={e.OldValue?.GetType().FullName ?? "null"}, new={e.NewValue?.GetType().FullName ?? "null"}");
     }
 
+    private void DocumentTab_TargetUpdated(object sender, System.Windows.Data.DataTransferEventArgs e)
+    {
+        if (e.TargetObject == TabItems && e.Property == TagProperty)
+        {
+            Dispatcher.InvokeAsync(ShowActiveTab, System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    private void TabScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
+        {
+            ShowActiveTab();
+        }
+    }
+
+    private void ShowActiveTab()
+    {
+        if (DataContext is not MainWindowViewModel { ActiveTab: { } active } ||
+            TabScroller.ScrollableWidth <= 0 ||
+            TabItems.ItemContainerGenerator.ContainerFromItem(active) is not FrameworkElement tab ||
+            !tab.IsArrangeValid) return;
+
+        var left = tab.TranslatePoint(new Point(), TabItems).X;
+        var right = left + tab.ActualWidth;
+        var offset = TabScroller.HorizontalOffset;
+        if (left < offset)
+            TabScroller.ScrollToHorizontalOffset(left);
+        else if (right > offset + TabScroller.ViewportWidth)
+            TabScroller.ScrollToHorizontalOffset(right - TabScroller.ViewportWidth);
+    }
+
     private void TabButton_Click(object sender, RoutedEventArgs e)
     {
         DebugLog.Write($"TabButton_Click: controlDataContext={DataContext?.GetType().FullName ?? "null"}, senderTagType={(sender as FrameworkElement)?.Tag?.GetType().FullName ?? "null"}");

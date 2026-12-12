@@ -13,9 +13,8 @@
             <Setter Property="Height" Value="44" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="3" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -37,27 +36,27 @@
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedMain">
                                  <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="8,0,0,8" />
-                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,0,3.4" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="1,1,0,1" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedMainVertical">
                                  <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="8,8,0,0" />
-                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,3.4,0" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="1,1,1,0" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedSettings">
                                  <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="0,8,8,0" />
-                                <Setter TargetName="Chrome" Property="BorderThickness" Value="0,3.4,3.4,3.4" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="0,1,1,1" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedSettingsVertical">
                                  <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="0,0,8,8" />
-                                <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,0,3.4,3.4" />
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="1,0,1,1" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Chrome" Property="Opacity" Value="0.5" />
@@ -70,11 +69,11 @@
 
         <Style x:Key="ToolbarChromeStyle" TargetType="Border">
             <Setter Property="Padding" Value="6" />
-            <Setter Property="CornerRadius" Value="20" />
+            <Setter Property="CornerRadius" Value="13" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsCompactDensity, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                     <Setter Property="Padding" Value="4" />
-                    <Setter Property="CornerRadius" Value="18" />
+                    <Setter Property="CornerRadius" Value="12" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -108,7 +107,7 @@
                 Style="{StaticResource ToolbarChromeStyle}"
                 Background="{DynamicResource AppSurfaceBrush}"
                 BorderBrush="{DynamicResource AppBorderBrush}"
-                BorderThickness="3"
+                BorderThickness="1"
                 Effect="{DynamicResource FloatingShadow}"
                 SnapsToDevicePixels="True">
             <Grid>
@@ -128,7 +127,7 @@
                                            Height="3"
                                            RadiusX="2"
                                            RadiusY="2"
-                                           Fill="#D4DAE3"
+                                           Fill="{DynamicResource AppBorderStrongBrush}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Grid>
@@ -196,15 +195,14 @@
                                             </Style>
                                         </Border.Style>
                                     </Border>
-                                <Button>
+                                <Button ToolTip="{Binding AccessibleName}" AutomationProperties.Name="{Binding AccessibleName}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource ConnectedToolbarButtonStyle}">
                                             <Setter Property="Command" Value="{Binding OnSelectTool, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Setter Property="CommandParameter" Value="{Binding Tool}" />
                                             <Setter Property="Background" Value="Transparent" />
                                             <Setter Property="BorderBrush" Value="Transparent" />
-                                            <Setter Property="BorderThickness" Value="3" />
-                                            <Setter Property="Tag" Value="{DynamicResource AppTextBrush}" />
+                                            <Setter Property="BorderThickness" Value="1" />
                                             <Setter Property="Margin" Value="0,0,0,6" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsCompactDensity, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
@@ -225,14 +223,14 @@
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                     <Setter Property="Margin" Value="0,0,0,0" />
                                                     <Setter Property="Tag" Value="SelectedMainVertical" />
-                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                    <Setter Property="BorderThickness" Value="1" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSettingsButton}" Value="True">
                                                     <Setter Property="Command" Value="{Binding OnOpenSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     <Setter Property="CommandParameter" Value="{Binding}" />
-                                                    <Setter Property="Margin" Value="0,-4,0,6" />
+                                                    <Setter Property="Margin" Value="0,0,0,6" />
                                                     <Setter Property="Tag" Value="SelectedSettingsVertical" />
-                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                    <Setter Property="BorderThickness" Value="1" />
                                                 </DataTrigger>
                                                 <MultiDataTrigger>
                                                     <MultiDataTrigger.Conditions>
@@ -241,30 +239,30 @@
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Margin" Value="0,0,0,0" />
                                                     <Setter Property="Tag" Value="SelectedMain" />
-                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                    <Setter Property="BorderThickness" Value="1" />
                                                 </MultiDataTrigger>
                                                 <MultiDataTrigger>
                                                     <MultiDataTrigger.Conditions>
                                                     <Condition Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:ToolbarOrientation.Horizontal}" />
                                                     <Condition Binding="{Binding IsSettingsButton}" Value="True" />
                                                     </MultiDataTrigger.Conditions>
-                                                    <Setter Property="Margin" Value="-4,0,6,0" />
+                                                    <Setter Property="Margin" Value="0,0,6,0" />
                                                     <Setter Property="Tag" Value="SelectedSettings" />
-                                                    <Setter Property="BorderThickness" Value="3.4" />
+                                                    <Setter Property="BorderThickness" Value="1" />
                                                 </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Button.Style>
                                     <controls:AnnotationToolGlyph Tool="{Binding Tool}"
-                                                                  GlyphBrush="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                                  GlyphBrush="{DynamicResource AppTextBrush}"
                                                                   ToolIconBrush="{Binding ToolIconBrush}"
                                                                   ShowMoreGlyph="{Binding IsSettingsButton}">
                                         <controls:AnnotationToolGlyph.Style>
                                             <Style TargetType="controls:AnnotationToolGlyph">
-                                                <Setter Property="GlyphSize" Value="20" />
+                                                <Setter Property="GlyphSize" Value="26" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsCompactDensity, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                                        <Setter Property="GlyphSize" Value="18" />
+                                                        <Setter Property="GlyphSize" Value="24" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>

@@ -69,8 +69,8 @@
 
     <Border Background="White"
             BorderBrush="{DynamicResource PageFrameBrush}"
-            BorderThickness="3"
-            CornerRadius="12"
+            BorderThickness="1"
+            CornerRadius="2"
             Padding="0"
             SnapsToDevicePixels="True">
         <Grid x:Name="SurfaceRoot"
@@ -94,14 +94,19 @@
               MouseMove="SurfaceRoot_MouseMove"
               MouseLeave="SurfaceRoot_MouseLeave">
             <Image x:Name="PageImage"
-                   Source="{Binding PageImage}"
                    Stretch="Fill"
                    HorizontalAlignment="Stretch"
                    VerticalAlignment="Stretch"
                    SnapsToDevicePixels="True">
                 <Image.Style>
                     <Style TargetType="Image">
+                        <Setter Property="Source" Value="{Binding PageImage}" />
                         <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding PageImage}" Value="{x:Null}">
+                                <Setter Property="Source" Value="{Binding Thumbnail.RenderedPreview}" />
+                            </DataTrigger>
+                        </Style.Triggers>
                     </Style>
                 </Image.Style>
             </Image>
@@ -496,10 +501,7 @@
                   Visibility="Collapsed">
                 <Border Background="Transparent"
                         MouseLeftButtonDown="CommentInlineSettingsBackdrop_MouseLeftButtonDown" />
-                <controls:CommentInlineSettingsPopover x:Name="CommentInlineSettingsControl"
-                                                       HorizontalAlignment="Left"
-                                                       VerticalAlignment="Top"
-                                                       Focusable="True" />
+                <!-- Construct the editor only on pages where a comment is opened. -->
             </Grid>
         </Grid>
     </Border>

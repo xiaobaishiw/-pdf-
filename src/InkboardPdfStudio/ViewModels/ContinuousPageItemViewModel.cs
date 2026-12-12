@@ -13,7 +13,6 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
     private double _layoutHeight;
     private bool _hasNativeText;
     private double _displayScale = 1.0;
-    private bool _isInteractiveScaling;
 
     public ContinuousPageItemViewModel(int pageNumber, StrokeCollection? inkStrokes = null,
         ObservableCollection<ShapeAnnotationViewModel>? shapeAnnotations = null,
@@ -29,6 +28,7 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
     }
 
     public int PageNumber { get; }
+    public Models.ThumbnailItem? Thumbnail { get; init; }
 
     public ImageSource? PageImage
     {
@@ -71,12 +71,6 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
                 RaisePropertyChanged(nameof(DisplayHeight));
             }
         }
-    }
-
-    public bool IsInteractiveScaling
-    {
-        get => _isInteractiveScaling;
-        set => SetProperty(ref _isInteractiveScaling, value);
     }
 
     /// <summary>当前 PageImage 生成时所用的渲染分辨率；null 表示尚无位图。</summary>

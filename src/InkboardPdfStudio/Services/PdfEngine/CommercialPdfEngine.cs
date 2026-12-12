@@ -38,7 +38,7 @@ public sealed class CommercialPdfEngine : IPdfEngine
         using var reader = new PdfReader(contentStream);
         using var document = new PdfDocument(reader);
         var pageLayouts = new PdfEnginePageLayout[document.GetNumberOfPages()];
-        for (var pageNumber = 1; pageNumber <= document.GetNumberOfPages(); pageNumber++)
+        for (var pageNumber = 1; pageNumber <= pageLayouts.Length; pageNumber++)
         {
             var page = document.GetPage(pageNumber);
             var pageSize = page.GetPageSizeWithRotation();
@@ -52,7 +52,7 @@ public sealed class CommercialPdfEngine : IPdfEngine
         return new PdfEngineDocument(
             fullPath,
             System.IO.Path.GetFileName(fullPath),
-            document.GetNumberOfPages(),
+            pageLayouts.Length,
             content,
             pageLayouts);
     }
@@ -85,6 +85,12 @@ public sealed class CommercialPdfEngine : IPdfEngine
             UseTiling = true,
         };
 
+        return RenderBitmapAsync(document, pageNumber, renderOptions, cancellationToken);
+    }
+
+    private static Task<ImageSource> RenderBitmapAsync(
+        PdfEngineDocument document, int pageNumber, PdfRenderOptions renderOptions, CancellationToken cancellationToken)
+    {
         return PdfRenderGate.RunAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -92,7 +98,7 @@ public sealed class CommercialPdfEngine : IPdfEngine
             {
                 using (renderedBitmap)
                 {
-                    return await PdfImageSourceConverter.ConvertToBitmapSourceAsync(renderedBitmap).ConfigureAwait(false);
+                    return await PdfImageSourceConverter.ConvertToBitmapSourceAsync(renderedBitmap, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -109,9 +115,17 @@ public sealed class CommercialPdfEngine : IPdfEngine
             throw new ArgumentOutOfRangeException(nameof(targetWidth), targetWidth, "The thumbnail width must be greater than zero.");
         }
 
-        var pageLayout = document.PageLayouts[pageNumber - 1];
-        var scale = Math.Max(0.0001, targetWidth / Math.Max(1.0, pageLayout.Width));
-        return RenderPage(document, pageNumber, scale, cancellationToken);
+        // Thumbnail size is specified in pixels. Routing this through the page DPI
+        // floor renders a full 612-pixel Letter page even for a 240-pixel preview.
+        var options = new PdfRenderOptions
+        {
+            Width = targetWidth,
+            WithAspectRatio = true,
+            WithAnnotations = false,
+            BackgroundColor = SKColors.White,
+            AntiAliasing = PdfAntiAliasing.All,
+        };
+        return RenderBitmapAsync(document, pageNumber, options, cancellationToken);
     }
 
     public PdfEngineNativeTextResult GetNativeText(PdfEngineDocument document, int pageNumber)
@@ -142,7 +156,11 @@ public sealed class CommercialPdfEngine : IPdfEngine
             var listener = new NativeTextPresenceListener();
             var processor = new PdfCanvasProcessor(listener);
             processor.ProcessPageContent(page);
-            return listener.HasText;
+            return false;
+        }
+        catch (NativeTextFoundException)
+        {
+            return true;
         }
         catch
         {
@@ -159,17 +177,21 @@ public sealed class CommercialPdfEngine : IPdfEngine
         }
     }
 
+    // iText's listener has no "stop" return value. This private signal unwinds
+    // only this page's presence probe, including text inside nested form objects.
+    // Actual text extraction still parses the complete page on demand.
+    private sealed class NativeTextFoundException : Exception;
+
     private sealed class NativeTextPresenceListener : IEventListener
     {
         private static readonly ICollection<EventType> SupportedEvents = new[] { EventType.RENDER_TEXT };
 
-        public bool HasText { get; private set; }
-
         public void EventOccurred(IEventData data, EventType type)
         {
-            if (!HasText && type == EventType.RENDER_TEXT && data is TextRenderInfo textRenderInfo)
+            if (type == EventType.RENDER_TEXT && data is TextRenderInfo textRenderInfo &&
+                !string.IsNullOrWhiteSpace(textRenderInfo.GetText()))
             {
-                HasText = !string.IsNullOrWhiteSpace(textRenderInfo.GetText());
+                throw new NativeTextFoundException();
             }
         }
 

@@ -20,6 +20,22 @@ public static class WhiteboardWorkspaceTemplateTests
         WhiteboardWorkspace_ShouldExposeHorizontalWheelRouting();
         WhiteboardWorkspace_ShouldRouteLeftMouseEraserLifecycle();
         WhiteboardWorkspace_ShouldExposeTwoFingerPinchZoom();
+        WhiteboardWorkspace_ShouldKeepFullPaperAtSmallZoom();
+    }
+
+    private static void WhiteboardWorkspace_ShouldKeepFullPaperAtSmallZoom()
+    {
+        var document = LoadWorkspaceDocument();
+        var x = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var world = document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == "World");
+        TestAssert.Equal("WorldExtent", (string?)world.Parent?.Attribute(x + "Name"));
+        TestAssert.Equal("Canvas", world.Parent?.Name.LocalName,
+            "A Grid clips the unscaled paper to its smaller layout slot before RenderTransform.");
+        var preview = world.Elements().Single(node => (string?)node.Attribute(x + "Name") == "InkPreview");
+        TestAssert.Equal("False", (string?)preview.Attribute("IsHitTestVisible"));
+        TestAssert.Equal("0", (string?)preview.Attribute("Opacity"));
+        TestAssert.Equal((string?)world.Attribute("Width"), (string?)preview.Attribute("Width"));
+        TestAssert.Equal((string?)world.Attribute("Height"), (string?)preview.Attribute("Height"));
     }
 
     private static XDocument LoadWorkspaceDocument()
@@ -317,8 +333,8 @@ public static class WhiteboardWorkspaceTemplateTests
 
         TestAssert.True(
             source.Contains("_pointerZoomOperation", StringComparison.Ordinal) &&
-            source.Contains("DispatcherPriority.Render", StringComparison.Ordinal) &&
+            source.Contains("DispatcherPriority.DataBind, new Action(ApplyPointerZoom)", StringComparison.Ordinal) &&
             source.Contains("CancelPendingPointerZoom", StringComparison.Ordinal),
-            "Whiteboard pointer zoom should coalesce wheel packets into one render-priority operation.");
+            "Pointer zoom should coalesce wheel packets and apply offsets before rendering.");
     }
 }

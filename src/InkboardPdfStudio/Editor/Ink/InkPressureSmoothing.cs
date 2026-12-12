@@ -26,13 +26,11 @@ public static class InkPressureSmoothing
             return false;
         }
 
-        var pressures = new float[source.Count];
         var minimum = float.MaxValue;
         var maximum = float.MinValue;
         for (var index = 0; index < source.Count; index++)
         {
             var pressure = Math.Clamp(source[index].PressureFactor, 0f, 1f);
-            pressures[index] = pressure;
             minimum = Math.Min(minimum, pressure);
             maximum = Math.Max(maximum, pressure);
         }
@@ -43,25 +41,20 @@ public static class InkPressureSmoothing
             return false;
         }
 
-        var smoothed = new float[pressures.Length];
-        smoothed[0] = pressures[0];
-        smoothed[^1] = pressures[^1];
-        for (var index = 1; index < pressures.Length - 1; index++)
-        {
-            smoothed[index] = (float)Math.Clamp(
-                (pressures[index - 1] * 0.25) + (pressures[index] * 0.5) + (pressures[index + 1] * 0.25),
-                0,
-                1);
-        }
-
-        var updated = new StylusPointCollection(source.Description);
-        for (var index = 0; index < source.Count; index++)
+        // Read from the unmodified source and publish once. Copying the original
+        // StylusPoint preserves tilt, packet metadata and both endpoints.
+        var updated = new StylusPointCollection(source.Description, source.Count);
+        updated.Add(source[0]);
+        for (var index = 1; index < source.Count - 1; index++)
         {
             var point = source[index];
-            point.PressureFactor = smoothed[index];
+            point.PressureFactor = (float)((source[index - 1].PressureFactor * 0.25) +
+                                           (point.PressureFactor * 0.5) +
+                                           (source[index + 1].PressureFactor * 0.25));
             updated.Add(point);
         }
 
+        updated.Add(source[^1]);
         stroke.StylusPoints = updated;
         return true;
     }

@@ -9,6 +9,7 @@
              PreviewMouseUp="EditorLayout_PreviewMouseUp"
              motion:UiMotion.AnimateOnLoad="True">
     <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource WorkspaceScrollBar}" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <Style x:Key="EditorSidebarPanelStyle" TargetType="Border">
             <Setter Property="Visibility" Value="Visible" />
@@ -24,6 +25,11 @@
                     <Setter Property="Margin" Value="0,0,8,0" />
                     <Setter Property="Padding" Value="8,8,8,10" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsCompactLayout, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                    <Setter Property="Width" Value="164" />
+                    <Setter Property="Margin" Value="0,0,6,0" />
+                    <Setter Property="Padding" Value="6,6,6,8" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -34,16 +40,6 @@
                 <DataTrigger Binding="{Binding IsThumbnailSidebarVisible}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="True">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsWhiteboardDocument}" Value="True" />
-                        <Condition Binding="{Binding IsEmbeddedWhiteboardDocument}" Value="False" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Visibility" Value="Collapsed" />
-                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -51,7 +47,7 @@
                TargetType="Border"
                BasedOn="{StaticResource EditorSidebarPanelStyle}">
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsLayerSidebarVisible}" Value="False">
+                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
             </Style.Triggers>
@@ -91,7 +87,7 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -101,15 +97,15 @@
             </Setter>
         </Style>
 
-        <Style x:Key="SelectionActionButtonStyle" TargetType="Button">
+        <Style x:Key="SelectionActionButtonStyle" TargetType="Button" BasedOn="{StaticResource CommandButton}">
             <Setter Property="MinWidth" Value="34" />
             <Setter Property="Height" Value="32" />
             <Setter Property="Margin" Value="2,0" />
             <Setter Property="Padding" Value="8,3" />
-            <Setter Property="Background" Value="#F7F9FC" />
-            <Setter Property="BorderBrush" Value="#CFD8E3" />
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#253142" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -157,7 +153,7 @@
                     Style="{StaticResource PageSidebarVisibilityStyle}">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <Button DockPanel.Dock="Right"
+                        <Button DockPanel.Dock="Right" Style="{StaticResource CommandButton}" Width="28" Height="28"
                                 Command="{Binding ToggleThumbnailSidebarCommand}"
                                 Content="×"
                                 ToolTip="关闭页面缩略图"
@@ -169,17 +165,15 @@
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Cursor="Hand" />
-                        <TextBlock Text="页面"
+                        <TextBlock Text="页面" FontSize="13"
                                    VerticalAlignment="Center"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource AppTextBrush}" />
                     </DockPanel>
-                <ScrollViewer x:Name="ThumbnailScrollViewer"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              CanContentScroll="True"
-                              PreviewMouseWheel="ThumbnailScrollViewer_PreviewMouseWheel">
-                    <ListBox ItemsSource="{Binding Thumbnails}"
+                    <ListBox x:Name="ThumbnailList" ItemsSource="{Binding Thumbnails}"
+                             AutomationProperties.Name="页面缩略图" KeyboardNavigation.TabNavigation="Once"
+                             VirtualizingPanel.ScrollUnit="Pixel"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
                              Background="Transparent"
                              BorderThickness="0"
                              ScrollViewer.CanContentScroll="True"
@@ -206,28 +200,28 @@
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <VirtualizingStackPanel motion:UiMotion.AnimateChildrenOnLoad="True"
-                                                        motion:UiMotion.ChildrenStaggerMilliseconds="12" />
+                                <VirtualizingStackPanel />
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type models:ThumbnailItem}">
                                 <Button Style="{StaticResource SidebarThumbnailButtonStyle}"
+                                        AutomationProperties.Name="{Binding PageNumber, StringFormat='第 {0} 页'}"
                                         Command="{Binding DataContext.SelectThumbnailCommand, RelativeSource={RelativeSource AncestorType={x:Type views:EditorLayout}}}"
                                         CommandParameter="{Binding}">
-                                    <Border Margin="0,0,0,8"
-                                            Padding="7"
-                                            Background="{DynamicResource AppSurfaceBrush}"
-                                            CornerRadius="15">
+                                    <Border Margin="0,0,4,8" Padding="6" CornerRadius="8" Cursor="Hand">
                                         <Border.Style>
                                             <Style TargetType="Border">
-                                                <Setter Property="BorderBrush" Value="#D9E0E8" />
-                                                <Setter Property="BorderThickness" Value="3" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                                                <Setter Property="BorderThickness" Value="1" />
+                                                <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
                                                 <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                    </Trigger>
                                                     <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                        <Setter Property="Background" Value="#E3EDF9" />
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
-                                                        <Setter Property="BorderThickness" Value="4" />
+                                                        <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -235,15 +229,10 @@
                                         <Grid>
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="26" />
                                             </Grid.RowDefinitions>
-                                            <Border Height="102"
-                                                    CornerRadius="10"
-                                                    Background="{DynamicResource AppSoftSurfaceBrush}"
-                                                    BorderBrush="{DynamicResource AppBorderBrush}"
-                                                    BorderThickness="3">
-                                                <Grid Margin="8">
+                                            <Border Height="108" CornerRadius="4" Background="{DynamicResource WorkspaceSurfaceBrush}">
+                                                <Grid Margin="4">
                                                     <Image Source="{Binding PreviewImage}"
                                                            Stretch="Uniform"
                                                            HorizontalAlignment="Center"
@@ -251,22 +240,21 @@
                                                 </Grid>
                                             </Border>
                                             <TextBlock Grid.Row="1"
-                                                       Margin="0,8,0,0"
+                                                       Margin="6,4,0,0"
                                                        Text="{Binding PageNumber}"
-                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalAlignment="Left"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
                                                        Foreground="{DynamicResource AppTextBrush}" />
-                                            <Border Grid.Row="2"
-                                                    Margin="0,7,0,0"
-                                                    HorizontalAlignment="Center"
-                                                    Padding="8,3"
-                                                    CornerRadius="8"
-                                                    Background="{DynamicResource AppAccentRedBrush}"
+                                            <Border Grid.Row="1" VerticalAlignment="Center"
+                                                    Margin="0,4,2,0" HorizontalAlignment="Right"
+                                                    Padding="6,2" CornerRadius="5"
+                                                    Background="{DynamicResource AppInkBrush}"
                                                     Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                                                 <TextBlock Text="&#x5F53;&#x524D;&#x9875;&#x9762;"
                                                            Foreground="White"
-                                                           FontSize="10"
+                                                           FontSize="11"
                                                            FontWeight="SemiBold" />
                                             </Border>
                                         </Grid>
@@ -275,7 +263,6 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -323,13 +310,13 @@
                                                 CornerRadius="12">
                                             <Border.Style>
                                                 <Style TargetType="Border">
-                                                    <Setter Property="BorderBrush" Value="#D9E0E8" />
-                                                    <Setter Property="BorderThickness" Value="2" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                                                    <Setter Property="BorderThickness" Value="1" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                            <Setter Property="Background" Value="#E3EDF9" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
-                                                            <Setter Property="BorderThickness" Value="3" />
+                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
+                                                            <Setter Property="BorderThickness" Value="1" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -423,13 +410,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="页面缩略图已关闭，图层页暂代此位置。"
-                                       Margin="4,4,4,0"
-                                       TextWrapping="Wrap"
-                                       FontSize="11"
-                                       Foreground="{DynamicResource AppMutedTextBrush}"
-                                       TextAlignment="Center"
-                                       Visibility="{Binding IsLayerSidebarReplacementActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -490,6 +470,7 @@
                     </controls:WhiteboardWorkspace.Style>
                 </controls:WhiteboardWorkspace>
                 <controls:FloatingToolbar Orientation="{Binding ToolbarOrientation}"
+                                          IsWhiteboard="{Binding IsWhiteboardDocument}"
                                           SelectedTool="{Binding DisplayedTool}"
                                           ItemsSource="{Binding ToolbarEntries}"
                                           DockState="{Binding ToolbarDockState, Mode=TwoWay}"

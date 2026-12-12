@@ -5,45 +5,22 @@
              motion:UiMotion.AnimateWhenVisible="True"
              PreviewKeyDown="UserControl_OnPreviewKeyDown">
 
-    <Border HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Background="White"
-            CornerRadius="20"
-            BorderBrush="{DynamicResource AppBorderBrush}"
-            BorderThickness="3"
-            Padding="24"
-            MinWidth="520"
-            MaxWidth="640"
-            SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Color="#22000000" Opacity="0.28" />
-        </Border.Effect>
+    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+            Style="{DynamicResource RibbonDialogSurface}" Width="584">
 
         <StackPanel>
             <Grid>
-                <StackPanel>
-                    <TextBlock Text="增加白边"
-                               FontSize="18"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource AppTextBrush}" />
-                    <TextBlock Text="扩展页面画布，不裁掉原内容；笔迹和批注会保持对齐。"
-                               Margin="0,5,36,0"
-                               FontSize="12"
-                               Foreground="{DynamicResource AppMutedTextBrush}" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image motion:ThemeIcon.Asset="page-margin" Width="22" Height="22" Margin="0,0,10,0" />
+                    <TextBlock Text="加入白边" Style="{DynamicResource RibbonDialogTitle}" />
                 </StackPanel>
-                <Button x:Name="CloseButton" Content="&#xD7;"
-                        HorizontalAlignment="Right"
-                        FontSize="16"
-                        FontWeight="Bold"
-                        Foreground="{DynamicResource AppMutedTextBrush}"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="4,0"
-                        Cursor="Hand"
+                <Button x:Name="CloseButton" Style="{DynamicResource RibbonDialogClose}"
                         Command="{Binding ClosePopupCommand}" />
             </Grid>
+            <TextBlock Text="扩展页面画布，保留原内容、笔迹和批注的位置。"
+                       Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" />
 
-            <Grid x:Name="ContentGrid" Margin="0,18,0,0">
+            <Grid x:Name="ContentGrid" Margin="0,6,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="136" />
@@ -54,14 +31,12 @@
                        FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource AppTextBrush}"
-                       Margin="0,16,0,8" />
+                       Margin="0,12,0,6" />
             <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="ScopeCurrent" Content="&#x5F53;&#x524D;&#x9875;&#x9762;"
-                             IsChecked="True" Margin="0,0,20,0" Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
-                <RadioButton x:Name="ScopeAll" Content="&#x5168;&#x90E8;&#x9875;&#x9762;"
-                             Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
+                <RadioButton x:Name="ScopeCurrent" Content="当前页面" IsChecked="True" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
+                <RadioButton x:Name="ScopeAll" Content="全部页面"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
             </StackPanel>
 
             <!-- Margin size -->
@@ -69,69 +44,72 @@
                        FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource AppTextBrush}"
-                       Margin="0,16,0,8" />
+                       Margin="0,12,0,6" />
             <DockPanel>
             <TextBox x:Name="MarginSizeBox" Text="72"
-                     Width="90" HorizontalAlignment="Left"
+                     Width="90" Height="32" HorizontalAlignment="Left" VerticalContentAlignment="Center"
+                                     AutomationProperties.Name="白边大小（PDF 点）"
+                                     Background="{DynamicResource AppInputSurfaceBrush}" Foreground="{DynamicResource AppTextBrush}"
+                                     BorderBrush="{DynamicResource AppBorderStrongBrush}" CaretBrush="{DynamicResource AppTextBrush}"
                      Padding="6,4"
                      FontSize="13"
                      TextChanged="MarginSizeBox_OnTextChanged"
                      ToolTip="72 点约等于 1 英寸（25.4 毫米）" />
                 <WrapPanel Margin="8,0,0,0">
-                    <Button Content="36" Tag="36" Click="PresetButton_OnClick" Padding="8,4" Margin="0,0,5,0" />
-                    <Button Content="72" Tag="72" Click="PresetButton_OnClick" Padding="8,4" Margin="0,0,5,0" />
-                    <Button Content="144" Tag="144" Click="PresetButton_OnClick" Padding="8,4" />
+                    <Button Content="36" Tag="36" Click="PresetButton_OnClick" Style="{DynamicResource RibbonDialogButton}" Margin="0,0,6,0" />
+                    <Button Content="72" Tag="72" Click="PresetButton_OnClick" Style="{DynamicResource RibbonDialogButton}" Margin="0,0,6,0" />
+                    <Button Content="144" Tag="144" Click="PresetButton_OnClick" Style="{DynamicResource RibbonDialogButton}" />
                 </WrapPanel>
             </DockPanel>
             <TextBlock x:Name="ValidationText"
                        Visibility="Collapsed"
                        Margin="0,6,0,0"
-                       Foreground="#C23B3B"
+                       Foreground="{DynamicResource AppDangerBrush}"
                        FontSize="11" />
 
             <!-- Direction -->
-            <TextBlock Text="&#x65B9;&#x5411;"
+            <TextBlock Text="方向"
                        FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource AppTextBrush}"
-                       Margin="0,16,0,8" />
+                       Margin="0,12,0,6" />
             <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="DirRight" Content="&#x53F3;&#x65B9;"
-                             IsChecked="True" Margin="0,0,16,0" Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
-                <RadioButton x:Name="DirLeft" Content="&#x5DE6;&#x65B9;"
-                             Margin="0,0,16,0" Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
-                <RadioButton x:Name="DirTop" Content="&#x4E0A;&#x65B9;"
-                             Margin="0,0,16,0" Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
-                <RadioButton x:Name="DirBottom" Content="&#x4E0B;&#x65B9;"
-                             Checked="Option_OnChecked"
-                             Foreground="{DynamicResource AppTextBrush}" />
+                <RadioButton x:Name="DirRight" Content="右方" IsChecked="True" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
+                <RadioButton x:Name="DirLeft" Content="左方" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
+                <RadioButton x:Name="DirTop" Content="上方" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
+                <RadioButton x:Name="DirBottom" Content="下方"
+                                     Style="{DynamicResource RibbonDialogChoice}" Checked="Option_OnChecked" />
             </StackPanel>
 
             <!-- Color -->
-            <TextBlock Text="&#x989C;&#x8272;"
+            <TextBlock Text="颜色"
                        FontSize="12"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource AppTextBrush}"
-                       Margin="0,16,0,8" />
+                       Margin="0,12,0,6" />
             <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="ColorWhite" IsChecked="True" Margin="0,0,12,0" Checked="Option_OnChecked">
-                    <Border Width="28" Height="28" CornerRadius="6" Background="White"
-                            BorderBrush="#D9E0E8" BorderThickness="2" />
+                <RadioButton x:Name="ColorWhite" IsChecked="True" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Padding="8,4" AutomationProperties.Name="白色" ToolTip="白色" Checked="Option_OnChecked">
+                    <Border Width="22" Height="22" CornerRadius="6" Background="White"
+                            BorderBrush="{DynamicResource AppBorderStrongBrush}" BorderThickness="1" />
                 </RadioButton>
-                <RadioButton x:Name="ColorBlack" Margin="0,0,12,0" Checked="Option_OnChecked">
-                    <Border Width="28" Height="28" CornerRadius="6" Background="#333333"
-                            BorderBrush="#D9E0E8" BorderThickness="2" />
+                <RadioButton x:Name="ColorBlack" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Padding="8,4" AutomationProperties.Name="深灰" ToolTip="深灰" Checked="Option_OnChecked">
+                    <Border Width="22" Height="22" CornerRadius="6" Background="#333333"
+                            BorderBrush="{DynamicResource AppBorderStrongBrush}" BorderThickness="1" />
                 </RadioButton>
-                <RadioButton x:Name="ColorCream" Margin="0,0,12,0" Checked="Option_OnChecked">
-                    <Border Width="28" Height="28" CornerRadius="6" Background="#FFF8E7"
-                            BorderBrush="#D9E0E8" BorderThickness="2" />
+                <RadioButton x:Name="ColorCream" Margin="0,0,6,0"
+                                     Style="{DynamicResource RibbonDialogChoice}" Padding="8,4" AutomationProperties.Name="米白" ToolTip="米白" Checked="Option_OnChecked">
+                    <Border Width="22" Height="22" CornerRadius="6" Background="#FFF8E7"
+                            BorderBrush="{DynamicResource AppBorderStrongBrush}" BorderThickness="1" />
                 </RadioButton>
-                <RadioButton x:Name="ColorLightBlue" Checked="Option_OnChecked">
-                    <Border Width="28" Height="28" CornerRadius="6" Background="#EEF2FF"
-                            BorderBrush="#D9E0E8" BorderThickness="2" />
+                <RadioButton x:Name="ColorLightBlue"
+                                     Style="{DynamicResource RibbonDialogChoice}" Padding="8,4" AutomationProperties.Name="浅蓝" ToolTip="浅蓝" Checked="Option_OnChecked">
+                    <Border Width="22" Height="22" CornerRadius="6" Background="#EEF2FF"
+                            BorderBrush="{DynamicResource AppBorderStrongBrush}" BorderThickness="1" />
                 </RadioButton>
             </StackPanel>
 
@@ -162,7 +140,7 @@
                         </Grid>
                     </Border>
                     <TextBlock Text="1 英寸 = 72 点"
-                               Margin="0,8,0,0" FontSize="10"
+                               Margin="0,8,0,0" FontSize="12"
                                TextAlignment="Center"
                                Foreground="{DynamicResource AppMutedTextBrush}" />
                 </StackPanel>
@@ -176,19 +154,9 @@
                            Foreground="{DynamicResource AppMutedTextBrush}" />
             </StackPanel>
 
-            <!-- Apply button -->
-            <Button x:Name="BtnApply" Content="应用白边"
-                    Click="BtnApply_Click"
-                    Margin="0,24,0,0"
-                    HorizontalAlignment="Center"
-                    MinWidth="120"
-                    Padding="16,8"
-                    FontSize="13"
-                    FontWeight="SemiBold"
-                    Foreground="White"
-                    Background="#4A7CDB"
-                    BorderThickness="0"
-                    Cursor="Hand" />
+            <Button x:Name="BtnApply" Content="应用白边" Click="BtnApply_Click"
+                    Style="{DynamicResource RibbonDialogPrimary}" MinWidth="104"
+                    Margin="0,18,0,0" HorizontalAlignment="Right" />
         </StackPanel>
     </Border>
 </UserControl>

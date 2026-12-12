@@ -81,9 +81,12 @@ public partial class PdfWorkspace : UserControl
     private Point _pinchLastCenter;
     private CancellationTokenSource? _textCursorProbeCancellationSource;
     private Point _lastTextCursorProbePoint = new(double.NaN, double.NaN);
+    internal PageVirtualizingStackPanel? PageStack { get; set; }
+    internal bool IsApplyingPageZoom => _hasPendingZoomAnchor;
     private bool _isSyncingContinuousCurrentPage;
     private System.Windows.Threading.DispatcherOperation? _continuousSyncOperation;
     private bool _isScrollingContinuousIntoView;
+    private System.Windows.Threading.DispatcherOperation? _continuousNavigation;
     private bool _isContinuousScrollSyncChangingPage;
     private bool _suppressContinuousScrollIntoViewForPointerInput;
     private bool _panRenderingCacheActive;
@@ -96,15 +99,12 @@ public partial class PdfWorkspace : UserControl
     private System.Windows.Threading.DispatcherOperation? _zoomScrollSyncResetOperation;
     private bool _hasPendingZoomAnchor;
     private double _lastKnownPageScale = 1.0;
-    private PageDisplayMode _pendingZoomDisplayMode = PageDisplayMode.SinglePage;
-    private int? _pendingZoomPageNumber;
-    private bool _pendingZoomUsesSinglePage;
-    private Point _pendingZoomLocalPoint;
-    private Point _pendingZoomMousePosition;
-    private Point _pendingZoomContentPosition;
-    private double _pendingZoomPreviousScale = 1.0;
+    private FrameworkElement? _zoomPaper;
+    private PageZoomAnchor _zoomAnchor;
+    private Point _zoomTarget;
     private System.Windows.Threading.DispatcherOperation? _zoomAnchorOperation;
     private SmoothScrollController? _smoothScroll;
+    private int _pointerRequest;
     private static readonly TimeSpan TextCursorProbeDebounce = TimeSpan.FromMilliseconds(32);
 
     public PdfWorkspace()
@@ -141,7 +141,14 @@ public partial class PdfWorkspace : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // 标签切回时 DataContext 可能未变，重新订阅卸载时断开的缩放通知。
+        if (_viewModel is null && DataContext is EditorViewModel editor)
+        {
+            AttachViewModel(editor);
+        }
+
         ThemeManager.Shared.ThemeChanged += OnAppThemeChanged;
+        QueueCurrentPageNavigation();
         UpdateInlineCommentSettingsPosition();
         UpdateViewportFitScale();
         UpdateTouchPanningMode();
@@ -161,10 +168,8 @@ public partial class PdfWorkspace : UserControl
         _scrollRenderingCacheReleaseTimer?.Stop();
         EndScrollRenderingCaches();
         _realizedContinuousSurfaces.Clear();
-        _zoomAnchorOperation?.Abort();
-        _zoomAnchorOperation = null;
-        _isContinuousScrollSyncChangingPage = false;
-        ResetPendingZoomAnchor();
+        CancelPageNavigation();
+        CancelPendingZoom();
         CloseInlineCommentSettingsPopup(closeViewModel: CanHostInlineCommentSettingsPopup);
         CancelActivePointerEdit();
         _activeContinuousLassoSurface?.CancelActivePointerEdit();
@@ -174,7 +179,6 @@ public partial class PdfWorkspace : UserControl
         ClearLassoDraftVisual();
         ClearLassoSelectionHandlesVisual();
         ResetSelectableTextCursor();
-        _viewModel = null;
         UpdateTouchPanningMode();
     }
 
@@ -186,6 +190,7 @@ public partial class PdfWorkspace : UserControl
 
     private void CancelActivePointerEdit()
     {
+        _pointerRequest++;
         if (_isMouseErasing)
         {
             // 捕获丢失/页面切换时结束擦除批次，防止残留状态让下一笔
@@ -226,21 +231,11 @@ public partial class PdfWorkspace : UserControl
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        DetachViewModel();
-        _viewModel = e.NewValue as EditorViewModel;
-        _lastKnownPageScale = _viewModel?.PageScale ?? 1.0;
-
-        if (_viewModel is not null)
-        {
-            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-            _viewModel.PointerPositionProvider = _pointerPositionProvider;
-            _viewModel.SelectedInkSnapshotProvider = _selectedInkSnapshotProvider;
-            _viewModel.PasteInkProvider = _pasteInkProvider;
-            UpdateActiveInkCommitProvider();
-        }
-
+        CancelPageNavigation();
+        CancelPendingZoom();
+        AttachViewModel(e.NewValue as EditorViewModel);
+        QueueCurrentPageNavigation();
         UpdateInlineCommentSettingsPosition();
-
         _lassoMutationUndoActive = false;
         ClearSelectionVisual();
         ClearShapeDraftVisual();
@@ -251,6 +246,22 @@ public partial class PdfWorkspace : UserControl
         UpdateTouchPanningMode();
         UpdateOverlayHitTesting();
         _ = EnsureInitialDocumentLoadAsync();
+    }
+
+    private void AttachViewModel(EditorViewModel? editor)
+    {
+        DetachViewModel();
+        _viewModel = editor;
+        _lastKnownPageScale = _viewModel?.PageScale ?? 1.0;
+
+        if (_viewModel is not null)
+        {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _viewModel.PointerPositionProvider = _pointerPositionProvider;
+            _viewModel.SelectedInkSnapshotProvider = _selectedInkSnapshotProvider;
+            _viewModel.PasteInkProvider = _pasteInkProvider;
+            UpdateActiveInkCommitProvider();
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -283,7 +294,8 @@ public partial class PdfWorkspace : UserControl
                 ClearShapeDraftVisual();
                 ClearLassoDraftVisual();
                 UpdateLassoSelectionHandlesVisual();
-                UpdateViewportFitScale();
+                if (_viewModel?.IsContinuousPageMode != true || _viewModel.ContinuousPages.Count == 0)
+                    UpdateViewportFitScale();
                 break;
             case nameof(EditorViewModel.PageScale):
                 EndPanRenderingCache();
@@ -310,15 +322,20 @@ public partial class PdfWorkspace : UserControl
                 ResetSelectableTextCursor();
                 UpdateTouchPanningMode();
                 if (_viewModel?.PageDisplayMode == PageDisplayMode.Continuous &&
-                    !_isContinuousScrollSyncChangingPage &&
+                    !_isSyncingContinuousCurrentPage &&
                     !_suppressContinuousScrollIntoViewForPointerInput)
                 {
-                    ScrollContinuousPageIntoView(_viewModel.CurrentPageNumber);
+                    QueueCurrentPageNavigation();
                 }
                 _suppressContinuousScrollIntoViewForPointerInput = false;
                 UpdateInlineCommentSettingsPosition();
                 break;
             case nameof(EditorViewModel.PageDisplayMode):
+            case nameof(EditorViewModel.ContinuousPages):
+                CancelPageNavigation();
+                CancelPendingZoom();
+                UpdateViewportFitScale();
+                QueueCurrentPageNavigation();
                 UpdateInlineCommentSettingsPosition();
                 break;
             case nameof(EditorViewModel.SelectedTool):
@@ -508,6 +525,7 @@ public partial class PdfWorkspace : UserControl
             {
                 _viewModel.PasteInkProvider = null;
             }
+            _viewModel = null;
         }
     }
 
@@ -601,19 +619,32 @@ public partial class PdfWorkspace : UserControl
 
         var layoutWidth = _viewModel.CurrentPageLayoutWidth;
         var layoutHeight = _viewModel.CurrentPageLayoutHeight;
+        if (_viewModel.IsContinuousPageMode && _viewModel.ContinuousPages.Count > 0)
+        {
+            // A mixed-size PDF needs a stable scale while moving between portrait
+            // and landscape rows. Otherwise the old zoom anchor wins over navigation.
+            layoutWidth = _viewModel.ContinuousPages.Max(page => page.LayoutWidth);
+            layoutHeight = _viewModel.ContinuousPages.Max(page => page.LayoutHeight);
+        }
         if (layoutWidth <= 0 || layoutHeight <= 0)
         {
             return;
         }
 
-        var viewportWidth = PageScrollViewer.ViewportWidth > 0 ? PageScrollViewer.ViewportWidth : PageScrollViewer.ActualWidth;
-        var viewportHeight = PageScrollViewer.ViewportHeight > 0 ? PageScrollViewer.ViewportHeight : PageScrollViewer.ActualHeight;
+        var viewportWidth = PageScrollViewer.ActualWidth;
+        var viewportHeight = PageScrollViewer.ActualHeight;
         if (viewportWidth <= 0 || viewportHeight <= 0)
         {
             return;
         }
 
-        const double fitPadding = 16;
+        // 适配基准不能随着放大后滚动条的出现而改变。
+        if (_viewModel.IsContinuousPageMode)
+        {
+            viewportWidth -= SystemParameters.VerticalScrollBarWidth;
+        }
+
+        const double fitPadding = 18; // 两侧各 8 DIP 留白和 1 DIP 纸边
         var widthScale = Math.Max(0.25, (viewportWidth - fitPadding) / layoutWidth);
         var heightScale = Math.Max(0.25, (viewportHeight - fitPadding) / layoutHeight);
         var fitScale = Math.Min(widthScale, heightScale);
@@ -1134,18 +1165,11 @@ public partial class PdfWorkspace : UserControl
         }
 
         var targetZoom = _pinchStartZoom * (distance / _pinchStartDistance);
-        CapturePendingZoomAnchor(center, e.OriginalSource as DependencyObject);
+        // 将上一帧双指中心下的纸面点直接映到新中心，平移和缩放只提交一次。
+        CapturePendingZoomAnchor(_pinchLastCenter, null);
+        _zoomTarget = center;
         _viewModel.ZoomToPageZoom(targetZoom);
-        ApplyPendingZoomAnchor();
-
-        var centerDelta = center - _pinchLastCenter;
-        if (Math.Abs(centerDelta.X) > 0.01 || Math.Abs(centerDelta.Y) > 0.01)
-        {
-            PageScrollViewer.ScrollToHorizontalOffset(
-                Math.Max(0, PageScrollViewer.HorizontalOffset - centerDelta.X));
-            PageScrollViewer.ScrollToVerticalOffset(
-                Math.Max(0, PageScrollViewer.VerticalOffset - centerDelta.Y));
-        }
+        QueueZoomAnchor();
 
         _pinchLastCenter = center;
         e.Handled = true;
@@ -1219,7 +1243,7 @@ public partial class PdfWorkspace : UserControl
     private void EndPagePinch()
     {
         _isPinchZooming = false;
-        _isContinuousScrollSyncChangingPage = false;
+        ScheduleZoomScrollSyncEnd();
         UpdateTouchPanningMode();
         foreach (var entry in _pagePinchTouches.Values)
         {
@@ -1293,20 +1317,7 @@ public partial class PdfWorkspace : UserControl
         if (modifiers.HasFlag(ModifierKeys.Control))
         {
             e.Handled = true;
-            // 缩放期间停止滚轮动画：旧动画会在缩放后继续推进偏移，
-            // 与锚点补偿互相拉扯，表现为内容缺角/跳动。
-            _smoothScroll?.Stop();
-
-            // 同一渲染帧内的多个滚轮包只记录一次锚点与起始比例：
-            // 每个包各自补偿时会按各自的旧比例重复换算，叠加成逐包抖动。
-            if (!_hasPendingZoomAnchor)
-            {
-                CapturePendingZoomAnchor(e);
-            }
-
-            // Suppress ScrollChanged during zoom so content resize doesn't shift scroll position
-            _isContinuousScrollSyncChangingPage = true;
-
+            CapturePendingZoomAnchor(e.GetPosition(PageScrollViewer), e.OriginalSource as DependencyObject);
             if (e.Delta > 0)
             {
                 _viewModel.ZoomIn();
@@ -1316,13 +1327,7 @@ public partial class PdfWorkspace : UserControl
                 _viewModel.ZoomOut();
             }
 
-            if (_zoomAnchorOperation is not { Status: System.Windows.Threading.DispatcherOperationStatus.Pending })
-            {
-                _zoomAnchorOperation = Dispatcher.BeginInvoke(
-                    new Action(ApplyPendingZoomAnchor),
-                    System.Windows.Threading.DispatcherPriority.Render);
-            }
-
+            QueueZoomAnchor();
             return;
         }
 
@@ -1359,238 +1364,130 @@ public partial class PdfWorkspace : UserControl
         var nextScale = Math.Max(0.0001, _viewModel.PageScale);
         var previousScale = _lastKnownPageScale;
         _lastKnownPageScale = nextScale;
-        if (_hasPendingZoomAnchor || previousScale <= 0 ||
+        if (_hasPendingZoomAnchor || _isScrollingContinuousIntoView || previousScale <= 0 ||
             Math.Abs(nextScale - previousScale) < 0.00001)
         {
             return;
         }
 
-        var viewportWidth = PageScrollViewer.ViewportWidth > 0 ? PageScrollViewer.ViewportWidth : PageScrollViewer.ActualWidth;
-        var viewportHeight = PageScrollViewer.ViewportHeight > 0 ? PageScrollViewer.ViewportHeight : PageScrollViewer.ActualHeight;
+        // 滚动条显隐会改变 ViewportHeight，连续放大时仍以同一屏幕坐标为中心。
+        var viewportWidth = PageScrollViewer.ActualWidth;
+        var viewportHeight = PageScrollViewer.ActualHeight;
         if (viewportWidth <= 0 || viewportHeight <= 0)
         {
             return;
         }
 
-        // 工具栏/快捷键缩放没有自己的滚轮手势标志：在锚点补偿完成前
-        // 同样抑制 ScrollChanged 的页码同步与滚动缓存挂载。
-        _isContinuousScrollSyncChangingPage = true;
-
-        var center = new Point(viewportWidth * 0.5, viewportHeight * 0.5);
-        _hasPendingZoomAnchor = true;
-        _pendingZoomDisplayMode = _viewModel.PageDisplayMode;
-        _pendingZoomMousePosition = center;
-        _pendingZoomContentPosition = new Point(
-            PageScrollViewer.HorizontalOffset + center.X,
-            PageScrollViewer.VerticalOffset + center.Y);
-        _pendingZoomPreviousScale = previousScale;
-        _pendingZoomPageNumber = null;
-        _pendingZoomUsesSinglePage = false;
-
-        if (_pendingZoomDisplayMode == PageDisplayMode.Continuous)
-        {
-            foreach (var surface in _realizedContinuousSurfaces)
-            {
-                try
-                {
-                    var bounds = surface
-                        .TransformToAncestor(PageScrollViewer)
-                        .TransformBounds(new Rect(0, 0, surface.ActualWidth, surface.ActualHeight));
-                    if (!bounds.Contains(center) || surface.DataContext is not ContinuousPageItemViewModel page)
-                    {
-                        continue;
-                    }
-
-                    _pendingZoomPageNumber = page.PageNumber;
-                    _pendingZoomLocalPoint = PageScrollViewer.TranslatePoint(center, surface);
-                    break;
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
-        }
-        else if (PageStage.IsVisible)
-        {
-            var local = PageScrollViewer.TranslatePoint(center, PageStage);
-            if (new Rect(0, 0, PageStage.ActualWidth, PageStage.ActualHeight).Contains(local))
-            {
-                _pendingZoomUsesSinglePage = true;
-                _pendingZoomLocalPoint = local;
-            }
-        }
-
-        if (_zoomAnchorOperation is not { Status: System.Windows.Threading.DispatcherOperationStatus.Pending })
-        {
-            _zoomAnchorOperation = Dispatcher.BeginInvoke(
-                new Action(ApplyPendingZoomAnchor),
-                System.Windows.Threading.DispatcherPriority.Render);
-        }
+        CapturePendingZoomAnchor(new Point(viewportWidth * 0.5, viewportHeight * 0.5), null);
+        QueueZoomAnchor();
     }
 
-    private void CapturePendingZoomAnchor(MouseWheelEventArgs e)
-        => CapturePendingZoomAnchor(e.GetPosition(PageScrollViewer), e.OriginalSource as DependencyObject);
-
-    private void CapturePendingZoomAnchor(Point pointerInScrollViewer, DependencyObject? source)
+    private void CapturePendingZoomAnchor(Point pointer, DependencyObject? source)
     {
-        if (_viewModel is null)
+        if (_hasPendingZoomAnchor || _viewModel is null)
         {
             return;
         }
 
+        _smoothScroll?.Stop();
+        _continuousSyncOperation?.Abort();
+        _continuousSyncOperation = null;
+        _zoomScrollSyncResetOperation?.Abort();
+        _isContinuousScrollSyncChangingPage = true;
         _hasPendingZoomAnchor = true;
-        _pendingZoomDisplayMode = _viewModel.PageDisplayMode;
-        _pendingZoomMousePosition = pointerInScrollViewer;
-        _pendingZoomContentPosition = new Point(
-            PageScrollViewer.HorizontalOffset + _pendingZoomMousePosition.X,
-            PageScrollViewer.VerticalOffset + _pendingZoomMousePosition.Y);
-        _pendingZoomPreviousScale = Math.Max(0.0001, _viewModel.PageScale);
-        _pendingZoomPageNumber = null;
-        _pendingZoomUsesSinglePage = false;
+        _zoomTarget = pointer;
+        _zoomPaper = _viewModel.IsContinuousPageMode
+            ? FindContinuousPageSurfaceAncestor(source)?.SurfaceRoot ?? FindNearestPaper(pointer)
+            : PageStage;
 
-        if (_pendingZoomDisplayMode == PageDisplayMode.Continuous)
+        if (_zoomPaper is { IsVisible: true } paper && paper.IsDescendantOf(PageScrollViewer))
         {
-            // 几何精确锚点：记住鼠标下的页面与其页内坐标。页间距/边距不随缩放线性
-            // 变化，contentPos*factor 的近似会把视口逐步漂到别的页。
-            var anchorSurface = FindContinuousPageSurfaceAncestor(source);
-            if (anchorSurface?.DataContext is ContinuousPageItemViewModel page)
-            {
-                _pendingZoomPageNumber = page.PageNumber;
-                _pendingZoomLocalPoint = PageScrollViewer.TranslatePoint(pointerInScrollViewer, anchorSurface);
-            }
-
-            return;
+            _zoomAnchor = PageZoomAnchor.Capture(PageScrollViewer.TranslatePoint(pointer, paper), paper.RenderSize);
         }
-
-        if (_pendingZoomDisplayMode == PageDisplayMode.SinglePage && PageStage.IsVisible)
+        else
         {
-            // 单页模式同样按页内坐标锚定：页面在滚动区里是居中的，固定边距/边框
-            // 不随缩放变化，旧的 contentPos*factor 近似每缩放一格都会漂几像素。
-            var local = PageScrollViewer.TranslatePoint(pointerInScrollViewer, PageStage);
-            if (new Rect(0, 0, PageStage.ActualWidth, PageStage.ActualHeight).Contains(local))
-            {
-                _pendingZoomUsesSinglePage = true;
-                _pendingZoomLocalPoint = local;
-            }
+            _zoomPaper = null;
         }
     }
 
-    /// <summary>
-    /// 渲染回合内完成一次“缩放 + 锚点补偿”。先同步布局再测量锚点页，
-    /// 确保页面已按新比例完成尺寸/定位；偏移在同一回合内落定，避免先画出
-    /// 旧位置的一帧、下一帧再修正造成的抽搐。
-    /// </summary>
+    // 双指捕获、页间空隙和侧边留白都可能没有命中页面，按纵向距离找最近的纸面。
+    private FrameworkElement? FindNearestPaper(Point pointer)
+    {
+        FrameworkElement? nearest = null;
+        var distance = double.MaxValue;
+        foreach (var surface in _realizedContinuousSurfaces)
+        {
+            var paper = surface.SurfaceRoot;
+            if (!paper.IsVisible || paper.ActualHeight <= 0 || !paper.IsDescendantOf(PageScrollViewer))
+            {
+                continue;
+            }
+
+            var y = PageScrollViewer.TranslatePoint(pointer, paper).Y;
+            var gap = Math.Abs(y - Math.Clamp(y, 0, paper.ActualHeight));
+            if (gap < distance)
+            {
+                nearest = paper;
+                distance = gap;
+                if (gap == 0) break;
+            }
+        }
+
+        return nearest;
+    }
+
+    private void QueueZoomAnchor()
+    {
+        // Render 队列中可能已有一次绘制。必须在它之前完成新尺寸的布局和滚动补偿，
+        // 否则会先显示一帧“新尺寸 + 旧偏移”，越靠后的页面跳动越大。
+        _zoomAnchorOperation ??= Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.DataBind, new Action(ApplyPendingZoomAnchor));
+    }
+
     private void ApplyPendingZoomAnchor()
     {
         _zoomAnchorOperation = null;
-        if (_viewModel is null)
+        try
         {
-            ResetPendingZoomAnchor();
+            if (_zoomPaper is not { IsVisible: true } paper) return;
+
+            PageScrollViewer.UpdateLayout();
+            for (var pass = 0; pass < 2; pass++)
+            {
+                if (!paper.IsDescendantOf(PageScrollViewer)) break;
+                var delta = paper.TranslatePoint(_zoomAnchor.Resolve(paper.RenderSize), PageScrollViewer) - _zoomTarget;
+                var x = Math.Clamp(PageScrollViewer.HorizontalOffset + delta.X, 0, PageScrollViewer.ScrollableWidth);
+                var y = Math.Clamp(PageScrollViewer.VerticalOffset + delta.Y, 0, PageScrollViewer.ScrollableHeight);
+                var moveX = Math.Abs(x - PageScrollViewer.HorizontalOffset) > 0.01;
+                var moveY = Math.Abs(y - PageScrollViewer.VerticalOffset) > 0.01;
+                if (!moveX && !moveY) break;
+
+                if (moveX) PageScrollViewer.ScrollToHorizontalOffset(x);
+                if (moveY) PageScrollViewer.ScrollToVerticalOffset(y);
+                PageScrollViewer.UpdateLayout();
+            }
+        }
+        finally
+        {
+            _hasPendingZoomAnchor = false;
+            _zoomPaper = null;
+            PageStack?.UpdateViewport();
             ScheduleZoomScrollSyncEnd();
-            return;
         }
-
-        var nextScale = Math.Max(0.0001, _viewModel.PageScale);
-        var scaleFactor = nextScale / Math.Max(0.0001, _pendingZoomPreviousScale);
-        var anchorElement = ResolvePendingZoomAnchorElement();
-
-        _smoothScroll?.Stop();
-
-        // 两遍校正在同一调度回合内完成：第一遍布局会显隐滚动条/触发虚拟化，
-        // 可能让 ScrollViewer 把偏移夹紧或回写，第二遍吸收这部分变化，
-        // 避免下一帧才修正造成的上下微跳。
-        for (var pass = 0; pass < 2; pass++)
-        {
-            try
-            {
-                PageScrollViewer.UpdateLayout();
-            }
-            catch (InvalidOperationException)
-            {
-            }
-
-            double targetHorizontalOffset;
-            double targetVerticalOffset;
-            if (anchorElement is not null)
-            {
-                try
-                {
-                    var pageTopLeft = anchorElement
-                        .TransformToAncestor(PageScrollViewer)
-                        .Transform(new Point(0, 0));
-                    targetHorizontalOffset = PageScrollViewer.HorizontalOffset + pageTopLeft.X
-                        + (_pendingZoomLocalPoint.X * scaleFactor) - _pendingZoomMousePosition.X;
-                    targetVerticalOffset = PageScrollViewer.VerticalOffset + pageTopLeft.Y
-                        + (_pendingZoomLocalPoint.Y * scaleFactor) - _pendingZoomMousePosition.Y;
-                }
-                catch (InvalidOperationException)
-                {
-                    targetHorizontalOffset = (_pendingZoomContentPosition.X * scaleFactor) - _pendingZoomMousePosition.X;
-                    targetVerticalOffset = (_pendingZoomContentPosition.Y * scaleFactor) - _pendingZoomMousePosition.Y;
-                }
-            }
-            else
-            {
-                targetHorizontalOffset = (_pendingZoomContentPosition.X * scaleFactor) - _pendingZoomMousePosition.X;
-                targetVerticalOffset = (_pendingZoomContentPosition.Y * scaleFactor) - _pendingZoomMousePosition.Y;
-            }
-
-            var clampedHorizontal = Math.Max(0, targetHorizontalOffset);
-            var clampedVertical = Math.Max(0, targetVerticalOffset);
-            PageScrollViewer.ScrollToHorizontalOffset(clampedHorizontal);
-            PageScrollViewer.ScrollToVerticalOffset(clampedVertical);
-            try
-            {
-                PageScrollViewer.UpdateLayout();
-            }
-            catch (InvalidOperationException)
-            {
-            }
-
-            if (Math.Abs(PageScrollViewer.HorizontalOffset - clampedHorizontal) < 0.5 &&
-                Math.Abs(PageScrollViewer.VerticalOffset - clampedVertical) < 0.5)
-            {
-                break;
-            }
-        }
-
-        ResetPendingZoomAnchor();
-        // 偏移调整会在随后的布局回合触发 ScrollChanged；此刻就放开页面同步的话，
-        // 缩放中的视口会被误判成“用户滚到了别的页”——跳页 + 空白闪烁就是这么来的。
-        // 抑制期拖尾到缩放停手后结束，再补一次最终页码同步。
-        ScheduleZoomScrollSyncEnd();
     }
 
-    private FrameworkElement? ResolvePendingZoomAnchorElement()
+    private void CancelPendingZoom()
     {
-        if (_viewModel is null || _viewModel.PageDisplayMode != _pendingZoomDisplayMode)
-        {
-            return null;
-        }
-
-        if (_pendingZoomDisplayMode == PageDisplayMode.Continuous &&
-            _pendingZoomPageNumber is int pageNumber)
-        {
-            return FindContinuousPageSurface(pageNumber);
-        }
-
-        return _pendingZoomDisplayMode == PageDisplayMode.SinglePage &&
-               _pendingZoomUsesSinglePage &&
-               PageStage.IsVisible
-            ? PageStage
-            : null;
-    }
-
-    private void ResetPendingZoomAnchor()
-    {
+        _zoomAnchorOperation?.Abort();
+        _zoomAnchorOperation = null;
+        _zoomScrollSyncResetOperation?.Abort();
+        _zoomScrollSyncResetOperation = null;
+        _continuousSyncOperation?.Abort();
+        _continuousSyncOperation = null;
+        _zoomPaper = null;
         _hasPendingZoomAnchor = false;
-        _pendingZoomDisplayMode = PageDisplayMode.SinglePage;
-        _pendingZoomPageNumber = null;
-        _pendingZoomUsesSinglePage = false;
-        _pendingZoomLocalPoint = default;
-        _pendingZoomMousePosition = default;
-        _pendingZoomContentPosition = default;
-        _pendingZoomPreviousScale = 1.0;
+        PageStack?.UpdateViewport();
+        _isContinuousScrollSyncChangingPage = false;
     }
 
     private static ContinuousPageSurface? FindContinuousPageSurfaceAncestor(DependencyObject? source)
@@ -1610,8 +1507,7 @@ public partial class PdfWorkspace : UserControl
     }
 
     /// <summary>
-    /// 缩放滚动同步抑制的拖尾结束：缩放停手后（空闲队列）才放开页码同步，
-    /// 并补跑一次视口同步，保证缩放结束后当前页仍与视口一致。
+    /// 等布局产生的滚动事件处理完毕，再允许用户滚动更新页码。
     /// </summary>
     private void ScheduleZoomScrollSyncEnd()
     {
@@ -1620,7 +1516,7 @@ public partial class PdfWorkspace : UserControl
             new Action(() =>
             {
                 _zoomScrollSyncResetOperation = null;
-                if (_isPinchZooming)
+                if (_isPinchZooming || _hasPendingZoomAnchor)
                 {
                     // 双指缩放仍在进行：保持页码同步抑制，结束后由 EndPagePinch 解除。
                     return;
@@ -1682,6 +1578,7 @@ public partial class PdfWorkspace : UserControl
 
     private void PageScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        PageStack?.UpdateViewport();
         // 缩放期间的偏移/尺寸变化不是用户滚动，绝不允许触发当前页重算——
         // 那会在缩放中途把当前页切走（视图跳到别的页）并清空当前页位图（白闪）。
         if (_viewModel is null || _isSyncingContinuousCurrentPage ||
@@ -1742,38 +1639,9 @@ public partial class PdfWorkspace : UserControl
         }
 
         var viewportCenter = PageScrollViewer.VerticalOffset + (PageScrollViewer.ViewportHeight * 0.5);
-        var bestPageNumber = 0;
-        var bestDistance = double.MaxValue;
-
-        // 只遍历已实页容器：滚动帧不再递归整棵视觉树。
-        // IsLoaded 过滤可兜住虚拟化回收与注销事件之间的短暂窗口。
-        foreach (var container in _realizedContinuousSurfaces)
-        {
-            if (!container.IsLoaded ||
-                container.ActualHeight <= 0 ||
-                container.DataContext is not ContinuousPageItemViewModel item)
-            {
-                continue;
-            }
-
-            Point topLeft;
-            try
-            {
-                topLeft = container.TransformToAncestor(PageScrollViewer).Transform(new Point(0, 0));
-            }
-            catch (InvalidOperationException)
-            {
-                continue;
-            }
-
-            var pageCenter = PageScrollViewer.VerticalOffset + topLeft.Y + (container.ActualHeight * 0.5);
-            var distance = Math.Abs(pageCenter - viewportCenter);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestPageNumber = item.PageNumber;
-            }
-        }
+        // Absolute page offsets are valid even during a scrollbar jump, before
+        // the recycled containers have received their new DataContext.
+        var bestPageNumber = PageStack?.PageAt(viewportCenter) ?? 0;
 
         if (bestPageNumber > 0 && bestPageNumber != _viewModel.CurrentPageNumber)
         {
@@ -1781,7 +1649,6 @@ public partial class PdfWorkspace : UserControl
             {
                 _isContinuousScrollSyncChangingPage = true;
                 _viewModel.SelectPage(bestPageNumber);
-                _viewModel.RefreshContinuousPagesAroundCurrent();
             }
             finally
             {
@@ -1824,31 +1691,41 @@ public partial class PdfWorkspace : UserControl
             System.Windows.Threading.DispatcherPriority.Input);
     }
 
-    private void ScrollContinuousPageIntoView(int pageNumber)
+    private void CancelPageNavigation()
     {
-        if (_viewModel is null || _isScrollingContinuousIntoView || pageNumber < 1)
-        {
-            return;
-        }
+        _continuousNavigation?.Abort();
+        _continuousNavigation = null;
+        _isScrollingContinuousIntoView = false;
+    }
 
-        var target = FindContinuousPageSurface(pageNumber);
-        if (target is null)
-        {
-            return;
-        }
+    private void QueueCurrentPageNavigation()
+    {
+        if (!IsLoaded || _viewModel is not { IsContinuousPageMode: true, CurrentPageNumber: > 0 }) return;
 
-        try
+        CancelPageNavigation();
+        _smoothScroll?.Stop();
+        _continuousSyncOperation?.Abort();
+        _continuousSyncOperation = null;
+        _isScrollingContinuousIntoView = true;
+        // Wait for the ItemsControl to receive its new rows and finish measuring.
+        // This coalesces successive thumbnail clicks and mode switches.
+        _continuousNavigation = Dispatcher.InvokeAsync(() =>
         {
-            _smoothScroll?.Stop();
-            _isScrollingContinuousIntoView = true;
-            var topLeft = target.TransformToAncestor(PageScrollViewer).Transform(new Point(0, 0));
-            var targetOffset = PageScrollViewer.VerticalOffset + topLeft.Y - 12;
-            PageScrollViewer.ScrollToVerticalOffset(Math.Max(0, targetOffset));
-        }
-        finally
-        {
-            _isScrollingContinuousIntoView = false;
-        }
+            if (_viewModel is not { IsContinuousPageMode: true } editor ||
+                PageStack?.GetPageOffset(editor.CurrentPageNumber) is not double top)
+            {
+                CancelPageNavigation();
+                return;
+            }
+
+            PageScrollViewer.ScrollToVerticalOffset(Math.Max(0, top - 4));
+            _continuousNavigation = Dispatcher.InvokeAsync(() =>
+            {
+                _continuousNavigation = null;
+                _isScrollingContinuousIntoView = false;
+                PageStack?.UpdateViewport();
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
@@ -1930,6 +1807,7 @@ public partial class PdfWorkspace : UserControl
 
     private async Task HandlePageStagePointerDownAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        var request = ++_pointerRequest;
         if (_viewModel is null)
         {
             return;
@@ -2111,6 +1989,8 @@ public partial class PdfWorkspace : UserControl
             var hasSelectableText = false;
             if (_viewModel.CurrentPageHasNativeText)
             {
+                var editor = _viewModel;
+                var pageNumber = editor.CurrentPageNumber;
                 try
                 {
                     hasSelectableText = await _viewModel.HasTextAtAsync(
@@ -2121,6 +2001,11 @@ public partial class PdfWorkspace : UserControl
                 {
                     hasSelectableText = false;
                 }
+
+                // A cold text probe can finish after mouse-up or navigation.
+                if (_pointerRequest != request || Mouse.LeftButton != MouseButtonState.Pressed ||
+                    !IsLoaded || !ReferenceEquals(editor, _viewModel) ||
+                    editor.InputTool != EditorToolKind.Select || editor.CurrentPageNumber != pageNumber) return;
             }
 
             if (!hasSelectableText)
@@ -2242,7 +2127,7 @@ public partial class PdfWorkspace : UserControl
         UpdateCommentHoverPreview(position);
         HandlePageStagePointerMove(position, null, e);
 
-        if (!e.Handled)
+        if (!e.Handled && _viewModel?.InputTool == EditorToolKind.Select)
         {
             _ = UpdateSelectableTextCursorAsync(position);
         }
@@ -2567,7 +2452,10 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        UpdateCommentHoverPreview(e.GetPosition(PageStage));
+        if (_viewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(PageStage));
+        }
     }
 
     private void PageStage_StylusLeave(object sender, StylusEventArgs e)
@@ -2721,6 +2609,7 @@ public partial class PdfWorkspace : UserControl
 
     private async Task HandlePageStagePointerUpAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        _pointerRequest++;
         if (_isMouseErasing)
         {
             EndMouseEraser();

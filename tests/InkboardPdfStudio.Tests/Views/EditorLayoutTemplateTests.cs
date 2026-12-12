@@ -11,7 +11,7 @@ public static class EditorLayoutTemplateTests
         EditorLayout_ThumbnailCards_ShouldKeepCurrentPageBadge();
         EditorLayout_ThumbnailCards_ShouldBindRealPreviewImage();
         EditorLayout_ThumbnailCards_ShouldExposeLayerRenameActions();
-        EditorLayout_ShouldExposeSidebarCloseAndReplacementStrategy();
+        EditorLayout_ShouldExposeSidebarCloseButtons();
         EditorLayout_ShouldRemoveTheBottomContentGap();
         EditorLayout_ShouldRouteUndoAndRedoThroughTheWorkspace();
         EditorLayout_ShouldRouteSelectionShortcutsThroughTheActiveWorkspace();
@@ -273,22 +273,22 @@ public static class EditorLayoutTemplateTests
             "Layer thumbnail controls should switch between display and rename states.");
     }
 
-    private static void EditorLayout_ShouldExposeSidebarCloseAndReplacementStrategy()
+    private static void EditorLayout_ShouldExposeSidebarCloseButtons()
     {
         var document = LoadEditorLayoutDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         TestAssert.True(
-            document.Descendants(ns + "Button").Any(button => (string?)button.Attribute("ToolTip") == "关闭页面缩略图"),
+            document.Descendants(ns + "Button").Any(button =>
+                (string?)button.Attribute("ToolTip") == "关闭页面缩略图" &&
+                (string?)button.Attribute("Command") == "{Binding ToggleThumbnailSidebarCommand}"),
             "The page thumbnail sidebar should expose a close button.");
 
         TestAssert.True(
-            document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "页面缩略图已关闭，图层页暂代此位置。"),
-            "The layer sidebar should explain its replacement role after page thumbnails are closed.");
-
-        TestAssert.True(
-            document.Descendants(ns + "Border").Any(border => (string?)border.Attribute("Style") == "{StaticResource LayerSidebarVisibilityStyle}"),
-            "The layer sidebar should use the dedicated persistent sidebar style.");
+            document.Descendants(ns + "Button").Any(button =>
+                (string?)button.Attribute("ToolTip") == "关闭图层页" &&
+                (string?)button.Attribute("Command") == "{Binding CloseLayerPanelCommand}"),
+            "The layer sidebar should expose a close button.");
     }
 
     private static void EditorLayout_ShouldRemoveTheBottomContentGap()

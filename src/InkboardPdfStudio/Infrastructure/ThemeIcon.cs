@@ -7,9 +7,7 @@ using System.Windows.Media.Imaging;
 namespace InkboardPdfStudio.Infrastructure;
 
 /// <summary>
-/// 主题感知的 PNG 图标：暗色模式下把深色字形按通道反相（保留 alpha）成浅色字形，
-/// 浅色模式还原原图。按（资源名, 是否暗色）缓存，主题切换时自动重解算。
-/// 仅影响显示，不改动资源文件。
+/// 优先显示高分辨率的主题矢量图标，其他资源沿用原始 PNG 和深色反相逻辑。
 /// </summary>
 public static class ThemeIcon
 {
@@ -116,7 +114,7 @@ public static class ThemeIcon
         image.Source = Resolve(asset!, ThemeManager.Shared.IsDark);
     }
 
-    /// <summary>解析并缓存图标；暗色下反相 RGB（保留 alpha）。</summary>
+    /// <summary>解析并缓存冻结的图标。主题变化时按明暗分别命中缓存。</summary>
     public static ImageSource Resolve(string asset, bool isDark)
     {
         if (Cache.TryGetValue((asset, isDark), out var cached))
@@ -124,11 +122,14 @@ public static class ThemeIcon
             return cached;
         }
 
-        var original = new BitmapImage(new Uri($"pack://application:,,,/assets/{asset}", UriKind.Absolute));
-        ImageSource result = original;
-        if (isDark)
+        var ink = ThemeManager.Shared.IsDark == isDark
+            ? Application.Current?.TryFindResource("AppTextBrush") as SolidColorBrush
+            : null;
+        ImageSource? result = RibbonGlyph.Create(asset, ink ?? (isDark ? Brushes.WhiteSmoke : Brushes.MidnightBlue));
+        if (result is null)
         {
-            result = InvertRgb(original);
+            var original = new BitmapImage(new Uri($"pack://application:,,,/assets/{asset}", UriKind.Absolute));
+            result = isDark ? InvertRgb(original) : original;
         }
 
         if (result.CanFreeze)

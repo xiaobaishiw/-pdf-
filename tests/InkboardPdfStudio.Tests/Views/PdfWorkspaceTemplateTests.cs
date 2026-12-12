@@ -39,7 +39,7 @@ public static class PdfWorkspaceTemplateTests
         PdfWorkspace_ShouldCachePagesDuringSmoothScrollAndTrackRealizedSurfaces();
     }
 
-    private static XDocument LoadPdfWorkspaceDocument()
+    private static XDocument LoadPdfWorkspaceDocument(string file = "PdfWorkspace.xaml")
     {
         var workspacePath = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -52,7 +52,7 @@ public static class PdfWorkspaceTemplateTests
             "InkboardPdfStudio",
             "Views",
             "Controls",
-            "PdfWorkspace.xaml"));
+            file));
 
         return XDocument.Load(workspacePath);
     }
@@ -66,9 +66,26 @@ public static class PdfWorkspaceTemplateTests
             !document.Descendants().Any(element => element.Name.LocalName.Contains("WebView2", StringComparison.OrdinalIgnoreCase)),
             "The PDF workspace should not keep the WebView2 control.");
 
-        TestAssert.True(
-            document.Descendants(ns + "Image").Any(image => (string?)image.Attribute("Source") == "{Binding CurrentPageImage}"),
-            "The PDF workspace should bind the central page display to the rendered page image.");
+        void CheckImage(XDocument view, string full, string preview)
+        {
+            XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+            var image = view.Descendants(ns + "Image").Single(e => (string?)e.Attribute(x + "Name") == "PageImage");
+            var style = image.Descendants(ns + "Style").Single();
+            // A local Source would override the style, even while it is null.
+            TestAssert.True(image.Attribute("Source") is null);
+            TestAssert.True(style.Elements(ns + "Setter").Any(e =>
+                (string?)e.Attribute("Property") == "Source" && (string?)e.Attribute("Value") == full),
+                "The full-resolution page image should be the normal source.");
+            var pending = style.Descendants(ns + "DataTrigger").Single(e =>
+                (string?)e.Attribute("Binding") == full && (string?)e.Attribute("Value") == "{x:Null}");
+            TestAssert.True(pending.Elements(ns + "Setter").Any(e =>
+                (string?)e.Attribute("Property") == "Source" && (string?)e.Attribute("Value") == preview),
+                "Only a preview belonging to this generation can be used while waiting for the page.");
+        }
+
+        CheckImage(document, "{Binding CurrentPageImage}", "{Binding CurrentPageThumbnail.RenderedPreview}");
+        CheckImage(LoadPdfWorkspaceDocument("ContinuousPageSurface.xaml"),
+            "{Binding PageImage}", "{Binding Thumbnail.RenderedPreview}");
     }
 
     private static void PdfWorkspace_ShouldExposeAFixedFloatingPager()
@@ -797,6 +814,10 @@ public static class PdfWorkspaceTemplateTests
         TestAssert.True(
             !source[syncStart..syncEnd].Contains("SyncContinuousCurrentPageFromViewport", StringComparison.Ordinal),
             "Zooming must not re-derive the current page after the gesture, because that refreshes the page window and re-aligns the viewport.");
+
+        TestAssert.True(
+            source.Contains("DispatcherPriority.DataBind, new Action(ApplyPendingZoomAnchor)", StringComparison.Ordinal),
+            "Zoom compensation must precede a render already queued by the page size change.");
 
         TestAssert.True(
             source.Contains("for (var pass = 0; pass < 2; pass++)", StringComparison.Ordinal),

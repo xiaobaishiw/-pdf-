@@ -75,7 +75,7 @@
                 </DrawingGroup>
             </DrawingBrush.Drawing>
         </DrawingBrush>
-        <Style x:Key="AppearanceTriggerButton" TargetType="Button">
+        <Style x:Key="AppearanceTriggerButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
             <Setter Property="Margin" Value="12,0,0,0" />
             <Setter Property="Padding" Value="9,4" />
             <Setter Property="Background" Value="{DynamicResource AppInputSurfaceBrush}" />
@@ -86,7 +86,7 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style x:Key="AppearanceOptionButton" TargetType="Button">
+        <Style x:Key="AppearanceOptionButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
             <Setter Property="MinWidth" Value="92" />
             <Setter Property="Margin" Value="0,0,8,8" />
             <Setter Property="Padding" Value="10,8" />
@@ -97,7 +97,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style x:Key="AppearanceColorButton" TargetType="Button">
+        <Style x:Key="AppearanceColorButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
             <Setter Property="Width" Value="42" />
             <Setter Property="Height" Value="32" />
             <Setter Property="Margin" Value="0,0,8,0" />
@@ -163,10 +163,8 @@
                       LostTouchCapture="Viewport_LostTouchCapture"
                       LostMouseCapture="Viewport_LostMouseCapture"
                       ScrollChanged="Viewport_ScrollChanged">
-            <!-- WorldExtent 以“画布×缩放”作为滚动范围；World 用 RenderTransform 缩放，
-                 缩放时不再触发整棵画布视觉树的重新布局（旧 LayoutTransform 是缩放卡顿、
-                 帧间闪白的来源）。 -->
-            <Grid x:Name="WorldExtent">
+            <!-- Canvas 保留纸面原始布局尺寸，滚动范围另算。Grid 会在 RenderTransform 缩小前先裁一次。 -->
+            <Canvas x:Name="WorldExtent" Background="Transparent">
                 <Grid x:Name="World"
                   Width="{Binding WhiteboardCanvasWidth}"
                   Height="{Binding WhiteboardCanvasHeight}"
@@ -286,6 +284,11 @@
                                            HorizontalAlignment="Left"
                                            VerticalAlignment="Top"
                                            Panel.ZIndex="10" />
+
+                <!-- 移动期间只替换墨迹的显示。原 InkCanvas 保持命中测试，落笔前立即恢复。 -->
+                <Image x:Name="InkPreview" IsHitTestVisible="False" Panel.ZIndex="10"
+                       Opacity="0" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear"
+                       Width="{Binding WhiteboardCanvasWidth}" Height="{Binding WhiteboardCanvasHeight}" />
 
                 <Canvas IsHitTestVisible="False" Panel.ZIndex="15">
                     <ItemsControl ItemsSource="{Binding CurrentPageShapeAnnotations}">
@@ -423,7 +426,7 @@
                                                       Command="{Binding DataContext.OpenCommentSettingsCommand, Source={x:Reference Root}}" />
                                             <MenuItem Header="删除批注"
                                                       Tag="DeleteComment"
-                                                      Foreground="#B42318"
+                                                      Foreground="{DynamicResource AppDangerBrush}"
                                                       Command="{Binding DataContext.RequestDeleteCommentCommand, Source={x:Reference Root}}"
                                                       CommandParameter="{Binding}" />
                                         </ContextMenu>
@@ -521,7 +524,7 @@
                               IsHitTestVisible="False" />
                 </Canvas>
             </Grid>
-            </Grid>
+            </Canvas>
         </ScrollViewer>
 
         <!-- 笔尖高亮：屏幕空间覆盖层（世界之外）。不参与白板滚动/缩放，
@@ -545,16 +548,18 @@
         </Grid>
 
         <Border HorizontalAlignment="Left" VerticalAlignment="Top"
-                Margin="18" Padding="14,9" CornerRadius="14"
-                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2">
+                Margin="18" Padding="12,7" CornerRadius="11"
+                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
             <StackPanel Orientation="Horizontal">
-                <Ellipse Width="8" Height="8" Fill="#C94A4A" Margin="0,0,9,0" />
-                <TextBlock Text="无限白板" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+                <Path Stroke="{DynamicResource AppLinkBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
+                      Data="M1,2 H17 V14 H1 Z M6,17 H12 M9,14 V17 M4,10 L7,7 10,10 14,6"
+                      Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock Text="无限白板" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                 <Button Content="背景与样式"
                         ToolTip="选择背景颜色和样式"
                         Style="{StaticResource AppearanceTriggerButton}"
                         Command="{Binding ToggleWhiteboardAppearancePickerCommand}" />
-                <TextBlock Text="  ·  拖动/空格平移  ·  中键套索  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放"
+                <TextBlock Text="空格拖动平移  ·  中键套索  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放" VerticalAlignment="Center"
                            Foreground="{DynamicResource AppMutedTextBrush}" Margin="8,0,0,0" />
             </StackPanel>
         </Border>
@@ -607,17 +612,16 @@
         </Border>
 
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Margin="18" Padding="8" CornerRadius="16"
-                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2">
+                Margin="20" Style="{StaticResource ViewportPanel}">
             <StackPanel Orientation="Horizontal">
-                <Button Content="−" Width="36" Height="32" Command="{Binding ZoomOutCommand}" />
-                <TextBlock Text="{Binding WhiteboardZoomDisplay}" Width="62"
+                <Button Content="−" Style="{StaticResource ViewportButton}" ToolTip="缩小" AutomationProperties.Name="缩小" Command="{Binding ZoomOutCommand}" />
+                <TextBlock Text="{Binding WhiteboardZoomDisplay}" Width="64" FontSize="13" Foreground="{DynamicResource AppTextBrush}"
                            TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <Button Content="+" Width="36" Height="32" Command="{Binding ZoomInCommand}" />
-                <Button Content="定位内容" Margin="8,0,0,0" Padding="12,0"
+                <Button Content="+" Style="{StaticResource ViewportButton}" ToolTip="放大" AutomationProperties.Name="放大" Command="{Binding ZoomInCommand}" />
+                <Button Content="定位内容" Style="{StaticResource CommandButton}" Margin="4,0,0,0" Padding="10,0"
                         ToolTip="回到已有笔迹、图形、图片和便签的范围"
                         Click="FocusContent_Click" />
-                <Button Content="回到原点" Margin="8,0,0,0" Padding="12,0"
+                <Button Content="回到原点" Style="{StaticResource CommandButton}" Margin="4,0,0,0" Padding="10,0"
                         Command="{Binding ResetZoomCommand}" />
             </StackPanel>
         </Border>

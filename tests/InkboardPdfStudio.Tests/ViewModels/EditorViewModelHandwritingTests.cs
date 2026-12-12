@@ -41,6 +41,7 @@ public static class EditorViewModelHandwritingTests
         WhiteboardCanvas_ShouldGrowFromContentAndClampBlankPanning();
         WhiteboardExpansionRestrictions_ShouldApplyPerDirectionAndUpdateLive();
         WhiteboardBackgroundOrigin_ShouldFollowEdgeExpansionAndPersist();
+        WhiteboardGrowth_ShouldPreserveInkGeometryAndPenData();
         WhiteboardShapeCreation_ShouldUseWorldCoordinatesWithoutExpandingCanvas();
         WhiteboardComments_ShouldCreateTextAndLayerAnnotationsInWorldCoordinates();
         EmbeddedLayers_ShouldPersistIndependentInkAndComments();
@@ -843,15 +844,11 @@ public static class EditorViewModelHandwritingTests
             var constrained = viewModel.ConstrainWhiteboardViewportCenter(new Point(100_000, 100_000), new Size(1_000, 700));
 
             TestAssert.True(viewModel.WhiteboardCanvasWidth > initialWidth);
-            // 空白平移依旧被钳制在画布附近（不允许跑进无限空白），但允许视口悬出
-            // 画布一个视口范围：这是贴边缩放锚定必需的余量（ConstrainWhiteboardViewportCenter
-            // 的 slack）。若钳回画布内，贴边缩放结束后的视口会被强行拉回、内容表现为
-            // 突然整体移位——即“缩放到阈值后内容移位”的来源。
-            TestAssert.True(constrained.X < 10_000);
-            TestAssert.True(constrained.X <= viewModel.WhiteboardCanvasWidth - 500 + 1_000 + 0.001);
-            TestAssert.True(constrained.X >= 500 - 1_000 - 0.001);
-            TestAssert.True(constrained.Y <= viewModel.WhiteboardCanvasHeight - 350 + 700 + 0.001);
-            TestAssert.True(constrained.Y >= 350 - 700 - 0.001);
+            // 在最大偏移处至少保留八分之一视口的纸面，缩到很小时则保留整张纸。
+            TestAssert.Equal(viewModel.WhiteboardCanvasWidth + 375, constrained.X);
+            TestAssert.Equal(viewModel.WhiteboardCanvasHeight + 262.5, constrained.Y);
+            var farLeft = viewModel.ConstrainWhiteboardViewportCenter(new Point(-100_000, -100_000), new Size(1_000, 700));
+            TestAssert.Equal(new Point(-375, -262.5), farLeft);
         }
         finally
         {
@@ -961,6 +958,91 @@ public static class EditorViewModelHandwritingTests
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
+    }
+
+    private static void WhiteboardGrowth_ShouldPreserveInkGeometryAndPenData()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-translation-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "drawing.inkboard");
+        try
+        {
+            var service = new WhiteboardDocumentService();
+            var recovery = new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), service);
+            service.Create(path);
+            var board = CreateWhiteboardViewModel(service, recovery);
+            board.OpenDocument(path);
+            var authored = new Guid("4cdc735c-61da-4e20-9e87-869e08975487");
+            var ink = new Stroke(new StylusPointCollection(Enumerable.Range(0, 64)
+                .Select(i => new StylusPoint(20 + i * 2, 60 + Math.Sin(i / 6d) * 23, .2f + .01f * i))))
+            {
+                DrawingAttributes = new DrawingAttributes { Color = Colors.DarkBlue, Width = 5, Height = 4, FitToCurve = true },
+            };
+            ink.AddPropertyData(authored, 1234);
+            var marker = ink.Clone();
+            marker.DrawingAttributes.IsHighlighter = true;
+            marker.DrawingAttributes.Color = Colors.Gold;
+            board.CurrentPageInkStrokes.Add(ink);
+            board.CurrentPageInkStrokes.Add(marker);
+            board.SaveDocument();
+
+            var loaded = CreateWhiteboardViewModel(service, recovery);
+            loaded.OpenDocument(path);
+            var actual = loaded.CurrentPageInkStrokes[0];
+            var expected = new Stroke(actual.StylusPoints.Clone(), actual.DrawingAttributes.Clone());
+            var initial = actual.StylusPoints[0];
+            var delta = WhiteboardDocument.ExtensionChunk;
+            for (int i = 1; i <= 3; i++)
+            {
+                TestAssert.True(loaded.GrowWhiteboardToBoundsIfNeeded(new Rect(12, 12, 80, 40)));
+                var translation = Matrix.Identity;
+                translation.Translate(delta, delta);
+                expected.Transform(translation, false);
+                TestAssert.True(Math.Abs(expected.GetBounds().Left - actual.GetBounds().Left) < 0.01);
+                TestAssert.True(actual.HitTest((Point)actual.StylusPoints[12], 6), "Translated ink must remain erasable.");
+                TestAssert.True(Math.Abs(actual.StylusPoints[0].X - initial.X - i * delta) < 0.01);
+                TestAssert.Equal(initial.PressureFactor, actual.StylusPoints[0].PressureFactor);
+                TestAssert.True(RenderStroke(expected, i * delta).SequenceEqual(RenderStroke(actual, i * delta)),
+                    "The shifted cached outline should match WPF's native pen rendering.");
+            }
+            TestAssert.Equal(1234, (int)actual.GetPropertyData(authored));
+            TestAssert.True(loaded.CurrentPageInkStrokes[1].DrawingAttributes.IsHighlighter);
+            actual.DrawingAttributes.Width = expected.DrawingAttributes.Width = 9;
+            actual.DrawingAttributes.Color = expected.DrawingAttributes.Color = Colors.Red;
+            actual.StylusPoints[8] = expected.StylusPoints[8] = new StylusPoint(3 * delta + 35, 3 * delta + 30, .75f);
+            TestAssert.True(RenderStroke(expected, 3 * delta).SequenceEqual(RenderStroke(actual, 3 * delta)),
+                "Editing points, thickness or color must invalidate the translated outline.");
+            loaded.MarkCurrentPageInkEdited();
+            loaded.SaveDocument();
+            var reopened = CreateWhiteboardViewModel(service, recovery);
+            reopened.OpenDocument(path);
+            var restored = reopened.CurrentPageInkStrokes[0];
+            TestAssert.Equal(2, reopened.CurrentPageInkStrokes.Count);
+            TestAssert.Equal(1234, (int)restored.GetPropertyData(authored));
+            TestAssert.Equal(Colors.Red, restored.DrawingAttributes.Color);
+            TestAssert.True(Math.Abs(restored.StylusPoints[8].X - actual.StylusPoints[8].X) < .05);
+            TestAssert.True(Math.Abs(restored.StylusPoints[8].PressureFactor - .75f) < .01);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    private static byte[] RenderStroke(Stroke stroke, double offset)
+    {
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            context.PushTransform(new TranslateTransform(-offset, -offset));
+            stroke.Draw(context);
+            context.Pop();
+        }
+        var image = new RenderTargetBitmap(180, 128, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        var pixels = new byte[180 * 128 * 4];
+        image.CopyPixels(pixels, 180 * 4, 0);
+        TestAssert.True(pixels.Any(value => value != 0), "Expected a visible ink outline.");
+        return pixels;
     }
 
     private static void WhiteboardBackgroundOrigin_ShouldFollowEdgeExpansionAndPersist()

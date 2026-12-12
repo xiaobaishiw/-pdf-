@@ -140,8 +140,9 @@
                IsOpen="{Binding IsFullscreenToolbarExpanded, Mode=OneWay}"
                StaysOpen="False">
             <Grid Width="{Binding ActualWidth, ElementName=PopupAnchor}">
-                <Border Margin="0,8,0,0"
-                        HorizontalAlignment="Center"
+                <!-- Keep the tab targets stationary when a shorter command group is selected. -->
+                <Border Margin="0,8,0,0" Padding="4"
+                        HorizontalAlignment="Stretch" MaxWidth="900"
                         Style="{DynamicResource GlassCard}"
                         Effect="{DynamicResource FloatingShadow}">
                     <controls:RibbonToolbar DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"

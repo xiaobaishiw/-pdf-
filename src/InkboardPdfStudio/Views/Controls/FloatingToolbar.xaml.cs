@@ -18,6 +18,16 @@ public partial class FloatingToolbar : UserControl
     private const double CompactContentChromeHeight = 36;
     private static readonly Thickness ZeroThickness = new(0);
 
+    public static readonly DependencyProperty IsWhiteboardProperty =
+        DependencyProperty.Register(nameof(IsWhiteboard), typeof(bool), typeof(FloatingToolbar),
+            new FrameworkPropertyMetadata(false, OnLayoutPropertyChanged));
+
+    public bool IsWhiteboard
+    {
+        get => (bool)GetValue(IsWhiteboardProperty);
+        set => SetValue(IsWhiteboardProperty, value);
+    }
+
     public static readonly DependencyProperty OrientationProperty =
         DependencyProperty.Register(
             nameof(Orientation),
@@ -103,7 +113,6 @@ public partial class FloatingToolbar : UserControl
             new PropertyMetadata(double.PositiveInfinity));
 
     private FrameworkElement? _layoutHost;
-    private bool _isUpdatingDockState;
     private readonly TranslateTransform _dockTransform = new();
 
     public FloatingToolbar()
@@ -270,46 +279,10 @@ public partial class FloatingToolbar : UserControl
             IsCompactDensity = compactDensity;
         }
 
-        UpdateViewportCaps(host);
-
         var marginInset = compactDensity ? 8 : FloatingEdgeMargin;
-        var toolbarSize = GetToolbarSize(host);
-        var toolbarWidth = toolbarSize.Width;
-        var toolbarHeight = toolbarSize.Height;
-
-        var verticalLimit = Math.Max(0, host.ActualHeight - (marginInset * 2) - toolbarHeight);
-        var horizontalLimit = Math.Max(0, host.ActualWidth - (marginInset * 2) - toolbarWidth);
-        var minX = marginInset;
-        var minY = marginInset;
-        var maxX = Math.Max(marginInset, host.ActualWidth - marginInset - toolbarWidth);
-        var maxY = Math.Max(marginInset, host.ActualHeight - marginInset - toolbarHeight);
-        var clampedOffset = DockState.Offset;
-        var targetX = minX;
-        var targetY = minY;
-
-        switch (DockState.Edge)
-        {
-            case ToolbarDockEdge.Left:
-                clampedOffset = Math.Clamp(DockState.Offset, 0, verticalLimit);
-                targetX = minX;
-                targetY = minY + clampedOffset;
-                break;
-            case ToolbarDockEdge.Right:
-                clampedOffset = Math.Clamp(DockState.Offset, 0, verticalLimit);
-                targetX = maxX;
-                targetY = minY + clampedOffset;
-                break;
-            case ToolbarDockEdge.Top:
-                clampedOffset = Math.Clamp(DockState.Offset, 0, horizontalLimit);
-                targetX = minX + clampedOffset;
-                targetY = minY;
-                break;
-            default:
-                clampedOffset = Math.Clamp(DockState.Offset, 0, horizontalLimit);
-                targetX = minX + clampedOffset;
-                targetY = maxY;
-                break;
-        }
+        var bounds = ToolbarDockMath.AvailableBounds(host.RenderSize, DockState.Edge, IsWhiteboard, marginInset);
+        UpdateViewportCaps(bounds);
+        var target = ToolbarDockMath.Place(DockState, bounds, GetToolbarSize(host), marginInset);
 
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
@@ -318,16 +291,9 @@ public partial class FloatingToolbar : UserControl
             Margin = ZeroThickness;
         }
 
-        _dockTransform.X = Math.Clamp(targetX, minX, maxX);
-        _dockTransform.Y = Math.Clamp(targetY, minY, maxY);
-
-        if (!_isUpdatingDockState && Math.Abs(clampedOffset - DockState.Offset) > 0.5)
-        {
-            _isUpdatingDockState = true;
-            DockState = DockState with { Offset = clampedOffset };
-            _isUpdatingDockState = false;
-        }
-
+        // Preserve the user's dock offset when the window temporarily shrinks.
+        _dockTransform.X = target.X;
+        _dockTransform.Y = target.Y;
         UpdateSettingsPopupPlacement();
 
     }
@@ -370,20 +336,19 @@ public partial class FloatingToolbar : UserControl
         SettingsPopup.VerticalOffset = DockState.Edge is ToolbarDockEdge.Top ? 10 : DockState.Edge is ToolbarDockEdge.Bottom ? -10 : 0;
     }
 
-    private void UpdateViewportCaps(FrameworkElement host)
+    private void UpdateViewportCaps(Rect bounds)
     {
-        var marginInset = IsCompactDensity ? 8 : FloatingEdgeMargin;
         var compactChromeHeight = IsCompactDensity ? CompactContentChromeHeight : NormalContentChromeHeight;
 
         if (Orientation == ToolbarOrientation.Vertical)
         {
-            ToolbarMaxContentHeight = Math.Max(84, host.ActualHeight - (marginInset * 2) - compactChromeHeight);
+            ToolbarMaxContentHeight = Math.Max(84, bounds.Height - compactChromeHeight);
             ToolbarMaxContentWidth = double.PositiveInfinity;
         }
         else
         {
             ToolbarMaxContentHeight = double.PositiveInfinity;
-            ToolbarMaxContentWidth = Math.Max(180, host.ActualWidth - (marginInset * 2) - 24);
+            ToolbarMaxContentWidth = Math.Max(180, bounds.Width - 24);
         }
     }
 

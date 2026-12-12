@@ -33,15 +33,8 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Width="480"
-            MaxHeight="600"
-            Padding="20"
-            DataContext="{Binding EditorViewModel.PenSettings, ElementName=Root}"
-            Background="{DynamicResource AppSurfaceElevatedBrush}"
-            BorderBrush="{DynamicResource AppBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="18"
-            SnapsToDevicePixels="True">
+    <Border Width="568" MaxHeight="620" Style="{DynamicResource RibbonDialogSurface}"
+            DataContext="{Binding EditorViewModel.PenSettings, ElementName=Root}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -52,43 +45,17 @@
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="🖊"
-                               FontSize="17"
-                               Margin="0,0,8,0"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource AppTextBrush}" />
-                    <TextBlock Text="数位笔按键设置"
-                               FontSize="18"
-                               FontWeight="SemiBold"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource AppTextBrush}" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image motion:ThemeIcon.Asset="pen-buttons" Width="22" Height="22" Margin="0,0,10,0" />
+                    <TextBlock Text="数位笔按键设置" Style="{DynamicResource RibbonDialogTitle}" />
                 </StackPanel>
-                <Button x:Name="PenSettingsCloseButton"
-                        Grid.Column="1"
-                        Width="32"
-                        Height="32"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Cursor="Hand"
-                        Content="✕"
-                        FontSize="14"
-                        ToolTip="关闭（Esc）"
-                        Foreground="{DynamicResource AppMutedTextBrush}"
-                        Click="CloseButton_Click" />
+                <Button x:Name="PenSettingsCloseButton" Style="{DynamicResource RibbonDialogClose}"
+                        ToolTip="关闭 (Esc)" Click="CloseButton_Click" />
             </Grid>
 
-            <TextBlock Grid.Row="1"
-                       Margin="0,8,0,0"
-                       FontSize="12"
-                       TextWrapping="Wrap"
+            <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12" LineHeight="18" TextWrapping="Wrap"
                        Foreground="{DynamicResource AppMutedTextBrush}"
-                       Text="这是软件自带的通用数位板输入层：把笔靠近屏幕，按下笔上的任意按键，它就会出现在下面的列表里；为每个按键选择动作后立即生效并自动保存，不需要厂商驱动提供可绑定项。如果某个按键始终不出现，请在厂商驱动里把该键改成任意功能（如“右键单击”）后再试——设为“无”的按键可能被驱动完全隐藏。Voidlink 绘图包的“双击/轻捏快捷键”可映射为 F13（切换橡皮擦）和 F14（打开当前工具设置）；也可以先在 Voidlink 里设成任意组合键，再点下面的“按下捕获”让本软件记住同一组合。" />
+                       Text="将笔靠近屏幕，按下侧键或笔尖，然后在列表中选择动作。更改立即生效并自动保存。若按键没有出现，请先在驱动中分配任意功能，如右键单击。&#x0a;Voidlink 双击可设为 F13（切换橡皮擦），轻捏可设为 F14（打开工具设置）。也可以选择「按下捕获」来记录自定义组合键。" />
 
             <Border Grid.Row="2"
                     Margin="0,12,0,10"
@@ -111,18 +78,18 @@
                                    Foreground="{DynamicResource AppTextBrush}" />
                     </StackPanel>
                     <TextBlock Margin="0,5,0,0"
-                               FontSize="11"
+                               FontSize="12"
                                FontWeight="SemiBold"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppTextBrush}"
                                Text="{Binding LastExecutionDisplayText}" />
                     <TextBlock Margin="0,7,0,0"
-                               FontSize="11"
+                               FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppTextBrush}"
                                Text="{Binding InputDiagnosticsDisplayText}" />
                     <TextBlock Margin="0,5,0,0"
-                               FontSize="11"
+                               FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppMutedTextBrush}"
                                Text="{Binding LastRawInputDisplay}" />
@@ -135,22 +102,17 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0"
                                    Text="双击快捷键："
-                                   FontSize="11"
+                                   FontSize="12"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppMutedTextBrush}" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding DoubleTapShortcutDisplay}"
-                                   FontSize="11"
+                                   FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppTextBrush}" />
-                        <Button x:Name="PenDoubleTapShortcutButton"
-                                Grid.Column="2"
-                                Padding="8,4"
-                                Background="{DynamicResource AppInputSurfaceBrush}"
-                                BorderBrush="{DynamicResource AppBorderBrush}"
-                                BorderThickness="1"
-                                Content="按下捕获"
+                        <Button x:Name="PenDoubleTapShortcutButton" Grid.Column="2" Content="按下捕获"
+                                AutomationProperties.Name="捕获双击快捷键" Style="{DynamicResource RibbonDialogButton}"
                                 Click="CaptureDoubleTapShortcutButton_Click" />
                     </Grid>
                     <Grid Margin="0,6,0,0">
@@ -161,22 +123,17 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0"
                                    Text="轻捏快捷键："
-                                   FontSize="11"
+                                   FontSize="12"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppMutedTextBrush}" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding SqueezeShortcutDisplay}"
-                                   FontSize="11"
+                                   FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource AppTextBrush}" />
-                        <Button x:Name="PenSqueezeShortcutButton"
-                                Grid.Column="2"
-                                Padding="8,4"
-                                Background="{DynamicResource AppInputSurfaceBrush}"
-                                BorderBrush="{DynamicResource AppBorderBrush}"
-                                BorderThickness="1"
-                                Content="按下捕获"
+                        <Button x:Name="PenSqueezeShortcutButton" Grid.Column="2" Content="按下捕获"
+                                AutomationProperties.Name="捕获轻捏快捷键" Style="{DynamicResource RibbonDialogButton}"
                                 Click="CaptureSqueezeShortcutButton_Click" />
                     </Grid>
                 </StackPanel>
@@ -218,12 +175,12 @@
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource AppTextBrush}" />
                                             <TextBlock Text="{Binding TechnicalName}"
-                                                       FontSize="11"
+                                                       FontSize="12"
                                                        Margin="0,2,0,0"
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource AppMutedTextBrush}" />
                                             <TextBlock Text="{Binding ActionHint}"
-                                                       FontSize="11"
+                                                       FontSize="12"
                                                        Margin="0,4,0,0"
                                                        TextWrapping="Wrap"
                                                        Foreground="{DynamicResource AppMutedTextBrush}" />
@@ -243,45 +200,18 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Grid Grid.Row="4" Margin="0,12,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0"
-                           Margin="0,0,12,0"
-                           FontSize="11"
-                           VerticalAlignment="Center"
-                           TextWrapping="Wrap"
-                           Foreground="{DynamicResource AppMutedTextBrush}"
-                           Text="提示：驱动里把侧键设为“右键单击”时，请用这里的“笔上按键（驱动发送右键单击）”一行调整；选“无操作”可让该按键在画布上完全失效。" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="PenSettingsResetButton"
-                            Padding="14,8"
-                            Background="{DynamicResource AppInputSurfaceBrush}"
-                            BorderBrush="{DynamicResource AppBorderBrush}"
-                            BorderThickness="1.5"
-                            Content="恢复默认"
+            <StackPanel Grid.Row="4" Margin="0,12,0,0">
+                <TextBlock FontSize="12" LineHeight="18" TextWrapping="Wrap" Foreground="{DynamicResource AppMutedTextBrush}"
+                           Text="驱动设为右键单击时，请在「笔上按键（驱动发送右键单击）」中调整。选「无操作」可在画布上停用该键。" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                    <Button x:Name="PenSettingsResetButton" Content="恢复默认" Style="{DynamicResource RibbonDialogButton}"
                             Click="ResetButton_Click" />
-                    <Button x:Name="PenInputDiagnosticsResetButton"
-                            Margin="8,0,0,0"
-                            Padding="12,8"
-                            Background="{DynamicResource AppInputSurfaceBrush}"
-                            BorderBrush="{DynamicResource AppBorderBrush}"
-                            BorderThickness="1.5"
-                            Content="重置输入诊断"
-                            Click="ResetInputDiagnosticsButton_Click" />
-                    <Button x:Name="PenSettingsDoneButton"
-                            Margin="8,0,0,0"
-                            Padding="18,8"
-                            Background="{DynamicResource AppSelectedBrush}"
-                            BorderBrush="{DynamicResource AppInfoBorderBrush}"
-                            BorderThickness="1.5"
-                            FontWeight="SemiBold"
-                            Content="完成"
-                            Click="DoneButton_Click" />
+                    <Button x:Name="PenInputDiagnosticsResetButton" Content="重置输入诊断" Margin="8,0,0,0"
+                            Style="{DynamicResource RibbonDialogButton}" Click="ResetInputDiagnosticsButton_Click" />
+                    <Button x:Name="PenSettingsDoneButton" Content="完成" Margin="8,0,0,0"
+                            Style="{DynamicResource RibbonDialogPrimary}" Click="DoneButton_Click" />
                 </StackPanel>
-            </Grid>
+            </StackPanel>
         </Grid>
     </Border>
 </UserControl>

@@ -4,11 +4,12 @@
              xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
              motion:UiMotion.AnimateOnLoad="True">
     <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource WorkspaceScrollBar}" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <Style x:Key="HomeActionButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
-            <Setter Property="MinWidth" Value="150" />
-            <Setter Property="Height" Value="46" />
-            <Setter Property="Padding" Value="22,8" />
+            <Setter Property="MinWidth" Value="108" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="16,5" />
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
         <Style x:Key="HomeIconButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
@@ -17,49 +18,17 @@
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
-        <Style x:Key="HomeNavigationBackButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="8,0,0,0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="12">
-                            <TextBlock x:Name="Icon" Text="&#x2039;" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Icon" Property="Opacity" Value="0.32" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="HomeNavigationBackButton" TargetType="Button" BasedOn="{StaticResource HomeIconButton}">
+            <Setter Property="Content" Value="‹" />
+            <Setter Property="FontSize" Value="22" />
         </Style>
         <Style x:Key="HomeNavigationForwardButton" TargetType="Button" BasedOn="{StaticResource HomeNavigationBackButton}">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="12">
-                            <TextBlock x:Name="Icon" Text="&#x203A;" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Icon" Property="Opacity" Value="0.32" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Content" Value="›" />
         </Style>
-        <Style x:Key="FolderMoreButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+        <Style x:Key="FolderMoreButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
+            <Setter Property="Foreground" Value="{Binding EffectiveTextColorHex}" />
+            <Setter Property="ToolTip" Value="更多操作" />
+            <Setter Property="AutomationProperties.Name" Value="更多操作" />
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="0" />
@@ -70,13 +39,14 @@
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="4" />
         </Style>
         <Style x:Key="HomeCardButton" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="18" />
             <Setter Property="Margin" Value="0,0,16,16" />
             <Setter Property="Cursor" Value="Hand" />
@@ -88,13 +58,13 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="14"
+                                CornerRadius="10"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#AEBFD6" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
                                 <Setter TargetName="Chrome" Property="Effect" Value="{DynamicResource FloatingShadow}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
@@ -106,6 +76,7 @@
             </Setter>
         </Style>
         <Style x:Key="HomeBreadcrumbButton" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Background" Value="Transparent" />
@@ -135,6 +106,7 @@
             <Setter Property="Padding" Value="12,10" />
         </Style>
         <Style x:Key="HomeDetailRowButton" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="12,9" />
@@ -158,12 +130,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#F2F5FA" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#D5DFEC" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
                                 <Setter TargetName="Chrome" Property="BorderThickness" Value="1" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -171,8 +143,9 @@
             </Setter>
         </Style>
         <Style x:Key="HomeModeButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
-            <Setter Property="Width" Value="72" />
-            <Setter Property="Height" Value="34" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="62" />
+            <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="Margin" Value="2,0,0,0" />
             <Setter Property="FontSize" Value="12" />
@@ -256,7 +229,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Margin="20,20,20,12" Padding="18" Style="{DynamicResource GlassCard}">
+        <Border Padding="28,16" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -264,45 +237,57 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="首页"
-                           FontSize="26"
+                <TextBlock Text="首页" Margin="0,0,18,0"
+                           FontSize="22"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource AppTextBrush}"
                            VerticalAlignment="Center" />
                 <Button Grid.Column="1"
-                        Content="打开文档"
+                        Content="打开文档" Background="{DynamicResource AppInkBrush}"
+                        Foreground="White" BorderBrush="Transparent" FontWeight="SemiBold" ToolTip="打开文档 (Ctrl+O)"
                         Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                         Style="{StaticResource HomeActionButton}" />
                 <Button Grid.Column="2"
                         Content="新建文档"
                         Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                         Style="{StaticResource HomeActionButton}" />
-                <Grid Grid.Column="3" HorizontalAlignment="Right">
-                    <TextBox Width="280"
-                             Height="38"
-                             Padding="12,5"
-                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="搜索文件夹或文档"
-                             VerticalContentAlignment="Center" />
-                    <TextBlock Text="搜索文件夹或文档"
-                               Margin="14,0,0,0"
-                               IsHitTestVisible="False"
-                               Foreground="{DynamicResource AppMutedTextBrush}"
-                               VerticalAlignment="Center"
-                               Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}, ConverterParameter=Inverse}" />
-                </Grid>
+                <Border Grid.Column="3" HorizontalAlignment="Right" Width="320" Height="38" Margin="0,0,42,0"
+                        Background="{DynamicResource AppSoftSurfaceBrush}" CornerRadius="8" BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Path Margin="12,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                              Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6"
+                              StrokeEndLineCap="Round" Data="M12,6 A5.5,5.5 0 1,1 1,6 A5.5,5.5 0 1,1 12,6 M10.5,10 L15,14.5" />
+                        <TextBox x:Name="SearchBox" Margin="34,0,10,0" BorderThickness="0" Background="Transparent"
+                                 Foreground="{DynamicResource AppTextBrush}" FontSize="13"
+                                 CaretBrush="{DynamicResource AppTextBrush}" VerticalContentAlignment="Center"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}"
+                                 ToolTip="搜索文件夹或文档" AutomationProperties.Name="搜索文件夹或文档" />
+                        <TextBlock Text="搜索文件夹或文档" Margin="36,0,0,0" FontSize="13"
+                                   IsHitTestVisible="False" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AppMutedTextBrush}"
+                                   Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource StringToVisibilityConverter}, ConverterParameter=Inverse}" />
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" Margin="20,0,20,20" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="1" Margin="28,0,28,20" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <Border Padding="18" Style="{DynamicResource GlassCard}">
+                <Border Margin="0,24,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="我的文件库" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
-                            <TextBlock Text="按文件夹组织 PDF 和白板，支持无限层级" Margin="0,5,0,0" Foreground="{DynamicResource AppMutedTextBrush}" />
-                        </StackPanel>
+                        <TextBlock Text="我的文件库" FontSize="20" VerticalAlignment="Center"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="{Binding RecentDocumentsCountLabel}" Click="OpenRecentFilesButton_Click" Style="{StaticResource HomeActionButton}" />
                             <Button Command="{Binding GoBackCommand}" Style="{StaticResource HomeNavigationBackButton}" ToolTip="后退" AutomationProperties.Name="后退" />
@@ -312,7 +297,7 @@
                     </Grid>
                 </Border>
 
-                <Grid Margin="4,16,4,10">
+                <Grid Margin="0,12,0,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -334,7 +319,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Border Grid.Column="1" HorizontalAlignment="Right" Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="3">
+                    <Border Grid.Column="1" HorizontalAlignment="Right" Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="卡片" Command="{Binding ShowLibraryCardViewCommand}" Style="{StaticResource HomeLibraryCardModeButton}" AutomationProperties.Name="文件库卡片模式" />
                             <Button Content="详细" Command="{Binding ShowLibraryDetailViewCommand}" Style="{StaticResource HomeLibraryDetailModeButton}" AutomationProperties.Name="文件库详细模式" />
@@ -377,25 +362,42 @@
                 </Border>
 
                 <Border Margin="0,0,0,14"
-                        Padding="28"
+                        Padding="28,44"
                         Background="{DynamicResource AppSurfaceBrush}"
                         BorderBrush="{DynamicResource AppBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="14"
+                        CornerRadius="10"
                         motion:UiMotion.AnimateWhenVisible="True"
                         Visibility="{Binding IsLibraryEmpty, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel HorizontalAlignment="Center">
+                        <Canvas Width="122" Height="84" Margin="0,0,0,16" HorizontalAlignment="Center" IsHitTestVisible="False">
+                            <Path Fill="{DynamicResource AppSoftBlueBrush}" Stroke="{DynamicResource AppInfoBorderBrush}"
+                                  StrokeThickness="1.5" StrokeLineJoin="Round"
+                                  Data="M16,27 Q16,21 22,21 H45 L52,29 H99 Q105,29 105,35 V70 Q105,77 98,77 H23 Q16,77 16,70 Z" />
+                            <Path Fill="{DynamicResource AppSurfaceBrush}" Stroke="{DynamicResource AppInfoBorderBrush}"
+                                  StrokeThickness="1.5" StrokeLineJoin="Round"
+                                  Data="M32,53 L36,9 Q36,5 40,5 L83,9 94,23 90,62 Z M83,9 L82,22 94,23" />
+                            <Path Stroke="{DynamicResource AppLinkBrush}" StrokeThickness="2.3"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M45,19 L70,21 M44,27 L77,30 M43,35 L64,37" />
+                            <Path Fill="{DynamicResource AppSelectedBrush}" Stroke="{DynamicResource AppLinkBrush}"
+                                  StrokeThickness="1.8" StrokeLineJoin="Round"
+                                  Data="M17,76 L10,45 Q9,41 14,41 H47 L55,48 H109 Q114,48 112,53 L105,76 Z" />
+                            <Path Stroke="{DynamicResource AppLinkBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M43,64 C47,54 49,53 49,62 C49,71 56,54 56,62 C56,67 63,57 63,62 Q62,65 76,62" />
+                        </Canvas>
                         <TextBlock Text="{Binding LibraryEmptyTitle}"
                                    FontSize="20"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource AppTextBrush}"
                                    HorizontalAlignment="Center" />
                         <TextBlock Text="{Binding LibraryEmptyDescription}"
-                                   Margin="0,6,0,14"
+                                   Margin="0,8,0,20" FontSize="13"
                                    Foreground="{DynamicResource AppMutedTextBrush}"
                                    HorizontalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Content="打开文档"
+                            <Button Content="打开文档" Margin="0" ToolTip="打开 PDF 或白板 (Ctrl+O)"
+                                    Background="{DynamicResource AppInkBrush}" Foreground="White" BorderBrush="Transparent"
                                     Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     Style="{StaticResource HomeActionButton}" />
                             <Button Content="新建文件夹"
@@ -410,7 +412,7 @@
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel motion:UiMotion.AnimateChildrenOnLoad="True"
-                                       motion:UiMotion.ChildrenStaggerMilliseconds="24" />
+                                       motion:UiMotion.ChildrenStaggerMilliseconds="10" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -427,9 +429,14 @@
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
-                                        <TextBlock Text="📁" FontSize="28" />
+                                        <Grid Width="32" Height="26" HorizontalAlignment="Left">
+                                            <Path Fill="{Binding EffectiveTextColorHex}" Opacity="0.22"
+                                                  Data="M1,4 Q1,1 4,1 H12 L16,5 H28 Q31,5 31,8 V21 Q31,24 28,24 H4 Q1,24 1,21 Z" />
+                                            <Path Stroke="{Binding EffectiveTextColorHex}" StrokeThickness="1.6"
+                                                  StrokeLineJoin="Round" Data="M1,4 Q1,1 4,1 H12 L16,5 H28 Q31,5 31,8 V21 Q31,24 28,24 H4 Q1,24 1,21 Z M1,9 H31" />
+                                        </Grid>
                                         <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding EffectiveTextColorHex}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Row="2" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.75" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Row="2" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.8" HorizontalAlignment="Left" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
                                 </Button>
                                 <Button Content="⋯"
@@ -461,7 +468,7 @@
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel motion:UiMotion.AnimateChildrenOnLoad="True"
-                                       motion:UiMotion.ChildrenStaggerMilliseconds="24" />
+                                       motion:UiMotion.ChildrenStaggerMilliseconds="10" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -475,10 +482,10 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                          <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
-                                            <TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                            <TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppLinkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         </Border>
                                         <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding EffectiveTextColorHex}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Row="2" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.75" HorizontalAlignment="Right" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Row="2" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.8" HorizontalAlignment="Left" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
                                 </Button>
                                 <Button Content="&#x22EF;"
@@ -535,7 +542,7 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="LibraryDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="LibraryDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="LibraryDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="LibraryDetailMeta" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                        <TextBlock Grid.Column="1" Text="文件夹" ToolTip="文件夹" Foreground="{DynamicResource AppInkBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="文件夹" ToolTip="文件夹" Foreground="{DynamicResource AppLinkBrush}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding FilePath}" />
                                         <TextBlock Grid.Column="3" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
@@ -561,7 +568,7 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="LibraryDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="LibraryDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="LibraryDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="LibraryDetailMeta" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppLinkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FilePath}" />
                                         <TextBlock Grid.Column="3" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
@@ -596,7 +603,7 @@
                             <TextBlock Text="保留最近打开的 40 个 PDF 或白板" Margin="0,4,0,0" Foreground="{DynamicResource AppMutedTextBrush}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                            <Border Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="18" Padding="3">
+                            <Border Background="{DynamicResource AppSoftSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="卡片" Command="{Binding ShowRecentCardViewCommand}" Style="{StaticResource HomeRecentCardModeButton}" AutomationProperties.Name="最近文件卡片模式" />
                                     <Button Content="列表" Command="{Binding ShowRecentListViewCommand}" Style="{StaticResource HomeRecentListModeButton}" AutomationProperties.Name="最近文件列表模式" />
@@ -634,7 +641,7 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="2*" SharedSizeGroup="RecentDetailName" /><ColumnDefinition Width="120" SharedSizeGroup="RecentDetailType" /><ColumnDefinition Width="*" SharedSizeGroup="RecentDetailPath" /><ColumnDefinition Width="150" SharedSizeGroup="RecentDetailMeta" /></Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" TextAlignment="Left" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppLinkBrush}" MaxWidth="110" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                                 <TextBlock Grid.Column="2" Text="{Binding FilePath}" Foreground="{DynamicResource AppMutedTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding FilePath}" />
                                                 <TextBlock Grid.Column="3" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="145" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                             </Grid>
@@ -659,7 +666,7 @@
                                     <Button Width="264" Height="192" Margin="0,0,16,16" Padding="18" Style="{StaticResource HomeCardButton}" Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding FilePath}">
                                         <Grid>
                                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                             <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" /></Border>
+                                             <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppLinkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" /></Border>
                                             <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
                                             <Grid Grid.Row="2" Margin="0,14,0,0">
                                                 <TextBlock Text="{Binding FilePath}"

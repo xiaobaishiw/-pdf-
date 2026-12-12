@@ -7,54 +7,84 @@
              xmlns:infra="clr-namespace:InkboardPdfStudio.Infrastructure">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-        <Style x:Key="RibbonBadge" TargetType="Border">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="CornerRadius" Value="9" />
-            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="3" />
-        </Style>
-
-        <Style x:Key="RibbonCompactBadge"
-               TargetType="Border"
-               BasedOn="{StaticResource RibbonBadge}">
-            <Setter Property="Width" Value="22" />
-            <Setter Property="Height" Value="22" />
-            <Setter Property="CornerRadius" Value="8" />
-        </Style>
-
         <Style x:Key="RibbonGroupTitleText" TargetType="TextBlock">
+            <Setter Property="Height" Value="18" />
+            <Setter Property="LineHeight" Value="18" />
+            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            <Setter Property="Margin" Value="0,0,4,4" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextAlignment" Value="Center" />
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
         </Style>
-
         <Style x:Key="RibbonPanelShellStyle" TargetType="Border">
             <Setter Property="Visibility" Value="Collapsed" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="VerticalAlignment" Value="Stretch" />
         </Style>
-
-        <Style x:Key="RibbonPictogramIcon" TargetType="Image">
-            <Setter Property="Width" Value="22" />
-            <Setter Property="Height" Value="22" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
+        <Style x:Key="RibbonPanelScale" TargetType="Viewbox">
+            <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Stretch" Value="Uniform" />
-            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="StretchDirection" Value="DownOnly" />
+        </Style>
+        <Style x:Key="RibbonRestriction" TargetType="CheckBox" BasedOn="{StaticResource RibbonCommand}">
+            <Setter Property="Selector.IsSelected" Value="{Binding IsChecked, RelativeSource={RelativeSource Self}, Mode=OneWay}" />
+        </Style>
+        <Style x:Key="RibbonChromeAction" TargetType="Button" BasedOn="{StaticResource CommandButton}">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="Visibility" Value="{Binding ShowChromeActions, RelativeSource={RelativeSource AncestorType=controls:RibbonToolbar}, Converter={StaticResource BooleanToVisibilityConverter}}" />
         </Style>
 
-        <Style x:Key="AnnotationToolButtonStyle" TargetType="Button" BasedOn="{StaticResource RibbonCompactActionButton}">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
-            <Setter Property="BorderThickness" Value="3.2" />
-            <Setter Property="Padding" Value="12,10" />
-        </Style>
+        <DataTemplate x:Key="DocumentCommands">
+            <StackPanel>
+                <TextBlock Text="文档" Style="{StaticResource RibbonGroupTitleText}" />
+                <StackPanel Orientation="Horizontal">
+                    <Button AutomationProperties.Name="打开" ToolTip="打开 PDF 或白板 (Ctrl+O)"
+                            Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="open" />
+                    </Button>
+                    <Button AutomationProperties.Name="新建" ToolTip="新建文档"
+                            Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="page-add" />
+                    </Button>
+                    <Button AutomationProperties.Name="保存" ToolTip="保存当前文档 (Ctrl+S)"
+                            Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="icon-save.png" />
+                    </Button>
+                    <Button AutomationProperties.Name="导出" ToolTip="导出当前文档副本"
+                            Command="{Binding ExportDocumentCommand}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="icon-export-pdf.png" />
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HistoryCommands">
+            <StackPanel>
+                <TextBlock Text="历史" Style="{StaticResource RibbonGroupTitleText}" />
+                <StackPanel Orientation="Horizontal">
+                    <Button AutomationProperties.Name="撤回" ToolTip="撤回 (Ctrl+Z)"
+                            Command="{x:Static input:ApplicationCommands.Undo}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="undo" />
+                    </Button>
+                    <Button AutomationProperties.Name="重做" ToolTip="重做 (Ctrl+Y)"
+                            Command="{x:Static input:ApplicationCommands.Redo}"
+                            Style="{StaticResource RibbonCommand}">
+                        <Image infra:ThemeIcon.Asset="redo" />
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
 
-    <Border Background="{DynamicResource AppSurfaceBrush}"
+    <Border Background="{DynamicResource AppSurfaceBrush}" UseLayoutRounding="True"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="0,0,0,1">
         <Grid>
@@ -64,115 +94,55 @@
             </Grid.RowDefinitions>
 
             <DockPanel Grid.Row="0"
-                       Margin="12,4,12,0"
+                       Margin="12,6,12,0"
                        LastChildFill="False">
-                <Button DockPanel.Dock="Right"
-                        Content="&#x2302;"
-                        FontSize="16"
-                        Padding="10,6"
-                        Margin="8,0,0,0"
-                        VerticalAlignment="Center"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Foreground="{DynamicResource AppTextBrush}"
-                        Cursor="Hand"
-                        Focusable="False"
-                        Command="{Binding GoHomeCommand}"
-                        Visibility="{Binding ShowChromeActions, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        ToolTip="&#x56DE;&#x5230;&#x4E3B;&#x9875;">
+                <Button AutomationProperties.Name="回到首页" ToolTip="回到首页"
+                        Command="{Binding GoHomeCommand}" Style="{StaticResource RibbonChromeAction}">
+                    <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M1,8 L9,1 17,8 M3,7 V16 H7 V11 H11 V16 H15 V7" />
+                </Button>
+                <Button x:Name="FocusModeButton" AutomationProperties.Name="专注模式"
+                        Click="FocusModeButton_OnClick">
                     <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="Chrome"
-                                                Background="Transparent"
-                                                CornerRadius="6"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center" />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsPressed" Value="True">
-                                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
-                                            </Trigger>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
+                        <Style TargetType="Button" BasedOn="{StaticResource RibbonChromeAction}">
+                            <Setter Property="ToolTip" Value="进入专注模式" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFullscreenFocusMode}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource AppSoftBlueBrush}" />
+                                    <Setter Property="ToolTip" Value="退出专注模式" />
+                                </DataTrigger>
+                            </Style.Triggers>
                         </Style>
                     </Button.Style>
+                    <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M1,6 V1 H6 M11,1 H16 V6 M16,11 V16 H11 M6,16 H1 V11" />
                 </Button>
-                <Button DockPanel.Dock="Right"
-                        x:Name="FocusModeButton"
-                        Content="&#x26F6;"
-                        FontSize="15"
-                        Padding="10,6"
-                        Margin="8,0,0,0"
-                        VerticalAlignment="Center"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Foreground="{DynamicResource AppTextBrush}"
-                        Cursor="Hand"
-                        Focusable="False"
-                        Click="FocusModeButton_OnClick"
-                        Visibility="{Binding ShowChromeActions, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        ToolTip="&#x8FDB;&#x5165;&#x4E13;&#x6CE8;&#x6A21;&#x5F0F;">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="Chrome"
-                                                Background="Transparent"
-                                                CornerRadius="6"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center" />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsFullscreenFocusMode}" Value="True">
-                                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                            </DataTrigger>
-                                            <Trigger Property="IsPressed" Value="True">
-                                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
-                                            </Trigger>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <WrapPanel>
-                    <RadioButton Content="&#x6587;&#x4EF6;"
+                <WrapPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Once">
+                    <RadioButton Content="文件"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.File}}" />
-                    <RadioButton Content="&#x5F00;&#x59CB;"
+                    <RadioButton Content="开始"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Start}}" />
-                    <RadioButton Content="&#x7F16;&#x8F91;"
+                    <RadioButton Content="编辑"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Edit}}" />
-                    <RadioButton Content="&#x6CE8;&#x91CA;"
+                    <RadioButton Content="注释"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Comment}}" />
-                    <RadioButton Content="&#x9875;&#x9762;"
+                    <RadioButton Content="页面"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Page}}" />
-                    <RadioButton Content="&#x63D2;&#x5165;"
+                    <RadioButton Content="插入"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Insert}}" />
-                    <RadioButton Content="&#x89C6;&#x56FE;"
+                    <RadioButton Content="视图"
                                  Style="{StaticResource RibbonTabButton}"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.View}}" />
-                    <RadioButton Content="&#x4FDD;&#x62A4;"
+                    <RadioButton Content="保护" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                                 ToolTip="此版本暂未提供文档保护工具"
                                  Style="{StaticResource RibbonTabButton}"
                                  Margin="0"
                                  IsChecked="{Binding SelectedRibbonTab, Mode=TwoWay, Converter={StaticResource RibbonTabSelectionConverter}, ConverterParameter={x:Static core:EditorRibbonTab.Protect}}" />
@@ -180,8 +150,9 @@
             </DockPanel>
 
             <Grid Grid.Row="1"
-                  Margin="12,0,12,0"
+                  Margin="12,6,12,6"
                   ClipToBounds="True">
+                <!-- Start -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -192,223 +163,59 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox HorizontalAlignment="Left"
-                             Stretch="Uniform"
-                             StretchDirection="DownOnly">
-                <WrapPanel>
-                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                        Margin="0,0,6,0"
-                        MinWidth="112">
-                    <StackPanel>
-                        <TextBlock Text="&#x7F16;&#x8F91;"
-                                   Style="{StaticResource RibbonGroupTitleText}" />
-                        <WrapPanel Margin="0,4,0,0">
-                            <Button Style="{DynamicResource RibbonCompactActionButton}"
-                                    IsEnabled="False"
-                                    ToolTip="文本框功能尚未支持">
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
+                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DocumentCommands}" />
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}">
+                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource HistoryCommands}" />
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}">
                                 <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-text.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x6587;&#x672C;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
+                                    <TextBlock Text="图片" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="插入图片" ToolTip="从文件插入图片"
+                                                Command="{Binding InsertImageCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-picture.png" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="旋转" ToolTip="将选中的图片顺时针旋转 90°"
+                                                Command="{Binding RotateSelectedImagesCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-rotate.png" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
-                            </Button>
-                            <Button Style="{DynamicResource RibbonCompactActionButton}" Margin="0"
-                                    IsEnabled="False"
-                                    ToolTip="下划线标注功能尚未支持">
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}" Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-underline.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x4E0B;&#x5212;&#x7EBF;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
+                                    <TextBlock Text="页面" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="识别" ToolTip="识别并选取文字"
+                                                Command="{Binding ToggleRecognitionModeCommand}"
+                                                Selector.IsSelected="{Binding IsRecognitionModeEnabled, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-ocr.png" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="合并" ToolTip="合并 PDF 文档"
+                                                Command="{Binding MergeDocumentCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-merge.png" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="删除" ToolTip="删除当前页"
+                                                Command="{Binding DeleteCurrentPageCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-delete-page.png" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
-                            </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                        Margin="0,0,6,0"
-                        MinWidth="112">
-                    <StackPanel>
-                        <TextBlock Text="&#x63D2;&#x5165;"
-                                   Style="{StaticResource RibbonGroupTitleText}" />
-                        <WrapPanel Margin="0,4,0,0">
-                            <Button Command="{Binding InsertImageCommand}"
-                                    Style="{DynamicResource RibbonCompactActionButton}"
-                                    ToolTip="从文件插入图片">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-picture.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x56FE;&#x7247;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{DynamicResource RibbonCompactActionButton}" Margin="0"
-                                    IsEnabled="False"
-                                    ToolTip="链接功能尚未支持">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-link.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x94FE;&#x63A5;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                        Margin="0,0,6,0"
-                        MinWidth="258">
-                    <StackPanel>
-                        <TextBlock Text="&#x9875;&#x9762;&#x5904;&#x7406;"
-                                   Style="{StaticResource RibbonGroupTitleText}" />
-                        <WrapPanel Margin="0,4,0,0">
-                            <Button Command="{Binding DataContext.ToggleRecognitionModeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource RibbonCompactActionButton}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding DataContext.IsRecognitionModeEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                                <Setter Property="Background" Value="{DynamicResource AppSoftBlueBrush}" />
-                                                <Setter Property="BorderBrush" Value="#B7D0F2" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-ocr.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x8BC6;&#x522B;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Command="{Binding ExportDocumentCommand}"
-                                    Style="{DynamicResource RibbonCompactActionButton}"
-                                    ToolTip="导出当前文档副本">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-export-pdf.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x5BFC;&#x51FA;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Command="{Binding RotateSelectedImagesCommand}"
-                                    Style="{DynamicResource RibbonCompactActionButton}"
-                                    ToolTip="将选中的图片顺时针旋转 90°">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-rotate.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x65CB;&#x8F6C;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{DynamicResource RibbonCompactActionButton}"
-                                    IsEnabled="False"
-                                    ToolTip="裁剪功能尚未支持"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-crop.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x88C1;&#x526A;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{DynamicResource RibbonCompactActionButton}"
-                                    IsEnabled="False"
-                                    ToolTip="拆分功能请在页面管理中操作"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-split.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x62C6;&#x5206;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Command="{Binding DataContext.MergeDocumentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    Style="{DynamicResource RibbonCompactActionButton}" Margin="0"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-merge.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x5408;&#x5E76;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                        MinWidth="112">
-                    <StackPanel>
-                        <TextBlock Text="&#x8F93;&#x51FA;"
-                                   Style="{StaticResource RibbonGroupTitleText}" />
-                        <WrapPanel Margin="0,4,0,0">
-                            <Button Command="{Binding DeleteCurrentPageCommand}"
-                                    Style="{DynamicResource RibbonCompactActionButton}"
-                                    ToolTip="删除当前页"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-delete-page.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x5220;&#x9664;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
-                                <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-save.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="&#x4FDD;&#x5B58;"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
-                                </StackPanel>
-                            </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-                </WrapPanel>
+                            </Border>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- File -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -419,44 +226,16 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox HorizontalAlignment="Left"
-                             Stretch="Uniform"
-                             StretchDirection="DownOnly">
-                        <WrapPanel>
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                    MinWidth="240">
-                                <StackPanel>
-                                    <TextBlock Text="文件"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding DataContext.OpenDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}"
-                                                ToolTip="打开 PDF 或白板文件">
-                                            <TextBlock Text="打开"
-                                                       FontSize="10"
-                                                       Foreground="{DynamicResource AppTextBrush}" />
-                                        </Button>
-                                        <Button Command="{Binding DataContext.NewDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}"
-                                                ToolTip="新建文档">
-                                            <TextBlock Text="新建"
-                                                       FontSize="10"
-                                                       Foreground="{DynamicResource AppTextBrush}" />
-                                        </Button>
-                                        <Button Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}"
-                                                ToolTip="保存当前文档">
-                                            <TextBlock Text="保存"
-                                                       FontSize="10"
-                                                       Foreground="{DynamicResource AppTextBrush}" />
-                                        </Button>
-                                    </WrapPanel>
-                                </StackPanel>
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
+                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DocumentCommands}" />
                             </Border>
-                        </WrapPanel>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- Edit -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -467,53 +246,33 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox HorizontalAlignment="Left"
-                             Stretch="Uniform"
-                             StretchDirection="DownOnly">
-                        <WrapPanel>
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                    Margin="0,0,6,0"
-                                    MinWidth="170">
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
+                                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource HistoryCommands}" />
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}">
                                 <StackPanel>
-                                    <TextBlock Text="&#x5386;&#x53F2;"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{x:Static input:ApplicationCommands.Undo}"
-                                                Style="{DynamicResource RibbonCompactActionButton}">
-                                            <StackPanel>
-                                                <TextBlock Text="&#x21B6;"
-                                                           FontSize="18"
-                                                           HorizontalAlignment="Center"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                                <TextBlock Text="&#x64A4;&#x56DE;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                    <TextBlock Text="文字" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="文本" ToolTip="此版本暂不支持文本框"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-text.png" />
                                         </Button>
-                                        <Button Command="{x:Static input:ApplicationCommands.Redo}"
-                                                Style="{DynamicResource RibbonCompactActionButton}"
-                                                Margin="0">
-                                            <StackPanel>
-                                                <TextBlock Text="&#x21B7;"
-                                                           FontSize="18"
-                                                           HorizontalAlignment="Center"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                                <TextBlock Text="&#x91CD;&#x505A;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                        <Button AutomationProperties.Name="下划线" ToolTip="此版本暂不支持下划线标注"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-underline.png" />
                                         </Button>
-                                    </WrapPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-                        </WrapPanel>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- Comment -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -524,209 +283,153 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox HorizontalAlignment="Left"
-                             Stretch="Uniform"
-                             StretchDirection="DownOnly">
-                        <WrapPanel>
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                    Margin="0,0,6,0"
-                                    MinWidth="340">
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
                                 <StackPanel>
-                                    <TextBlock Text="&#x6CE8;&#x91CA;"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    <TextBlock Text="选择与绘制" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="选择" ToolTip="选择文字、图片或笔画"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Select}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Select}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Select}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Select}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x9009;&#x62E9;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Select}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        <Button AutomationProperties.Name="铅笔" ToolTip="使用铅笔书写"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Pen}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Pen}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Pen}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Pen}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              ToolIconBrush="{Binding DataContext.PenToolIconBrush, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x94C5;&#x7B14;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Pen}"
+                                                                          ToolIconBrush="{Binding PenToolIconBrush}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        <Button AutomationProperties.Name="高亮" ToolTip="使用高亮笔标记"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Highlighter}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Highlighter}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Highlighter}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Highlighter}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              ToolIconBrush="{Binding DataContext.HighlighterToolIconBrush, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x9AD8;&#x4EAE;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Highlighter}"
+                                                                          ToolIconBrush="{Binding HighlighterToolIconBrush}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        <Button AutomationProperties.Name="撤除笔画" ToolTip="擦除整条笔画"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Eraser}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Eraser}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Eraser}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Eraser}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x64A4;&#x9664;&#x7B14;&#x753B;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Eraser}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        <Button AutomationProperties.Name="形状" ToolTip="绘制形状"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Shape}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Shape}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Shape}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Shape}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x5F62;&#x72B6;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Shape}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        <Button AutomationProperties.Name="套索" ToolTip="圈选笔画"
+                                                Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Lasso}">
                                             <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Lasso}">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Lasso}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Button.Style>
-                                            <StackPanel>
-                                                <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Lasso}"
-                                                                              GlyphBrush="{DynamicResource AppTextBrush}"
-                                                                              GlyphSize="22" />
-                                                <TextBlock Text="&#x5957;&#x7D22;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Lasso}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
-                                          <Border Width="1" Height="28" Margin="8,0,8,0" Background="{DynamicResource AppBorderBrush}" />
-                                          <Button Command="{Binding DataContext.OpenCommentSettingsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  Margin="8,0,0,0"
-                                                  Style="{StaticResource AnnotationToolButtonStyle}"
-                                                  ToolTip="批注设置（Alt+C）">
-                                              <StackPanel>
-                                                  <controls:AnnotationToolGlyph ShowMoreGlyph="True" GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
-                                                  <TextBlock Text="设置" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource AppTextBrush}" />
-                                              </StackPanel>
-                                          </Button>
-                                     </WrapPanel>
-                                 </StackPanel>
-                             </Border>
-                             <Border Style="{DynamicResource ToolbarCompactGroupCard}" Margin="0,0,6,0" MinWidth="96">
-                                 <StackPanel>
-                                     <TextBlock Text="批注工具" Style="{StaticResource RibbonGroupTitleText}" />
-                                       <Button Command="{Binding DataContext.SelectToolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                               CommandParameter="{x:Static core:EditorToolKind.Comment}"
-                                               ToolTip="批注（C）">
-                                           <Button.Style>
-                                               <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
-                                                   <Style.Triggers>
-                                                       <DataTrigger Binding="{Binding DataContext.DisplayedTool, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="{x:Static core:EditorToolKind.Comment}">
-                                                           <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                           <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
-                                                       </DataTrigger>
-                                                   </Style.Triggers>
-                                               </Style>
-                                           </Button.Style>
-                                         <StackPanel>
-                                             <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Comment}" GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
-                                             <TextBlock Text="批注" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource AppTextBrush}" />
-                                          </StackPanel>
-                                      </Button>
-                                   </StackPanel>
-                               </Border>
-                              <Border Style="{DynamicResource ToolbarCompactGroupCard}" Margin="0,0,6,0" MinWidth="88">
-                                  <StackPanel>
-                                      <TextBlock Text="图层" Style="{StaticResource RibbonGroupTitleText}" />
-                                      <Button Command="{Binding DataContext.ToggleLayerPanelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                              Style="{DynamicResource RibbonCompactActionButton}">
-                                          <StackPanel>
-                                              <TextBlock Text="▤" FontSize="20" HorizontalAlignment="Center" Foreground="{DynamicResource AppTextBrush}" />
-                                              <TextBlock Text="图层页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource AppTextBrush}" />
-                                          </StackPanel>
-                                      </Button>
-                                  </StackPanel>
-                              </Border>
-                         </WrapPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}">
+                                <StackPanel>
+                                    <TextBlock Text="批注" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="批注" ToolTip="添加批注 (C)"
+                                                Command="{Binding SelectToolCommand}"
+                                                CommandParameter="{x:Static core:EditorToolKind.Comment}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource RibbonCommand}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DisplayedTool}" Value="{x:Static core:EditorToolKind.Comment}">
+                                                            <Setter Property="Selector.IsSelected" Value="True" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Comment}"
+                                                                          GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="批注设置" ToolTip="打开批注设置 (Alt+C)"
+                                                Command="{Binding OpenCommentSettingsCommand}"
+                                                Selector.IsSelected="{Binding IsCommentSettingsOpen, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="comment-settings" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource RibbonFollowingGroup}">
+                                <StackPanel>
+                                    <TextBlock Text="图层" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="图层面板" ToolTip="显示或隐藏图层面板"
+                                                Command="{Binding ToggleLayerPanelCommand}"
+                                                Selector.IsSelected="{Binding IsLayerPanelOpen, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="layers" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- Page -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -737,121 +440,85 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-
-                    <Viewbox HorizontalAlignment="Left"
-                             Stretch="Uniform"
-                             StretchDirection="DownOnly">
-                        <WrapPanel>
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                    Margin="0,0,6,0"
-                                    MinWidth="112"
-                                    Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}" Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
-                                    <TextBlock Text="&#x9875;&#x9762;&#x7BA1;&#x7406;"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding DataContext.OpenPageManagerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}">
-                                            <StackPanel>
-                                                <Image infra:ThemeIcon.Asset="icon-split.png"
-                                                       Style="{StaticResource RibbonPictogramIcon}" />
-                                                <TextBlock Text="&#x9875;&#x9762;&#x8C03;&#x6574;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                    <TextBlock Text="页面管理" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="缩略图" ToolTip="显示或隐藏页面缩略图 (F9)"
+                                                Command="{Binding ToggleThumbnailSidebarCommand}"
+                                                Selector.IsSelected="{Binding IsThumbnailSidebarVisible, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="thumbnails" />
                                         </Button>
-                                        <Button Command="{Binding DataContext.OpenAddPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
-                                            <StackPanel>
-                                                <Image infra:ThemeIcon.Asset="icon-crop.png"
-                                                       Style="{StaticResource RibbonPictogramIcon}" />
-                                                <TextBlock Text="&#x65B0;&#x589E;&#x9875;&#x9762;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                        <Button AutomationProperties.Name="页面调整" ToolTip="打开页面管理"
+                                                Command="{Binding OpenPageManagerCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="page-manager" />
                                         </Button>
-                                    </WrapPanel>
+                                        <Button AutomationProperties.Name="新增页面" ToolTip="新增页面"
+                                                Command="{Binding OpenAddPageCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="page-add" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                     Margin="0"
-                                     MinWidth="112"
-                                     Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource RibbonFollowingGroup}" Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
-                                    <TextBlock Text="&#x9875;&#x9762;&#x7F16;&#x8F91;"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding DataContext.OpenWhiteMarginCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                Style="{DynamicResource RibbonCompactActionButton}" Margin="0">
-                                            <StackPanel>
-                                                <Image infra:ThemeIcon.Asset="icon-more.png"
-                                                       Style="{StaticResource RibbonPictogramIcon}" />
-                                                <TextBlock Text="&#x52A0;&#x5165;&#x767D;&#x8FB9;"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                    <TextBlock Text="页面编辑" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="加入白边" ToolTip="给页面加入白边"
+                                                Command="{Binding OpenWhiteMarginCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="page-margin" />
                                         </Button>
-                                    </WrapPanel>
+                                        <Button AutomationProperties.Name="裁剪" ToolTip="此版本暂不支持裁剪"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-crop.png" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="拆分" ToolTip="请在页面管理中拆分文档"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-split.png" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-
-                            <Border Style="{DynamicResource ToolbarCompactGroupCard}"
-                                    Margin="6,0,0,0"
-                                    MinWidth="184"
-                                    Visibility="{Binding IsWhiteboardDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource RibbonGroup}" Visibility="{Binding IsWhiteboardDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel>
-                                    <TextBlock Text="推展边限制"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <TextBlock Text="勾选后该方向不再自动扩展"
-                                               FontSize="10"
-                                               Foreground="{DynamicResource AppMutedTextBrush}"
-                                               Margin="0,2,0,3" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <CheckBox Grid.Row="0"
-                                                  Grid.Column="0"
-                                                  Content="上"
-                                                  IsChecked="{Binding IsWhiteboardTopExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Foreground="{DynamicResource AppTextBrush}"
-                                                  Margin="0,0,12,2" />
-                                        <CheckBox Grid.Row="0"
-                                                  Grid.Column="1"
-                                                  Content="下"
-                                                  IsChecked="{Binding IsWhiteboardBottomExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Foreground="{DynamicResource AppTextBrush}"
-                                                  Margin="0,0,0,2" />
-                                        <CheckBox Grid.Row="1"
-                                                  Grid.Column="0"
-                                                  Content="左"
-                                                  IsChecked="{Binding IsWhiteboardLeftExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Foreground="{DynamicResource AppTextBrush}"
-                                                  Margin="0,0,12,0" />
-                                        <CheckBox Grid.Row="1"
-                                                  Grid.Column="1"
-                                                  Content="右"
-                                                  IsChecked="{Binding IsWhiteboardRightExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Foreground="{DynamicResource AppTextBrush}" />
-                                    </Grid>
+                                    <TextBlock Text="限制白板自动扩展" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox AutomationProperties.Name="向上" ToolTip="勾选后，白板不再向上自动扩展"
+                                                IsChecked="{Binding IsWhiteboardTopExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Style="{StaticResource RibbonRestriction}">
+                                            <Image infra:ThemeIcon.Asset="limit-top" />
+                                        </CheckBox>
+                                        <CheckBox AutomationProperties.Name="向下" ToolTip="勾选后，白板不再向下自动扩展"
+                                                IsChecked="{Binding IsWhiteboardBottomExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Style="{StaticResource RibbonRestriction}">
+                                            <Image infra:ThemeIcon.Asset="limit-bottom" />
+                                        </CheckBox>
+                                        <CheckBox AutomationProperties.Name="向左" ToolTip="勾选后，白板不再向左自动扩展"
+                                                IsChecked="{Binding IsWhiteboardLeftExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Style="{StaticResource RibbonRestriction}">
+                                            <Image infra:ThemeIcon.Asset="limit-left" />
+                                        </CheckBox>
+                                        <CheckBox AutomationProperties.Name="向右" ToolTip="勾选后，白板不再向右自动扩展"
+                                                IsChecked="{Binding IsWhiteboardRightExpansionBlocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                Style="{StaticResource RibbonRestriction}">
+                                            <Image infra:ThemeIcon.Asset="limit-right" />
+                                        </CheckBox>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-                        </WrapPanel>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- Insert -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -862,27 +529,30 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox Stretch="Uniform"
-                             StretchDirection="DownOnly"
-                             HorizontalAlignment="Stretch"
-                             VerticalAlignment="Stretch">
-                        <WrapPanel>
-                            <Button Command="{Binding InsertImageCommand}"
-                                    Style="{DynamicResource RibbonCompactActionButton}">
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
                                 <StackPanel>
-                                    <Image infra:ThemeIcon.Asset="icon-picture.png"
-                                           Style="{StaticResource RibbonPictogramIcon}" />
-                                    <TextBlock Text="插入图片"
-                                               FontSize="10"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource AppTextBrush}" />
+                                    <TextBlock Text="插入" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="插入图片" ToolTip="从文件插入图片"
+                                                Command="{Binding InsertImageCommand}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-picture.png" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="链接" ToolTip="此版本暂不支持插入链接"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="icon-link.png" />
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
-                            </Button>
-                        </WrapPanel>
+                            </Border>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- View -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -893,114 +563,58 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <Viewbox Stretch="Uniform"
-                             StretchDirection="DownOnly"
-                             HorizontalAlignment="Stretch"
-                             VerticalAlignment="Stretch">
-                        <WrapPanel Margin="10,4,10,6">
-                           <Border Style="{StaticResource RibbonPanelShellStyle}"
-                                   Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                   Background="Transparent">
-                               <StackPanel Margin="0,0,10,0">
-                                   <TextBlock Text="页面显示"
-                                               Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding SetPageDisplayModeCommand}"
-                                                CommandParameter="{x:Static core:PageDisplayMode.SinglePage}">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsSinglePageMode}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                            <StackPanel>
-                                                <Rectangle Width="20"
-                                                           Height="24"
-                                                           Stroke="{DynamicResource AppTextBrush}"
-                                                           StrokeThickness="2"
-                                                           RadiusX="2"
-                                                           RadiusY="2"
-                                                           HorizontalAlignment="Center" />
-                                                <TextBlock Text="单页"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,4,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}" Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <TextBlock Text="页面显示" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="单页" ToolTip="一次显示一页"
+                                                Command="{Binding SetPageDisplayModeCommand}"
+                                                CommandParameter="{x:Static core:PageDisplayMode.SinglePage}"
+                                                Selector.IsSelected="{Binding IsSinglePageMode, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="page-single" />
                                         </Button>
-                                        <Button Command="{Binding SetPageDisplayModeCommand}"
+                                        <Button AutomationProperties.Name="连续" ToolTip="连续滚动浏览页面"
+                                                Command="{Binding SetPageDisplayModeCommand}"
                                                 CommandParameter="{x:Static core:PageDisplayMode.Continuous}"
-                                                Margin="8,0,0,0">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsContinuousPageMode}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                            <StackPanel>
-                                                <StackPanel Orientation="Vertical"
-                                                            HorizontalAlignment="Center">
-                                                    <Rectangle Width="18"
-                                                               Height="8"
-                                                               Stroke="{DynamicResource AppTextBrush}"
-                                                               StrokeThickness="2"
-                                                               RadiusX="1.5"
-                                                               RadiusY="1.5"
-                                                               Margin="0,0,0,2" />
-                                                    <Rectangle Width="18"
-                                                               Height="8"
-                                                               Stroke="{DynamicResource AppTextBrush}"
-                                                               StrokeThickness="2"
-                                                               RadiusX="1.5"
-                                                               RadiusY="1.5" />
-                                                </StackPanel>
-                                                <TextBlock Text="连续"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,4,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                                                Selector.IsSelected="{Binding IsContinuousPageMode, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="page-continuous" />
                                         </Button>
-                                    </WrapPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource RibbonPanelShellStyle}"
-                                    Background="Transparent">
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock Text="数位笔与数位板" Style="{StaticResource RibbonGroupTitleText}" />
-                                    <WrapPanel Margin="0,4,0,0">
-                                        <Button Command="{Binding OpenPenSettingsCommand}"
-                                                ToolTip="识别数位笔上的按键，并在软件内直接指定每个按键的功能，不必依赖厂商驱动的可绑定项。">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource AnnotationToolButtonStyle}" />
-                                            </Button.Style>
-                                            <StackPanel>
-                                                <TextBlock Text="🖊"
-                                                           FontSize="18"
-                                                           HorizontalAlignment="Center"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                                <TextBlock Text="笔按键"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           Margin="0,2,0,0"
-                                                           Foreground="{DynamicResource AppTextBrush}" />
-                                            </StackPanel>
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource RibbonFollowingGroup}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsWhiteboardDocument}" Value="True">
+                                                <Setter Property="BorderThickness" Value="0" />
+                                                <Setter Property="Margin" Value="0" />
+                                                <Setter Property="Padding" Value="0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="输入设备" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="笔按键" ToolTip="设置数位笔与数位板按键"
+                                                Command="{Binding OpenPenSettingsCommand}"
+                                                Selector.IsSelected="{Binding IsPenSettingsOpen, Mode=OneWay}"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="pen-buttons" />
                                         </Button>
-                                    </WrapPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
-                        </WrapPanel>
+                        </StackPanel>
                     </Viewbox>
                 </Border>
 
+                <!-- Protect -->
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource RibbonPanelShellStyle}">
@@ -1011,6 +625,22 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
+                    <Viewbox Style="{StaticResource RibbonPanelScale}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RibbonGroup}">
+                                <StackPanel>
+                                    <TextBlock Text="保护" Style="{StaticResource RibbonGroupTitleText}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button AutomationProperties.Name="文档保护" ToolTip="此版本暂未提供文档保护工具"
+                                                IsEnabled="False"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="protection" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Viewbox>
                 </Border>
             </Grid>
         </Grid>

@@ -58,19 +58,13 @@ public partial class HandwritingLayer : UserControl
     private double? _externalStylusEraserHitDiameter;
     private readonly List<Point> _lassoPoints = new();
     private StrokeCollection _selectedStrokes = new();
-    private readonly Dictionary<StrokeCollection, StrokeHistoryState> _strokeHistory = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<StrokeCollection, StrokeHistoryState> _strokeHistory = new();
     private bool _isRestoringHistory;
     private bool _commandRequeryPending;
     private bool _tipHighlightShown;
     private Point _tipHighlightPoint;
-    private Point _tipHighlightInputPoint;
-    private bool _tipHighlightInputPointValid;
-    private long _tipHighlightInputPointTick;
-    private long _tipHighlightActivity;
-    // 进程内所有书写层共享的“最后一次指针活动”序号。多页共用一块屏幕空间
-    // 覆盖层时，只有真正收到最新输入的那一层可以继续显示旧缓存点，否则
-    // 上一页/上一层会在落笔瞬间留下一枚不跟随指针的笔尖残影。
-    private static long s_tipHighlightActivitySequence;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Canvas, PenTipTracker> TipTrackers = new();
+    private PenTipTracker _tipTracker = new();
     private Point _tipHighlightRenderedPoint;
     private double _tipHighlightRenderedScale;
     private double _tipHighlightRenderedDiameter;
@@ -81,13 +75,10 @@ public partial class HandwritingLayer : UserControl
     private bool _tipHighlightBrushInitialized;
     private bool _tipHighlightFrameSubscribed;
     private bool _tipHighlightMouseEraserSuppressed;
-    private bool _tipHighlightHideImmediately;
     private bool _isStylusInContact;
     private long _lastStylusDiagnosticTick;
-    private bool? _appliedTipHighlightCompact;
+    private bool _renderedCompact;
     private double _appliedTipHighlightOpacity;
-    private DoubleAnimation? _tipHighlightFadeIn;
-    private DoubleAnimation? _tipHighlightFadeOut;
     private readonly MatrixTransform _tipHighlightTransform = new();
     private readonly HoldToShapeGestureController _holdToShapeController = new();
     private readonly List<HoldToShapeSample> _holdToShapeSamples = new();
@@ -108,20 +99,9 @@ public partial class HandwritingLayer : UserControl
     /// <summary>单笔采样软上限；超出后隔点抽稀，保证预览与提交开销有界?/summary>
     private const int HoldToShapeSampleSoftLimit = 8192;
     private const double TipHighlightStrokeThickness = 1.5;
-    /// <summary>笔尖模式最外圈白边的厚度（屏幕像素）?/summary>
     private const double TipHighlightTipBorderThickness = 1.5;
-    /// <summary>非活跃页保留的撤销步数（大文件多页内存预算）?/summary>
     private const int TrimInactiveHistoryKeep = 5;
-    private const double TipHighlightOpacity = 0.30;
-    /// <summary>笔尖圆点模式的不透明度：需要比空心环更实，便于一眼分辨笔尖?/summary>
-    private const double TipHighlightTipOpacity = 0.88;
-    /// <summary>书写接触期间的笔尖点更淡：避免在白纸上像一枚独立的笔尖块。</summary>
-    private const double TipHighlightTipContactOpacity = 0.5;
-    /// <summary>书写接触期间笔尖点的最大最小尺寸（屏幕像素）。</summary>
-    private const double TipHighlightTipContactMinimumSize = 6.0;
-    /// <summary>事件喂入点的新鲜度窗口：超时后回退到设?鼠标位置兜底?/summary>
-    private const int TipHighlightInputFreshMs = 300;
-    private static readonly TimeSpan TipHighlightFadeDuration = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan TipHighlightFadeDuration = TimeSpan.FromMilliseconds(55);
 
     public event EventHandler? InkChanged;
     public event EventHandler? InkEdited;
@@ -299,7 +279,8 @@ public partial class HandwritingLayer : UserControl
             typeof(InkCanvas));
         Loaded += (_, _) =>
         {
-            StartTipHighlightWatchdog();
+            ApplyTipHighlightHost();
+            RefreshTipHighlightTracking();
             AttachEditingModeWatchdog();
             ThemeManager.Shared.ThemeChanged += OnAppThemeChanged;
             ApplyCurrentState();
@@ -323,13 +304,18 @@ public partial class HandwritingLayer : UserControl
             _isExternalStylusEraserGesture = false;
             _stylusEraserDevice = null;
             _tipHighlightMouseEraserSuppressed = false;
-            _tipHighlightInputPointValid = false;
-            _tipHighlightActivity = 0;
             _isStylusInContact = false;
             FlushPendingHistorySnapshotCore();
             FinalizeActiveHoldToShapeSession(suppressUntilTipUp: true);
-            HideTipHighlight(immediate: true);
-            };
+            ReleaseHiddenInk();
+            HideTipHighlight();
+            // An external canvas can outlive a virtualized page. Detach its visual.
+            if (TipHighlightVisual.Parent is Canvas parent && parent != TipHighlightOverlay)
+            {
+                parent.Children.Remove(TipHighlightVisual);
+                TipHighlightOverlay.Children.Add(TipHighlightVisual);
+            }
+        };
         LostMouseCapture += (_, _) =>
         {
             EndNativeStrokeTracking();
@@ -339,13 +325,16 @@ public partial class HandwritingLayer : UserControl
             EndEraserBatchIfNeeded();
             // 可见性与位置由每帧同步器判定，这里不再做任何显隐切换
         };
-        DataContextChanged += (_, _) =>
+        DataContextChanged += (_, _) => HideTipHighlight();
+        IsVisibleChanged += (_, _) =>
         {
-            // 连续页容器回收后 DataContext 会换成另一页；旧缓存的指针点/活动
-            // 序号若继续有效，会在新页面上留下上一页位置的笔尖残影。
-            _tipHighlightInputPointValid = false;
-            _tipHighlightActivity = 0;
+            RefreshTipHighlightTracking();
+            if (!IsLoaded) return;
+            if (IsVisible) ApplyStrokes(Strokes);
+            else ReleaseHiddenInk();
         };
+        InkSurface.MouseEnter += (_, _) => RefreshTipHighlightTracking();
+        InkSurface.StylusEnter += (_, _) => RefreshTipHighlightTracking();
     }
 
     public StrokeCollection? Strokes
@@ -478,6 +467,8 @@ public partial class HandwritingLayer : UserControl
         get => (bool)GetValue(IsInkColorInversionEnabledProperty);
         set => SetValue(IsInkColorInversionEnabledProperty, value);
     }
+
+    internal bool CacheWhiteboardTranslations { get; set; }
 
     public bool CanUndo => TryGetCurrentHistoryState(out var state) && state.UndoSnapshots.Count > 0;
     public bool CanRedo => TryGetCurrentHistoryState(out var state) && state.RedoSnapshots.Count > 0;
@@ -941,6 +932,7 @@ public partial class HandwritingLayer : UserControl
             $"tempEraser={control.IsTemporaryEraserActive}, tempSelect={control.IsTemporarySelectionActive}, " +
             $"tempLasso={control.IsTemporaryLassoActive}, hitTest={control.IsHitTestVisible}");
         control.ApplyInputState();
+        control.RefreshTipHighlightTracking();
     }
 
     /// <summary>
@@ -1009,19 +1001,7 @@ public partial class HandwritingLayer : UserControl
             return;
         }
 
-        if (!control.CanShowTipHighlight())
-        {
-            control.HideTipHighlight();
-            return;
-        }
-
-        if (control._tipHighlightShown)
-        {
-            // 样式/最小尺?缩放等变化立即生效，不必等下一帧
-            control.UpdateTipHighlightAppearance();
-            control._tipHighlightGeometryInitialized = false;
-            control.UpdateTipHighlightGeometry();
-        }
+        control.RefreshTipHighlightTracking();
     }
 
     private static void OnTipHighlightHostChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -1029,6 +1009,7 @@ public partial class HandwritingLayer : UserControl
         if (d is HandwritingLayer control)
         {
             control.ApplyTipHighlightHost();
+            control.RefreshTipHighlightTracking();
         }
     }
 
@@ -1056,9 +1037,23 @@ public partial class HandwritingLayer : UserControl
         ApplyInputState();
     }
 
+    private void ReleaseHiddenInk()
+    {
+        // A collapsed InkCanvas still rebuilds its drawing when strokes move.
+        // The model owns the collection. Leave only the active presenter attached.
+        var previous = InkSurface.Strokes;
+        FlushPendingHistorySnapshotCore();
+        DetachHistoryTracking(previous);
+        TrimHistoryFor(previous);
+        if (ReferenceEquals(previous, Strokes) || previous.Count > 0)
+        {
+            InkSurface.Strokes = new StrokeCollection();
+        }
+    }
+
     private void ApplyStrokes(StrokeCollection? strokes)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || !IsVisible)
         {
             return;
         }
@@ -1077,6 +1072,7 @@ public partial class HandwritingLayer : UserControl
             FlushPendingHistorySnapshotCore();
             // 切走的页（不再持有的集合）把撤销快照裁到最近几步：
             // 每页一份全量克隆，写过的页越多内存越大，是大文件“越写越卡”的来源
+            DetachHistoryTracking(previousStrokes);
             TrimHistoryFor(previousStrokes);
         }
 
@@ -1272,7 +1268,7 @@ public partial class HandwritingLayer : UserControl
                 ShouldAllowInkSelection(inputTool, IsRecognitionModeEnabled) || mode != InkCanvasEditingMode.None);
         }
 
-        if (!ShouldAllowInkSelection(inputTool, IsRecognitionModeEnabled))
+        if (_isSelectingInk && !ShouldAllowInkSelection(inputTool, IsRecognitionModeEnabled))
         {
             ClearLassoDraft();
         }
@@ -1486,6 +1482,15 @@ public partial class HandwritingLayer : UserControl
             : 0.5;
     }
 
+    private void DetachHistoryTracking(StrokeCollection strokes)
+    {
+        if (_strokeHistory.TryGetValue(strokes, out var state) && state.IsHooked)
+        {
+            ((INotifyCollectionChanged)strokes).CollectionChanged -= Strokes_CollectionChanged;
+            state.IsHooked = false;
+        }
+    }
+
     private void AttachHistoryTracking(StrokeCollection strokes)
     {
         var state = GetOrCreateHistoryState(strokes);
@@ -1561,6 +1566,8 @@ public partial class HandwritingLayer : UserControl
             state.UndoSnapshots.Push(state.LastSnapshot);
         }
 
+        bool commandStateChanged = !state.SnapshotPending || state.RedoSnapshots.Count > 0 ||
+                                   e.Action != NotifyCollectionChangedAction.Add;
         state.RedoSnapshots.Clear();
         ScheduleHistorySnapshot(state, strokes);
         LastInkChangeBounds = e.Action == NotifyCollectionChangedAction.Add && e.NewItems is not null
@@ -1574,7 +1581,7 @@ public partial class HandwritingLayer : UserControl
         {
             LastInkChangeBounds = null;
         }
-        RequestCommandRequery();
+        if (commandStateChanged) RequestCommandRequery();
     }
 
     private static Rect? GetStrokesBounds(System.Collections.IList items)
@@ -1617,7 +1624,14 @@ public partial class HandwritingLayer : UserControl
             {
                 Interval = TimeSpan.FromMilliseconds(HistorySnapshotDelayMilliseconds),
             };
-            _historySnapshotTimer.Tick += (_, _) => FlushPendingHistorySnapshotCore();
+            _historySnapshotTimer.Tick += (_, _) =>
+            {
+                // Never encode the previous page of strokes midway through the next line.
+                if (!IsInkGestureActive || (!InkSurface.IsStylusCaptured && !InkSurface.IsMouseCaptured))
+                {
+                    FlushPendingHistorySnapshotCore();
+                }
+            };
         }
 
         _historySnapshotTimer.Stop();
@@ -1688,7 +1702,7 @@ public partial class HandwritingLayer : UserControl
         {
             LastSnapshot = CaptureHistorySnapshot(strokes),
         };
-        _strokeHistory[strokes] = state;
+        _strokeHistory.Add(strokes, state);
         return state;
     }
 
@@ -1918,7 +1932,7 @@ public partial class HandwritingLayer : UserControl
             PenInputDiagnostics.Shared.RecordPointer("Mouse", "鼠标指针");
         }
 
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
+        RecordMouseTipInput(e);
 
         // 数位笔会提升为鼠标事件。这里只跳过本控件的处理，绝不能?e.Handled
         // 一?Stylus 路由事件被标 Handled，WPF 就不再提升成 Mouse
@@ -1977,8 +1991,7 @@ public partial class HandwritingLayer : UserControl
 
     private void InkSurface_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        // 任何移动都先喂光标环位置（含手势期间），渲染循环按每帧取最新点
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
+        RecordMouseTipInput(e);
 
         if (HasActiveHoldToShapeSession)
         {
@@ -2067,8 +2080,6 @@ public partial class HandwritingLayer : UserControl
 
     private void InkSurface_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
-
         if (HasActiveHoldToShapeSession)
         {
             return;
@@ -2136,10 +2147,6 @@ public partial class HandwritingLayer : UserControl
 
     private void InkSurface_PreviewStylusMove(object sender, StylusEventArgs e)
     {
-        // 数位笔移动以真实采样率喂点：渲染循环?Stylus.CurrentStylusDevice
-        // 常常拿不到新鲜位置（回退提升鼠标会掉帧率），这里必须记录
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
-
         if (HasActiveHoldToShapeSession)
         {
             return;
@@ -2191,39 +2198,19 @@ public partial class HandwritingLayer : UserControl
             e.Handled = true;
             return;
         }
-
-
-        RestoreTipHighlightAfterStylusUp(e);
     }
 
     private void HandwritingLayer_StylusOutOfRange(object sender, StylusEventArgs e)
     {
-        // 笔离开感应范围后不会再有 in-air/contact 包。若继续让缓存点保持
-        // “新鲜”，圆点/笔尖会在最后一笔位置停留 300ms 再淡出——换页/重新
-        // 落笔时看起来就是第一点残留的笔尖。这里立即作废并撤掉；鼠标仍在
-        // 表面时交给下一帧的鼠标兜底重新建立。
-        _tipHighlightInputPointValid = false;
-        _tipHighlightActivity = 0;
-        _tipHighlightHideImmediately = true;
-        _isStylusInContact = false;
-        if (_tipHighlightShown && !InkSurface.IsMouseOver)
+        if (e.StylusDevice is { } device && device.TabletDevice?.Type != TabletDeviceType.Touch)
         {
-            HideTipHighlight(immediate: true);
+            _tipTracker.Leave(device.Id);
         }
     }
 
     private void HandwritingLayer_PreviewStylusInAirMove(object sender, StylusEventArgs e)
     {
-        // 悬停包同样以真实采样率喂点（渲染循环里的 Stylus.CurrentStylusDevice
-        // 不可靠）。渲染仍由每帧同步器统一驱动——丢?合并包只影响点的新鲜度，
-        // 不会造成掉帧
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
-
-        // 某些驱动只把抬笔反映成新的 in-air 包而不补 Up 事件。
-        if (e.StylusDevice is { InAir: true })
-        {
-            _isStylusInContact = false;
-        }
+        RecordPenTipInput(e, contact: e.RoutedEvent == Stylus.PreviewStylusMoveEvent);
 
         if (HasActiveHoldToShapeSession && ReferenceEquals(_holdToShapeDevice, e.StylusDevice) && e.StylusDevice?.InAir == false)
         {
@@ -2235,12 +2222,11 @@ public partial class HandwritingLayer : UserControl
 
     private void HandwritingLayer_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
-        _isStylusInContact = true;
-        RecordStylusDiagnostic(e);
-        // InkSurface 的实例处理器可能被 InkCanvas 的类处理吞掉；在层级
-        // （handledEventsToo）再记录一次落笔点，笔尖指示才会在接触瞬间
-        // 对齐到真正的第一点，而不是上一帧的悬停位置。
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
+        RecordPenTipInput(e, contact: true);
+        if (e.StylusDevice?.TabletDevice?.Type != TabletDeviceType.Touch)
+        {
+            RecordStylusDiagnostic(e);
+        }
 
         if (TryBeginHoldToShapeSession(e))
         {
@@ -2254,7 +2240,7 @@ public partial class HandwritingLayer : UserControl
 
     private void HandwritingLayer_PreviewStylusUp(object sender, StylusEventArgs e)
     {
-        _isStylusInContact = false;
+        RestoreTipHighlightAfterStylusUp(e);
         // 本手势收尾开始：解锁推迟到下一个调度帧，确?InkCanvas 在本?Up
         // 派发内提交的任何原生笔迹仍会被防火墙拦下
         ReleaseNativeStrokeSuppression();
@@ -2266,11 +2252,7 @@ public partial class HandwritingLayer : UserControl
             FinalizeActiveHoldToShapeSession(
                 suppressUntilTipUp: false,
                 discardInFlightInk: e.StylusDevice?.Inverted == true);
-            RestoreTipHighlightAfterStylusUp(e);
-            return;
         }
-
-        RestoreTipHighlightAfterStylusUp(e);
     }
 
     /// <summary>
@@ -2327,7 +2309,7 @@ public partial class HandwritingLayer : UserControl
         // 不属于“书写中途切?EditingMode”那一类会丢笔的危险改动）
         ApplyInkCanvasInputState(InkCanvasEditingMode.None, true);
         StartHoldToShapeTimer(decision.Token);
-        ShowHoldToShapePreview(_holdToShapeSamples.Select(sample => sample.Position));
+        ShowHoldToShapePreview();
         return true;
     }
 
@@ -2456,7 +2438,7 @@ public partial class HandwritingLayer : UserControl
         }
         else
         {
-            ShowHoldToShapePreview(_holdToShapeSamples.Select(sample => sample.Position));
+            ShowHoldToShapePreview();
         }
     }
 
@@ -2481,11 +2463,6 @@ public partial class HandwritingLayer : UserControl
         }
     }
 
-    /// <summary>
-    /// 极长的一笔会无界增长采样列表（预览每帧重建点集、提交时也按点数分配）
-    /// 超过软上限时按“保留首?+ 隔点抽稀”压缩一次；采样点本来密集到亚像素，
-    /// 抽稀不改变可见几何，同时让内存与渲染开销始终有界
-    /// </summary>
     /// <summary>
     /// 只有“活动采集态且当前没有任何擦除手势”才允许继续采样
     /// SuppressedUntilTipUp / Committing / Idle 一律拒绝：被打断的会话若继
@@ -2520,6 +2497,7 @@ public partial class HandwritingLayer : UserControl
         compacted.Add(_holdToShapeSamples[count - 1]);
         _holdToShapeSamples.Clear();
         _holdToShapeSamples.AddRange(compacted);
+        _holdToShapePreviewPoints.Clear();
     }
 
     public bool FinalizeActiveHoldToShapeSession(bool suppressUntilTipUp = true, bool discardInFlightInk = false)
@@ -2544,7 +2522,6 @@ public partial class HandwritingLayer : UserControl
             ? _holdToShapeController.Interrupt(_holdToShapeController.CurrentToken.GestureId)
             : _holdToShapeController.TipUp(_holdToShapeController.CurrentToken.GestureId);
         _holdToShapeDwellTimer?.Stop();
-        _holdToShapeDwellTimer = null;
         var geometry = _holdToShapeGeometry;
         var commitShape = decision.HasCommand(HoldToShapeGestureCommand.CommitShape) && geometry is not null;
         var shapePoints = commitShape ? RenderHoldGeometry(geometry!) : null;
@@ -2556,8 +2533,7 @@ public partial class HandwritingLayer : UserControl
             : _holdToShapeSamples.Count >= 1);
         if (canCommit && InkSurface.Strokes is { } strokes)
         {
-            BeginHistoryBatch();
-            var attributes = CurrentDrawingAttributes?.Clone() ?? CreateDefaultDrawingAttributes();
+            var attributes = InkSurface.DefaultDrawingAttributes.Clone();
             StylusPointCollection stylusPoints;
             if (commitShape)
             {
@@ -2582,11 +2558,15 @@ public partial class HandwritingLayer : UserControl
                 }
             }
 
-            strokes.Add(new Stroke(stylusPoints) { DrawingAttributes = attributes });
-            EndHistoryBatch(commitIfChanged: true);
-            // EditorViewModel 直接钩住 StrokeCollection.CollectionChanged 记录脏状态与统一历史
-            // 这里只发与原生笔迹相同的 InkChanged（白板扩?选框刷新），再发 InkEdited 会产生第二个历史项
-            InkChanged?.Invoke(this, EventArgs.Empty);
+            // A single add uses the same deferred history and bounds notification
+            // as native ink. A full history batch would encode the whole page on pen-up.
+            var stroke = new Stroke(stylusPoints, attributes);
+            if (!commitShape)
+            {
+                InkPressureSmoothing.Apply(stroke);
+            }
+
+            strokes.Add(stroke);
         }
         _holdToShapeController.CommitCompleted(decision.Token);
         _holdToShapeSamples.Clear();
@@ -2640,10 +2620,10 @@ public partial class HandwritingLayer : UserControl
         return new Point(ellipse.Center.X + local.X * cosine - local.Y * sine, ellipse.Center.Y + local.X * sine + local.Y * cosine);
     }
 
-    private void ShowHoldToShapePreview(IEnumerable<Point> points)
+    private void ShowHoldToShapePreview(IEnumerable<Point>? shape = null)
     {
         // 预览跟随当前 Pen 样式（颜色含透明度、线宽），避免预览与最终提交不一致
-        var attributes = CurrentDrawingAttributes ?? CreateDefaultDrawingAttributes();
+        var attributes = InkSurface.DefaultDrawingAttributes;
         if (HoldToShapePreview.Stroke is not SolidColorBrush brush || brush.Color != attributes.Color)
         {
             var frozen = new SolidColorBrush(attributes.Color);
@@ -2651,19 +2631,28 @@ public partial class HandwritingLayer : UserControl
             HoldToShapePreview.Stroke = frozen;
         }
 
-        var thickness = Math.Max(1.0, Math.Max(attributes.Width, attributes.Height));
+        var thickness = Math.Max(attributes.Width, attributes.Height);
         if (Math.Abs(HoldToShapePreview.StrokeThickness - thickness) > 0.01)
         {
             HoldToShapePreview.StrokeThickness = thickness;
         }
 
-        // 复用点集缓冲：每个数据包 new PointCollection 会在快速书写时
-        // 持续制造分配，叠加成落?行笔间的抖动
         var previewPoints = _holdToShapePreviewPoints;
-        previewPoints.Clear();
-        foreach (var point in points)
+        if (shape is not null)
         {
-            previewPoints.Add(point);
+            previewPoints.Clear();
+            foreach (var point in shape)
+            {
+                previewPoints.Add(point);
+            }
+        }
+        else
+        {
+            // Only append new samples. Compaction resets the preview once, not once per packet.
+            for (var index = previewPoints.Count; index < _holdToShapeSamples.Count; index++)
+            {
+                previewPoints.Add(_holdToShapeSamples[index].Position);
+            }
         }
 
         if (!ReferenceEquals(HoldToShapePreview.Points, previewPoints))
@@ -2686,22 +2675,51 @@ public partial class HandwritingLayer : UserControl
     }
 
     private void RestoreTipHighlightAfterStylusUp(StylusEventArgs e)
+        => RecordPenTipInput(e, contact: false);
+
+    private void RecordPenTipInput(StylusEventArgs e, bool contact)
     {
-        // 抬笔后笔通常仍在悬停范围内：把指示保持在抬笔位置（无屏数位板
-        // 依赖它定位），后续 in-air 包会继续更新。只有笔真正离开感应范围时
-        // 才由 StylusOutOfRange 立即撤掉，避免停在最后一笔的位置 300ms+淡出。
-        RecordTipHighlightInputPoint(e.GetPosition(InkSurface));
+        if (!CanShowTipHighlight() || e.StylusDevice is not { } device ||
+            device.TabletDevice?.Type == TabletDeviceType.Touch)
+        {
+            return;
+        }
+
+        // The layer sees the packet even when the native InkCanvas handles it.
+        // Sample exactly once, directly in the stationary overlay's coordinate system.
+        var relativeTo = (IInputElement?)TipHighlightHost ?? InkSurface;
+        _tipTracker.RecordPen(device.Id, e.GetPosition(relativeTo), contact, Environment.TickCount64);
+        StartTipHighlightWatchdog();
     }
 
-    /// <summary>
-    /// 高亮每帧同步器：环的唯一位置/显隐写入者。每帧解析“当前指针”＝
-    /// 笔在范围内且在表面内 ?笔尖；否则鼠标在表面??鼠标；否则隐藏
-    /// 位置每帧?GetPosition(InkSurface) 重取：鼠标与笔统一按渲染帧率追
-    /// （消除两条输入路径帧率不一致），且天然补偿画布平移/缩放引起
-    /// 内容坐标系变化——滚?滚动?拖拽平移都不再让环漂移或丢失
-    /// 显示判定不再依赖事件（MouseLeave/StylusLeave 伪离开、设备切换
-    /// 窗口失焦、虚拟化回收都由下一帧自愈）
-    /// </summary>
+    private void RecordMouseTipInput(MouseEventArgs e)
+    {
+        if (!IsPenTipHighlightEnabled)
+        {
+            return;
+        }
+
+        _tipTracker.RecordMouse(e.StylusDevice is not null, Environment.TickCount64);
+        if (!_tipHighlightFrameSubscribed && CanShowTipHighlight())
+        {
+            StartTipHighlightWatchdog();
+        }
+    }
+
+    private void RefreshTipHighlightTracking()
+    {
+        if (!CanShowTipHighlight())
+        {
+            StopTipHighlightWatchdog();
+            HideTipHighlight();
+        }
+        else if (InkSurface.IsMouseOver || InkSurface.IsStylusOver)
+        {
+            StartTipHighlightWatchdog();
+        }
+        // A transient leave during re-layout is resolved on the next frame.
+    }
+
     private void StartTipHighlightWatchdog()
     {
         if (_tipHighlightFrameSubscribed)
@@ -2726,121 +2744,92 @@ public partial class HandwritingLayer : UserControl
 
     private void TipHighlightFrame_Rendering(object? sender, EventArgs e)
     {
-        if (!IsLoaded)
+        if (CanShowTipHighlight() && !_tipHighlightMouseEraserSuppressed &&
+            TryGetTipHighlightPoint(out var point))
+        {
+            ShowTipHighlight(point);
+            return;
+        }
+
+        HideTipHighlight();
+        if (_tipTracker.SuppressMouseFallback || !CanShowTipHighlight() || (!InkSurface.IsMouseOver && !InkSurface.IsStylusOver))
         {
             StopTipHighlightWatchdog();
-            return;
-        }
-
-        if (!CanShowTipHighlight() || _tipHighlightMouseEraserSuppressed)
-        {
-            if (_tipHighlightShown)
-            {
-                HideTipHighlight(immediate: _tipHighlightHideImmediately);
-                _tipHighlightHideImmediately = false;
-            }
-
-            return;
-        }
-
-        // 指针仲裁：笔在范围内且落在表面内优先；否则用鼠标。任何一侧失
-        // 都立即交还另一侧——笔↔鼠标切换不再有隐藏窗口
-        if (TryGetTipHighlightPoint(out var point))
-        {
-            _tipHighlightHideImmediately = false;
-            ShowTipHighlight(point);
-        }
-        else if (_tipHighlightShown)
-        {
-            // 另一页/另一层接手了指针，或刚抬笔：立刻撤掉旧位置的指示，
-            // 不再播放 200ms 淡出——那正是落笔/换页瞬间看到的“残留笔尖”。
-            HideTipHighlight(immediate: _tipHighlightHideImmediately || IsTipHighlightSupersededByAnotherLayer());
-            _tipHighlightHideImmediately = false;
-        }
-        else
-        {
-            _tipHighlightHideImmediately = false;
         }
     }
 
-    private bool IsTipHighlightSupersededByAnotherLayer()
-        => _tipHighlightInputPointValid &&
-           Environment.TickCount64 - _tipHighlightInputPointTick <= TipHighlightInputFreshMs &&
-           !IsLatestTipHighlightActivity();
-
-    /// <summary>解析当前指针?InkSurface 坐标系中的位置；指针不在表面内返?false?/summary>
     private bool TryGetTipHighlightPoint(out Point point)
     {
-        // 事件喂入的最新点优先。Stylus.CurrentStylusDevice 在渲染循环上下文
-        // 通常?null/过期，一旦回退到提升鼠标位置，笔的追踪就掉到驱动提升速率
-        // （明显卡顿），真实鼠标却依旧流畅——这正是“笔环卡、鼠标环顺、系统笔
-        // 光标却很顺”的根因。真实输入事件里?e.GetPosition 才是全采样率位置
-        if (_tipHighlightInputPointValid &&
-            Environment.TickCount64 - _tipHighlightInputPointTick <= TipHighlightInputFreshMs &&
-            IsLatestTipHighlightActivity() &&
-            IsPointInsideTipHighlightSurface(_tipHighlightInputPoint))
+        var host = TipHighlightHost;
+        point = default;
+        _isStylusInContact = false;
+        if (host is not null && (!host.IsVisible || !IsDescendantOfSameRoot(host)))
         {
-            point = _tipHighlightInputPoint;
-            return true;
+            return false;
         }
 
-        if (Stylus.CurrentStylusDevice is { InRange: true } pen)
+        // An out-of-bounds pen packet must not fall through to an older mouse
+        // position on this page. All pages consult the same viewport sample.
+        if (_tipTracker.TryGetPen(Environment.TickCount64, out var sample, out var contact))
+        {
+            if (host is not null && (sample.X < 0 || sample.X >= host.ActualWidth ||
+                                     sample.Y < 0 || sample.Y >= host.ActualHeight))
+            {
+                return false;
+            }
+
+            _isStylusInContact = contact;
+            point = sample;
+            return IsPointInsideTipHighlightSurface(host is null ? sample : host.TranslatePoint(sample, InkSurface));
+        }
+
+        if (_tipTracker.SuppressMouseFallback)
+        {
+            return false;
+        }
+
+        Point local;
+        if (InkSurface.IsStylusOver && Stylus.CurrentStylusDevice is { InRange: true } pen &&
+            pen.TabletDevice?.Type != TabletDeviceType.Touch)
         {
             try
             {
-                var penPoint = pen.GetPosition(InkSurface);
-                if (IsPointInsideTipHighlightSurface(penPoint))
-                {
-                    RecordTipHighlightInputPoint(penPoint);
-                    point = penPoint;
-                    return true;
-                }
+                local = pen.GetPosition(InkSurface);
+                _isStylusInContact = !pen.InAir;
             }
             catch (InvalidOperationException)
             {
+                return false;
             }
         }
-
-        if (InkSurface.IsMouseOver)
+        else if (InkSurface.IsMouseOver && !InkSurface.AreAnyTouchesOver)
         {
-            var mousePoint = Mouse.GetPosition(InkSurface);
-            if (IsPointInsideTipHighlightSurface(mousePoint))
-            {
-                RecordTipHighlightInputPoint(mousePoint);
-                point = mousePoint;
-                return true;
-            }
+            local = Mouse.GetPosition(InkSurface);
+            // Some tablet drivers expose contact only as a captured left drag.
+            _isStylusInContact = InkSurface.IsMouseCaptured && Mouse.LeftButton == MouseButtonState.Pressed;
+        }
+        else
+        {
+            return false;
         }
 
-        point = default;
-        return false;
+        if (!IsPointInsideTipHighlightSurface(local))
+        {
+            return false;
+        }
+
+        point = host is null ? local : InkSurface.TranslatePoint(local, host);
+        return true;
     }
 
-    /// <summary>
-    /// 记录真实输入事件（鼠?数位?触控）中的指针位置，供每帧同步器
-    /// “最新鲜”的点。只存点、不做渲染——渲染仍由每帧同步器统一驱动
-    /// </summary>
-    private void RecordTipHighlightInputPoint(Point point)
-    {
-        _tipHighlightInputPoint = point;
-        _tipHighlightInputPointValid = true;
-        _tipHighlightInputPointTick = Environment.TickCount64;
-        _tipHighlightActivity = System.Threading.Interlocked.Increment(ref s_tipHighlightActivitySequence);
-    }
+    private bool IsDescendantOfSameRoot(Canvas host)
+        => ReferenceEquals(PresentationSource.FromVisual(this), PresentationSource.FromVisual(host));
 
-    private bool IsLatestTipHighlightActivity()
-        => _tipHighlightActivity == System.Threading.Interlocked.Read(ref s_tipHighlightActivitySequence);
-
-    /// <summary>
-    /// “指针在表面内”用坐标边界判定，而非视觉树命中（DirectlyOver）：
-    /// 命中判定在滚?缩放/虚拟化回收瞬间会指向 ScrollViewer 或页间隙
-    /// 造成误隐藏；坐标判定与渲染裁剪一致，且随每帧重取自动正确
-    /// </summary>
+    // InkCanvas can arrange to its minimum extent (250 DIP) on a smaller
+    // page. The layer clips that overflow, so it must not own the page gap.
     private bool IsPointInsideTipHighlightSurface(Point point)
-        // 严格按表面边界判定：旧实现留了 ±20px 余量，连续模式下在页间距（32px）
-        // 内会让相邻两页同时命中，同一块屏幕覆盖层上出现两个笔尖点（残影）。
-        => point.X >= 0 && point.X <= InkSurface.ActualWidth &&
-           point.Y >= 0 && point.Y <= InkSurface.ActualHeight;
+        => point.X >= 0 && point.X < Math.Min(ActualWidth, InkSurface.ActualWidth) &&
+           point.Y >= 0 && point.Y < Math.Min(ActualHeight, InkSurface.ActualHeight);
 
     /// <summary>
     /// 高亮跟随笔尖：书写、擦除、套索类交互都保留追踪（含临时橡皮擦、停顿成形）
@@ -2858,281 +2847,157 @@ public partial class HandwritingLayer : UserControl
                or EditorToolKind.Eraser
                or EditorToolKind.Lasso;
 
+    private bool IsWritingWithPen
+        => _isStylusInContact && ResolveInputTool() is EditorToolKind.Pen or EditorToolKind.Highlighter;
+
     private void ShowTipHighlight(Point point)
     {
         _tipHighlightPoint = point;
-
-        if (!_tipHighlightShown)
-        {
-            _tipHighlightShown = true;
-            UpdateTipHighlightBrush();
-            // 隐藏期间切换过模?尺寸时，笔刷颜色没变会走早退，这里显式补一次外观
-            UpdateTipHighlightAppearance();
-            UpdateTipHighlightGeometry();
-            BeginTipHighlightFadeIn();
-            return;
-        }
-
-        // 已显示：每帧只更新几何（内部含位?缩放早退，无分配）
-        UpdateTipHighlightGeometry();
+        var firstFrame = !_tipHighlightShown;
+        _tipHighlightShown = true;
+        var writing = IsWritingWithPen;
+        var tip = TipHighlightMode == Editor.Core.TipHighlightMode.Tip;
+        var opacity = tip ? (writing ? 0.88 : 0.96) : (writing ? 0.82 : 0.72);
         UpdateTipHighlightBrush();
         UpdateTipHighlightAppearance();
-        ApplyTipHighlightOpacityIfChanged();
-    }
+        UpdateTipHighlightGeometry();
 
-    private void BeginTipHighlightFadeIn()
-    {
-        var targetOpacity = CurrentTipHighlightOpacity;
-        _appliedTipHighlightOpacity = targetOpacity;
-        TipHighlightVisual.BeginAnimation(UIElement.OpacityProperty, null);
-
-        if (_isStylusInContact)
+        // While a custom writing cursor is visible the native InkCanvas cursor
+        // can otherwise appear as a second dot trailing the ring.
+        var replaceCursor = ResolveInputTool() is EditorToolKind.Pen or EditorToolKind.Highlighter;
+        if (InkSurface.UseCustomCursor != replaceCursor)
         {
-            // 落笔瞬间不要淡入：淡入会在第一点留下一个逐渐变亮的点，
-            // 看起来又像笔尖残影。接触期直接显示弱化后的细点。
+            if (replaceCursor)
+            {
+                InkSurface.Cursor = Cursors.None;
+                InkSurface.UseCustomCursor = true;
+            }
+            else
+            {
+                RestoreInkCursor();
+            }
+        }
+
+        if (firstFrame || _appliedTipHighlightOpacity != opacity)
+        {
+            _appliedTipHighlightOpacity = opacity;
+            TipHighlightVisual.BeginAnimation(OpacityProperty, null);
+            TipHighlightVisual.Opacity = opacity;
             TipHighlightVisual.Visibility = Visibility.Visible;
-            TipHighlightVisual.Opacity = targetOpacity;
-            return;
+            if (firstFrame && !_isStylusInContact)
+            {
+                TipHighlightVisual.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(opacity * 0.6, opacity, TipHighlightFadeDuration)
+                    {
+                        FillBehavior = FillBehavior.Stop,
+                    });
+            }
         }
-
-        var from = Math.Clamp(TipHighlightVisual.Opacity, 0, targetOpacity);
-        TipHighlightVisual.Visibility = Visibility.Visible;
-        TipHighlightVisual.Opacity = from;
-
-        if (from >= targetOpacity - 0.001)
-        {
-            // 淡出被打断于几乎全亮：直接回到全亮，避免闪烁
-            return;
-        }
-
-        var fadeIn = _tipHighlightFadeIn ??= CreateTipHighlightAnimation(easeIn: false);
-        if (fadeIn.IsSealed)
-        {
-            fadeIn = _tipHighlightFadeIn = CreateTipHighlightAnimation(easeIn: false);
-        }
-
-        fadeIn.From = from;
-        fadeIn.To = targetOpacity;
-        TipHighlightVisual.BeginAnimation(UIElement.OpacityProperty, fadeIn);
     }
 
-    /// <summary>笔尖圆点模式更实；书写接触期间弱化为与墨迹同色的细点。</summary>
-    private double CurrentTipHighlightOpacity
-        => TipHighlightMode == Editor.Core.TipHighlightMode.Tip
-            ? (UseCompactContactTipAppearance()
-                ? TipHighlightTipContactOpacity
-                : TipHighlightTipOpacity)
-            : TipHighlightOpacity;
-
-    /// <summary>
-    /// 笔尖接触屏幕书写期间，用更小、无白边、更低透明度的圆点：
-    /// 它仍能作为无屏数位板的定位光标，但不会在落笔第一点形成
-    /// “一枚独立笔尖”的视觉残留。
-    /// </summary>
-    private bool UseCompactContactTipAppearance()
-        => TipHighlightMode == Editor.Core.TipHighlightMode.Tip &&
-           _isStylusInContact &&
-           ResolveInputTool() is EditorToolKind.Pen or EditorToolKind.Highlighter;
-
-    private void ApplyTipHighlightOpacityIfChanged()
+    private void RestoreInkCursor()
     {
-        if (!_tipHighlightShown || _appliedTipHighlightOpacity <= 0.0001)
+        if (InkSurface.UseCustomCursor)
         {
-            return;
+            InkSurface.ClearValue(CursorProperty);
+            InkSurface.UseCustomCursor = false;
         }
-
-        var target = CurrentTipHighlightOpacity;
-        if (Math.Abs(_appliedTipHighlightOpacity - target) < 0.001)
-        {
-            return;
-        }
-
-        _appliedTipHighlightOpacity = target;
-        TipHighlightVisual.BeginAnimation(UIElement.OpacityProperty, null);
-        TipHighlightVisual.Opacity = target;
     }
 
-    private void HideTipHighlight(bool immediate = false)
+    private void HideTipHighlight()
     {
-        if (!_tipHighlightShown && TipHighlightVisual.Visibility == Visibility.Collapsed)
+        if (!_tipHighlightShown)
         {
             return;
         }
 
         _tipHighlightShown = false;
-        _appliedTipHighlightOpacity = 0;
-        TipHighlightVisual.BeginAnimation(UIElement.OpacityProperty, null);
-
-        if (immediate || !IsLoaded)
-        {
-            TipHighlightVisual.Opacity = 0;
-            TipHighlightVisual.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var fadeOut = _tipHighlightFadeOut ??= CreateTipHighlightAnimation(easeIn: true);
-        if (fadeOut.IsSealed)
-        {
-            fadeOut = _tipHighlightFadeOut = CreateTipHighlightAnimation(easeIn: true);
-        }
-
-        fadeOut.From = TipHighlightVisual.Opacity;
-        fadeOut.To = 0;
-        fadeOut.Completed -= OnTipHighlightFadeOutCompleted;
-        fadeOut.Completed += OnTipHighlightFadeOutCompleted;
-        TipHighlightVisual.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+        _isStylusInContact = false;
+        RestoreInkCursor();
+        TipHighlightVisual.BeginAnimation(OpacityProperty, null);
+        TipHighlightVisual.Visibility = Visibility.Collapsed;
     }
-
-    private void OnTipHighlightFadeOutCompleted(object? sender, EventArgs e)
-    {
-        if (!_tipHighlightShown && TipHighlightVisual.Visibility == Visibility.Visible)
-        {
-            TipHighlightVisual.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private static DoubleAnimation CreateTipHighlightAnimation(bool easeIn)
-        => new(0, 1, TipHighlightFadeDuration)
-        {
-            EasingFunction = new QuadraticEase { EasingMode = easeIn ? EasingMode.EaseIn : EasingMode.EaseOut },
-        };
 
     private void UpdateTipHighlightGeometry()
     {
         var displayScale = (DisplayScale > 0 ? DisplayScale : 1.0) *
                            (TipHighlightExternalScale > 0 ? TipHighlightExternalScale : 1.0);
-        var host = TipHighlightHost;
         var diameter = ResolveTipHighlightDiameter(displayScale);
-
-        Point target;
-        double renderScale;
-        if (host is not null)
-        {
-            // 屏幕空间宿主：位置直接换算到宿主坐标，尺?描边不再受任何缩放影响，
-            // 也不会被世界的平移缓存（BitmapCache）一起光栅化
-            try
-            {
-                target = InkSurface.TranslatePoint(_tipHighlightPoint, host);
-            }
-            catch (InvalidOperationException)
-            {
-                return;
-            }
-
-            renderScale = 1.0;
-        }
-        else
-        {
-            target = _tipHighlightPoint;
-            renderScale = 1.0 / Math.Max(0.0001, displayScale);
-        }
-
+        var renderScale = TipHighlightHost is null ? 1.0 / Math.Max(0.0001, displayScale) : 1.0;
         if (_tipHighlightGeometryInitialized &&
+            _renderedCompact == IsWritingWithPen &&
             Math.Abs(diameter - _tipHighlightRenderedDiameter) < 0.01 &&
             Math.Abs(renderScale - _tipHighlightRenderedScale) < 0.0001 &&
-            DistanceSquared(target, _tipHighlightRenderedPoint) < 0.0001)
+            DistanceSquared(_tipHighlightPoint, _tipHighlightRenderedPoint) < 0.0001)
         {
             return;
         }
 
-        if (Math.Abs(TipHighlightVisual.Width - diameter) > 0.01)
+        // Keep the overlay's layout footprint fixed. Contact and zoom only change
+        // the render transform, never the measure of the page or viewport.
+        var scale = diameter / TipHighlightDiameter;
+        if (!_tipHighlightGeometryInitialized || Math.Abs(diameter - _tipHighlightRenderedDiameter) >= 0.01 ||
+            _renderedCompact != IsWritingWithPen)
         {
-            TipHighlightVisual.Width = diameter;
-            TipHighlightVisual.Height = diameter;
+            _renderedCompact = IsWritingWithPen;
+            TipHighlightRing.StrokeThickness = TipHighlightStrokeThickness / scale;
+            TipHighlightRingRim.StrokeThickness = (TipHighlightStrokeThickness + 2) / scale;
+            TipHighlightRing.Margin = new Thickness(1 / scale);
+            var rim = _renderedCompact ? 0.9 : TipHighlightTipBorderThickness;
+            TipHighlightDotInner.Margin = new Thickness(Math.Min(rim, diameter * 0.2) / scale);
         }
 
         var offset = diameter * renderScale / 2;
-        _tipHighlightTransform.Matrix = new Matrix(
-            renderScale,
-            0,
-            0,
-            renderScale,
-            target.X - offset,
-            target.Y - offset);
-        _tipHighlightRenderedPoint = target;
+        _tipHighlightTransform.Matrix = new Matrix(scale * renderScale, 0, 0, scale * renderScale,
+            _tipHighlightPoint.X - offset, _tipHighlightPoint.Y - offset);
+        _tipHighlightRenderedPoint = _tipHighlightPoint;
         _tipHighlightRenderedScale = renderScale;
         _tipHighlightRenderedDiameter = diameter;
         _tipHighlightGeometryInitialized = true;
     }
 
-    /// <summary>
-    /// 光标直径（屏幕像素）：环模式固定 20px；笔尖模式跟随笔迹屏幕宽度，
-    /// 并以用户配置的最小显示尺寸兜底（笔迹再细也不会缩到看不见）
-    /// </summary>
     private double ResolveTipHighlightDiameter(double displayScale)
     {
+        var writing = IsWritingWithPen;
         if (TipHighlightMode != Editor.Core.TipHighlightMode.Tip)
         {
-            return TipHighlightDiameter;
+            return writing ? 16 : TipHighlightDiameter;
         }
 
-        var attributes = CurrentDrawingAttributes ?? CreateDefaultDrawingAttributes();
-        var penScreenWidth = Math.Max(0.5, Math.Max(attributes.Width, attributes.Height)) *
-                             Math.Max(0.0001, displayScale);
-        var minimum = TipHighlightMinimumSize > 0 ? TipHighlightMinimumSize : 10.0;
-        if (UseCompactContactTipAppearance())
-        {
-            minimum = Math.Min(minimum, TipHighlightTipContactMinimumSize);
-        }
-
-        return Math.Clamp(Math.Max(penScreenWidth, minimum), 2.0, 64.0);
+        var attributes = InkSurface.DefaultDrawingAttributes;
+        var width = Math.Max(attributes.Width, attributes.Height) * displayScale;
+        var minimum = TipHighlightMinimumSize > 0 ? TipHighlightMinimumSize : 10;
+        // Wide highlighters and large zoom factors must not obscure the next character.
+        return writing
+            ? Math.Clamp(Math.Max(width, minimum * 0.65), 5, 12)
+            : Math.Clamp(Math.Max(width, minimum), 4, 64);
     }
 
-    /// <summary>
-    /// 按模式设置外观：环模式是空心彩色圆环；笔尖模式是"外层白圈 + 内层笔色?
-    /// 同心叠成的实心点——白边是圆点自身的最外层，而不是贴在圆点外的独立描边
-    /// </summary>
     private void UpdateTipHighlightAppearance()
     {
         var brush = _tipHighlightBrush;
-        if (brush is null)
+        var tip = TipHighlightMode == Editor.Core.TipHighlightMode.Tip;
+        if (brush is null || (_appliedTipHighlightIsTip == tip && ReferenceEquals(TipHighlightRing.Stroke, brush)))
         {
             return;
         }
 
-        var isTip = TipHighlightMode == Editor.Core.TipHighlightMode.Tip;
-        var compact = isTip && UseCompactContactTipAppearance();
-        if (_appliedTipHighlightIsTip == isTip &&
-            _appliedTipHighlightCompact == compact &&
-            ReferenceEquals(TipHighlightRing.Stroke, brush) &&
-            ReferenceEquals(TipHighlightDotInner.Fill, brush))
-        {
-            ApplyTipHighlightOpacityIfChanged();
-            return;
-        }
-
-        _appliedTipHighlightIsTip = isTip;
-        _appliedTipHighlightCompact = compact;
-        TipHighlightRing.Visibility = isTip ? Visibility.Collapsed : Visibility.Visible;
-        TipHighlightRing.Fill = Brushes.Transparent;
-        TipHighlightRing.Stroke = brush;
-        TipHighlightRing.StrokeThickness = TipHighlightStrokeThickness;
-
-        // 接触书写期间去掉白边：只留下与墨迹同色的细点，避免第一点
-        // 看起来像一枚独立的笔尖；悬停时恢复完整的一体式白边圆点。
-        TipHighlightDotOuter.Visibility = isTip && !compact ? Visibility.Visible : Visibility.Collapsed;
-        TipHighlightDotInner.Visibility = isTip ? Visibility.Visible : Visibility.Collapsed;
-        if (isTip)
-        {
-            // 外层整圆为白；内层笔色圆按白边厚度内缩，两者同??视觉上是一个带白边的实心点
-            TipHighlightDotOuter.Fill = Brushes.White;
-            TipHighlightDotInner.Fill = brush;
-            TipHighlightDotInner.Margin = compact
-                ? new Thickness(0)
-                : new Thickness(TipHighlightTipBorderThickness);
-        }
-
-        ApplyTipHighlightOpacityIfChanged();
+        _appliedTipHighlightIsTip = tip;
+        TipHighlightRing.Visibility = TipHighlightRingRim.Visibility = tip ? Visibility.Collapsed : Visibility.Visible;
+        TipHighlightDotOuter.Visibility = TipHighlightDotInner.Visibility = tip ? Visibility.Visible : Visibility.Collapsed;
+        TipHighlightRing.Stroke = TipHighlightDotInner.Fill = brush;
+        var color = brush.Color;
+        var bright = (299 * color.R + 587 * color.G + 114 * color.B) >= 155000;
+        TipHighlightRingRim.Stroke = TipHighlightDotOuter.Fill = bright ? Brushes.Black : Brushes.White;
     }
 
-    /// <summary>
-    /// 把高亮视觉挂到屏幕空间宿主（世界之外）；宿主为空时放回控件内部覆盖层
-    /// </summary>
     private void ApplyTipHighlightHost()
     {
-        var target = (Panel?)TipHighlightHost ?? TipHighlightOverlay;
-        if (!ReferenceEquals(TipHighlightVisual.Parent, target))
+        var target = TipHighlightHost ?? TipHighlightOverlay;
+        _tipTracker = TipTrackers.GetOrCreateValue(target);
+        if (IsLoaded && !ReferenceEquals(TipHighlightVisual.Parent, target))
         {
+            HideTipHighlight();
             if (TipHighlightVisual.Parent is Panel current)
             {
                 current.Children.Remove(TipHighlightVisual);
@@ -3142,8 +3007,6 @@ public partial class HandwritingLayer : UserControl
         }
 
         _tipHighlightGeometryInitialized = false;
-        UpdateTipHighlightAppearance();
-        UpdateTipHighlightGeometry();
     }
 
     /// <summary>主题切换：按登记的作者色整体重算笔迹显示色（存储色不变）?/summary>
@@ -3159,9 +3022,7 @@ public partial class HandwritingLayer : UserControl
 
     private void UpdateTipHighlightBrush()
     {
-        var color = (CurrentDrawingAttributes ?? CreateDefaultDrawingAttributes()).Color;
-        // 环色跟随笔迹显示色：暗色深色表面上的黑色字迹翻白后，环同样变白
-        var mapped = ThemeDisplayColor.MapInk(color, IsInkColorInversionEnabled);
+        var mapped = InkSurface.DefaultDrawingAttributes.Color;
         var highlightColor = Color.FromRgb(mapped.R, mapped.G, mapped.B);
         if (_tipHighlightBrushInitialized && _tipHighlightBrushColor == highlightColor)
         {
@@ -3179,16 +3040,10 @@ public partial class HandwritingLayer : UserControl
     // 触控继续由原生 InkCanvas 处理，避免设备间行为差异；诊断仅标记来源，绝不伪造压力。
     private void InkSurface_PreviewTouchDown(object sender, TouchEventArgs e)
     {
-        PenInputDiagnostics.Shared.RecordPointer("Touch", $"触控设备 ID={e.TouchDevice.Id}");
-    }
-
-    private void InkSurface_PreviewTouchMove(object sender, TouchEventArgs e)
-    {
-        RecordTipHighlightInputPoint(e.GetTouchPoint(InkSurface).Position);
-    }
-
-    private void InkSurface_PreviewTouchUp(object sender, TouchEventArgs e)
-    {
+        if (!_isStylusInContact)
+        {
+            PenInputDiagnostics.Shared.RecordPointer("Touch", $"触控设备 ID={e.TouchDevice.Id}");
+        }
     }
 
     /// <summary>
@@ -3199,19 +3054,26 @@ public partial class HandwritingLayer : UserControl
     /// </summary>
     private void InkSurface_StrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
     {
-        var pressures = new float[e.Stroke.StylusPoints.Count];
-        for (var index = 0; index < e.Stroke.StylusPoints.Count; index++)
-        {
-            pressures[index] = e.Stroke.StylusPoints[index].PressureFactor;
-        }
-
-        PenInputDiagnostics.Shared.RecordCollectedStroke(pressures);
+        PenInputDiagnostics.Shared.RecordCollectedStroke(e.Stroke.StylusPoints);
 
         if (!_suppressNativeStrokeCommit && !HasActiveHoldToShapeSession && !IsAnyEraserGestureActive)
         {
             // 远程笔（Voidlink 等）的压力是阶梯式采样；提交时做一次轻量中心平滑，
             // 让线宽过渡连续。首末点保留，起收笔形态不变。
             InkPressureSmoothing.Apply(e.Stroke);
+            var strokes = InkSurface.Strokes;
+            if (CacheWhiteboardTranslations && strokes.Contains(e.Stroke) &&
+                !HandwritingStrokeHistorySuppression.IsSuppressed(strokes))
+            {
+                var prepared = WhiteboardStroke.Prepare(e.Stroke);
+                if (!ReferenceEquals(prepared, e.Stroke))
+                {
+                    // The native collection already committed this stroke. Keep
+                    // that single history entry, including its original pen data.
+                    using var scope = HandwritingStrokeHistorySuppression.Begin(strokes);
+                    strokes.Replace(e.Stroke, new StrokeCollection { prepared });
+                }
+            }
         }
 
         if (_suppressNativeStrokeCommit || HasActiveHoldToShapeSession || IsAnyEraserGestureActive)
@@ -3226,19 +3088,13 @@ public partial class HandwritingLayer : UserControl
     {
         _lastStylusDiagnosticTick = Stopwatch.GetTimestamp();
         var points = e.GetStylusPoints(InkSurface);
-        var pressures = new float[points.Count];
-        for (var index = 0; index < points.Count; index++)
-        {
-            pressures[index] = points[index].PressureFactor;
-        }
-
         var device = e.StylusDevice;
         var tablet = device?.TabletDevice;
         var tabletName = string.IsNullOrWhiteSpace(tablet?.Name) ? "未命名设备" : tablet.Name;
         var description = device is null
             ? "未知设备"
             : $"{tabletName}; 类型={tablet?.Type.ToString() ?? "未知"}; ID={device.Id}";
-        PenInputDiagnostics.Shared.RecordStylus(description, pressures);
+        PenInputDiagnostics.Shared.RecordStylus(description, points);
     }
 
     private void RemoveGhostNativeStroke(Stroke stroke)
@@ -3328,8 +3184,13 @@ public partial class HandwritingLayer : UserControl
 
         // Keep the InkCanvas native selection empty so its black dashed adorner
         // and pale-blue resize handles are never rendered.
-        InkSurface.Select(new StrokeCollection());
-        RequestCommandRequery();
+        // Select(empty) also forces InkCanvas into Select mode. Avoid a needless
+        // mode switch, watchdog callback and layout pass on each recycled page.
+        if (InkSurface.GetSelectedStrokes().Count > 0 || InkSurface.GetSelectedElements().Count > 0)
+        {
+            InkSurface.Select(new StrokeCollection());
+        }
+        if (previousCount > 0 || _selectedStrokes.Count > 0) RequestCommandRequery();
     }
 
     /// <summary>选区诊断用：取最近若干帧的“类?方法”调用链?/summary>

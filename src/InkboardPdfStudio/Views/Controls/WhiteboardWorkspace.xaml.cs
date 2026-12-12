@@ -75,13 +75,14 @@ public partial class WhiteboardWorkspace : UserControl
     private bool _suppressTouchUntilAllUp;
     private double _pinchStartZoom;
     private double _pinchStartDistance;
-    private System.Windows.Threading.DispatcherOperation? _pinchZoomOperation;
+    private Point _pinchWorldAnchor;
     private readonly Func<WhiteboardViewportSnapshot?> _viewportSnapshotProvider;
     private readonly Func<bool> _activeInkCommitProvider;
     private readonly Func<Point?> _pointerPositionProvider;
     private readonly Func<byte[]?> _selectedInkSnapshotProvider;
     private readonly Func<byte[], Point?, bool> _pasteInkProvider;
     private SmoothScrollController? _smoothScroll;
+    private readonly WhiteboardInkPreview _inkPreview;
     private bool _panRenderingCacheActive;
     private readonly System.Windows.Threading.DispatcherTimer _panCacheReleaseTimer;
 
@@ -93,10 +94,12 @@ public partial class WhiteboardWorkspace : UserControl
         _selectedInkSnapshotProvider = () => InkLayer.GetSelectedStrokesSnapshot();
         _pasteInkProvider = (snapshot, center) => InkLayer.TryPasteStrokesSnapshot(snapshot, center);
         InitializeComponent();
+        InkLayer.CacheWhiteboardTranslations = true;
+        _inkPreview = new WhiteboardInkPreview(InkLayer, InkPreview);
         _panCacheReleaseTimer = new System.Windows.Threading.DispatcherTimer(
-            System.Windows.Threading.DispatcherPriority.Background)
+            System.Windows.Threading.DispatcherPriority.Input)
         {
-            Interval = TimeSpan.FromMilliseconds(400),
+            Interval = TimeSpan.FromMilliseconds(220),
         };
         _panCacheReleaseTimer.Tick += (_, _) =>
         {
@@ -112,7 +115,7 @@ public partial class WhiteboardWorkspace : UserControl
             }
             else
             {
-                EndPanRenderingCache();
+                ScheduleCacheRelease();
             }
         };
         InkLayer.InkChanged += InkLayer_InkChanged;
@@ -126,30 +129,45 @@ public partial class WhiteboardWorkspace : UserControl
         Loaded += (_, _) =>
         {
             ThemeManager.Shared.ThemeChanged += OnAppThemeChanged;
+            TrackVisibleInk();
             InitializeCanvasAndRestoreViewport();
         };
         Unloaded += (_, _) =>
         {
             ThemeManager.Shared.ThemeChanged -= OnAppThemeChanged;
+            _inkPreview.Track(null);
             // 只停动画、保留控制器实例：控件重新进入可视树（Loaded 不会重建它）后
             // 若实例被置空，滚轮会静默失效。
             _smoothScroll?.Stop();
             CloseInlineCommentSettingsPopup(closeViewModel: CanHostInlineCommentSettingsPopup);
             CancelActivePointerEdit();
             CancelPendingPointerZoom();
+            _pinchTouches.Clear();
+            if (_isPinchZooming) EndPinchZoom();
+            _suppressTouchUntilAllUp = false;
             CancelPendingPan();
+            EndPanRenderingCache(force: true);
         };
         SizeChanged += (_, _) =>
         {
             InitializeCanvasAndRestoreViewport();
             UpdateInlineCommentSettingsPosition();
         };
-        IsVisibleChanged += (_, _) => UpdateInlineCommentSettingsPosition();
+        IsVisibleChanged += (_, _) =>
+        {
+            TrackVisibleInk();
+            UpdateInlineCommentSettingsPosition();
+        };
     }
 
     /// <summary>主题切换：白板背景/图案/批注画刷等派生外观统一重算（存储不动）。</summary>
     private void OnAppThemeChanged(object? sender, EventArgs e)
         => _viewModel?.RefreshThemeVisuals();
+
+    private void TrackVisibleInk() =>
+        _inkPreview.Track(IsLoaded && IsVisible && _viewModel?.IsWhiteboardDocument == true
+            ? _viewModel.CurrentPageInkStrokes
+            : null);
 
     private void InkLayer_InkChanged(object? sender, EventArgs e)
     {
@@ -499,7 +517,11 @@ public partial class WhiteboardWorkspace : UserControl
                 _viewModel.PasteInkProvider = null;
             }
         }
+        CancelPendingPointerZoom();
+        _smoothScroll?.Stop();
+        EndPanRenderingCache(force: true);
         _viewModel = e.NewValue as EditorViewModel;
+        TrackVisibleInk();
         _firstStylusViewportStabilizationPending = true;
         _isStylusStrokeActive = false;
         ClearLassoDraftVisual();
@@ -592,8 +614,7 @@ public partial class WhiteboardWorkspace : UserControl
             or nameof(EditorViewModel.WhiteboardCanvasWidth)
             or nameof(EditorViewModel.WhiteboardCanvasHeight))
         {
-            // 滚动范围 = 画布 × 缩放。指针缩放期间同样要更新（下方
-            // _isPointerZooming 的提前返回只跳过视口回中，不跳过范围更新）。
+            // 指针缩放期间也要同步滚动范围。
             UpdateWorldExtent();
         }
 
@@ -618,8 +639,13 @@ public partial class WhiteboardWorkspace : UserControl
             Dispatcher.BeginInvoke(UpdateLassoSelectionHandlesVisual);
         }
 
-        if (e.PropertyName == nameof(EditorViewModel.IsWhiteboardDocument))
+        if (e.PropertyName is nameof(EditorViewModel.CurrentPageInkStrokes)
+            or nameof(EditorViewModel.WhiteboardCanvasWidth)
+            or nameof(EditorViewModel.WhiteboardCanvasHeight)
+            or nameof(EditorViewModel.IsWhiteboardDocument))
         {
+            EndPanRenderingCache(force: true);
+            TrackVisibleInk();
         }
 
         if (e.PropertyName is nameof(EditorViewModel.IsInlineCommentSettingsOpen)
@@ -649,20 +675,15 @@ public partial class WhiteboardWorkspace : UserControl
 
         if (e.PropertyName == nameof(EditorViewModel.WhiteboardZoom))
         {
-            // 缓存位图按建立时的缩放光栅化；缩放变化后比例已过期，立即移除。
-            EndPanRenderingCache(force: true);
-        }
-
-        if (e.PropertyName == nameof(EditorViewModel.WhiteboardZoom) && _isPointerZooming)
-        {
-            return;
+            BeginPanRenderingCache();
+            if (_isPointerZooming) return;
         }
 
         if (e.PropertyName is nameof(EditorViewModel.WhiteboardZoom)
             or nameof(EditorViewModel.WhiteboardCenterX)
             or nameof(EditorViewModel.WhiteboardCenterY))
         {
-            Dispatcher.BeginInvoke(RestoreViewport);
+            RestoreViewport();
         }
     }
 
@@ -701,13 +722,12 @@ public partial class WhiteboardWorkspace : UserControl
             {
                 if (_isStylusStrokeActive)
                 {
-                    // 排队期间开始了新笔画：Render 优先级高于输入，不能在两笔之间
+                    // 排队期间开始了新笔画：布局优先级高于输入，不能在两笔之间
                     // 移动视口（InkCanvas 会按新布局解析后续笔尖包，笔迹会畸变）。
                     // 模型与显示的对齐由笔画收尾的 SyncModelViewportFromActual 兜底。
                     return;
                 }
 
-                Viewport.UpdateLayout();
                 var center = new Point(viewModel.WhiteboardCenterX, viewModel.WhiteboardCenterY);
                 viewportSize = GetViewportDisplaySize();
                 if (viewportSize.Width <= 0 || viewportSize.Height <= 0)
@@ -718,76 +738,35 @@ public partial class WhiteboardWorkspace : UserControl
                 ScrollWorldPointToViewportPoint(
                     center,
                     new Point(viewportSize.Width / 2, viewportSize.Height / 2));
+                Viewport.UpdateLayout();
+                SyncModelViewportFromActual();
             }
             finally
             {
                 _viewportRestorePending = false;
                 _isRestoringViewport = false;
             }
-        }, System.Windows.Threading.DispatcherPriority.Render);
+        }, System.Windows.Threading.DispatcherPriority.DataBind);
     }
 
     private void Viewport_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (_isRestoringViewport || _viewportRestorePending || _isStylusStrokeActive || _viewModel?.IsWhiteboardDocument != true) return;
-        if (_panRenderingCacheActive && (e.HorizontalChange != 0 || e.VerticalChange != 0))
+        if (e.HorizontalChange != 0 || e.VerticalChange != 0)
         {
-            // 触控惯性等没有显式结束事件的滚动：滚动停止 400ms 后释放平移缓存。
-            _panCacheReleaseTimer.Stop();
-            _panCacheReleaseTimer.Start();
-        }
-
-        var zoom = Math.Max(0.1, _viewModel.WhiteboardZoom);
-        var center = GetViewportWorldCenter();
-        var viewportWorldSize = GetViewportWorldSize();
-        var constrainedCenter = _viewModel.ConstrainWhiteboardViewportCenter(center, viewportWorldSize);
-        if (Math.Abs(constrainedCenter.X - center.X) > 0.01 || Math.Abs(constrainedCenter.Y - center.Y) > 0.01)
-        {
-            var viewModel = _viewModel;
-            _isRestoringViewport = true;
-            var restoreVersion = ++_viewportRestoreVersion;
-            _viewportRestorePending = true;
-            Dispatcher.BeginInvoke(() =>
+            // 触摸惯性可能始于纸面之外，或在预览尚未就绪时开始。
+            if (!_panRenderingCacheActive && (_pinchTouches.Count > 0 || _isPanning || _smoothScroll?.IsAnimating == true))
             {
-                if (restoreVersion != _viewportRestoreVersion || !ReferenceEquals(viewModel, _viewModel))
-                {
-                    if (restoreVersion == _viewportRestoreVersion)
-                    {
-                        _viewportRestorePending = false;
-                        _isRestoringViewport = false;
-                    }
-                    return;
-                }
-
-                try
-                {
-                    if (_isStylusStrokeActive)
-                    {
-                        // 钳制回拉同样不能落在进行中的笔画中间；约束修正会在
-                        // 笔画结束后的下一次 ScrollChanged 重新评估。
-                        return;
-                    }
-
-                    Viewport.UpdateLayout();
-                    ScrollWorldPointToViewportPoint(
-                        constrainedCenter,
-                        new Point(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2));
-                }
-                finally
-                {
-                    _viewportRestorePending = false;
-                    _isRestoringViewport = false;
-                }
-            }, System.Windows.Threading.DispatcherPriority.Render);
+                BeginPanRenderingCache();
+            }
+            else
+            {
+                ScheduleCacheRelease();
+            }
         }
-        center = constrainedCenter;
-        // 纯视口变化不触发恢复快照：每帧调度一次整文档序列化会把拖拽/书写拖垮。
-        _viewModel.SetWhiteboardViewport(
-            zoom,
-            center.X,
-            center.Y,
-            markDirty: false,
-            notifyViewportPosition: false);
+
+        // WorldExtent 已限定可滚动范围。滚动帧只需回写中心，不应再排队布局和反向滚动。
+        SyncModelViewportFromActual();
     }
 
     private void InitializeCanvasAndRestoreViewport()
@@ -816,6 +795,13 @@ public partial class WhiteboardWorkspace : UserControl
 
     private void World_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
+        // WPF 也会把触控上报为 Stylus。平移手指不能锁住随后的捏合和滚动。
+        if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch &&
+            (_viewModel?.InputTool == EditorToolKind.Select || _pinchTouches.Count > 0))
+        {
+            return;
+        }
+
         if (_viewModel?.InputTool == EditorToolKind.Comment)
         {
             if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject))
@@ -1062,21 +1048,18 @@ public partial class WhiteboardWorkspace : UserControl
     }
 
     /// <summary>
-    /// World 用 RenderTransform 缩放（不占布局空间），滚动范围因此必须由
-    /// WorldExtent 显式给出：画布世界尺寸 × 当前缩放。四周再留出一个视口的
-    /// 空白——贴边缩放的锚点换算需要负向滚动余量，否则 ScrollViewer 把偏移钳到
-    /// 边界后锚点丢失，表现为“缩放到某个阈值后内容整体移位/跑出视野”。
+    /// 缩放只改变可滚动范围，纸面和笔迹始终按原始文档尺寸布局。
     /// </summary>
     private void UpdateWorldExtent()
     {
-        var zoom = _viewModel is null ? 1.0 : Math.Max(0.1, _viewModel.WhiteboardZoom);
+        var zoom = _viewModel?.WhiteboardZoom ?? 1.0;
         var width = _viewModel?.WhiteboardCanvasWidth ?? 0;
         var height = _viewModel?.WhiteboardCanvasHeight ?? 0;
-
         var viewport = GetViewportDisplaySize();
-        var padX = Math.Max(0, viewport.Width);
-        var padY = Math.Max(0, viewport.Height);
-        World.Margin = new Thickness(padX, padY, padX, padY);
+        var padX = EditorViewModel.WhiteboardPanPadding(viewport.Width);
+        var padY = EditorViewModel.WhiteboardPanPadding(viewport.Height);
+        Canvas.SetLeft(World, padX);
+        Canvas.SetTop(World, padY);
         WorldExtent.Width = Math.Max(0, width * zoom) + (padX * 2);
         WorldExtent.Height = Math.Max(0, height * zoom) + (padY * 2);
     }
@@ -1156,7 +1139,7 @@ public partial class WhiteboardWorkspace : UserControl
 
     private void Viewport_LostTouchCapture(object sender, TouchEventArgs e)
     {
-        if (_isPinchZooming)
+        if (_isPinchZooming && ReferenceEquals(e.OriginalSource, Viewport))
         {
             EndPinchZoom();
         }
@@ -1165,6 +1148,9 @@ public partial class WhiteboardWorkspace : UserControl
     private void BeginPinchZoom()
     {
         var points = _pinchTouches.Values.Select(entry => entry.Position).ToArray();
+        _smoothScroll?.Stop();
+        CancelPendingPointerZoom();
+        _pinchWorldAnchor = Viewport.TranslatePoint(points[0] + (points[1] - points[0]) * 0.5, World);
         _pinchStartDistance = Math.Max(1, Distance(points[0], points[1]));
         _pinchStartZoom = Math.Max(0.0001, _viewModel?.WhiteboardZoom ?? 1);
 
@@ -1209,60 +1195,14 @@ public partial class WhiteboardWorkspace : UserControl
             return;
         }
 
-        _pendingPointerZoomPoint = center;
-        _pendingPointerWorldPoint = Viewport.TranslatePoint(center, World);
-        _pendingPointerZoom = Math.Clamp(_pinchStartZoom * (distance / _pinchStartDistance), 0.1, 8);
-
-        if (_pinchZoomOperation is { Status: System.Windows.Threading.DispatcherOperationStatus.Pending })
-        {
-            return;
-        }
-
-        _pinchZoomOperation = Dispatcher.BeginInvoke(() =>
-        {
-            try
-            {
-                if (_viewModel is null || !_isPinchZooming)
-                {
-                    return;
-                }
-
-                _isPointerZooming = true;
-                _isRestoringViewport = true;
-                var currentCenter = GetViewportWorldCenter();
-                _viewModel.SetWhiteboardViewport(
-                    _pendingPointerZoom,
-                    currentCenter.X,
-                    currentCenter.Y,
-                    notifyViewportPosition: false);
-                Viewport.UpdateLayout();
-                ScrollWorldPointToViewportPoint(_pendingPointerWorldPoint, _pendingPointerZoomPoint);
-                var nextCenter = GetViewportWorldCenter();
-                _viewModel.SetWhiteboardViewport(
-                    _pendingPointerZoom,
-                    nextCenter.X,
-                    nextCenter.Y,
-                    notifyViewportPosition: false);
-            }
-            finally
-            {
-                _pinchZoomOperation = null;
-                _isRestoringViewport = false;
-                _isPointerZooming = false;
-            }
-        }, System.Windows.Threading.DispatcherPriority.Render);
+        QueuePointerZoom(center, _pinchWorldAnchor, _pinchStartZoom * (distance / _pinchStartDistance));
     }
 
     private void EndPinchZoom()
     {
         _isPinchZooming = false;
         Viewport.PanningMode = PanningMode.Both;
-        if (_pinchZoomOperation is { Status: System.Windows.Threading.DispatcherOperationStatus.Pending } operation)
-        {
-            operation.Abort();
-        }
-
-        _pinchZoomOperation = null;
+        ScheduleCacheRelease();
         foreach (var entry in _pinchTouches.Values)
         {
             try
@@ -1304,41 +1244,41 @@ public partial class WhiteboardWorkspace : UserControl
         // 与锚点补偿互相拉扯，表现为内容缺角/跳动。
         _smoothScroll?.Stop();
         var pointer = e.GetPosition(Viewport);
-        var pointerWorld = Viewport.TranslatePoint(pointer, World);
         var oldZoom = _pointerZoomOperation is null ? _viewModel.WhiteboardZoom : _pendingPointerZoom;
-        var nextZoom = Math.Clamp(oldZoom * (e.Delta > 0 ? 1.12 : 1 / 1.12), 0.1, 8);
+        QueuePointerZoom(pointer, Viewport.TranslatePoint(pointer, World), oldZoom * (e.Delta > 0 ? 1.12 : 1 / 1.12));
+        e.Handled = true;
+    }
+
+    private void QueuePointerZoom(Point pointer, Point worldPoint, double zoom)
+    {
         _pendingPointerZoomPoint = pointer;
-        _pendingPointerWorldPoint = pointerWorld;
-        _pendingPointerZoom = nextZoom;
+        _pendingPointerWorldPoint = worldPoint;
+        _pendingPointerZoom = Math.Clamp(zoom, 0.1, 8);
+        _pointerZoomOperation ??= Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.DataBind, new Action(ApplyPointerZoom));
+    }
+
+    private void ApplyPointerZoom()
+    {
+        _pointerZoomOperation = null;
+        if (_viewModel?.IsWhiteboardDocument != true || (_isStylusStrokeActive && !_isPinchZooming)) return;
+
         _isPointerZooming = true;
         _isRestoringViewport = true;
-        _pointerZoomOperation ??= Dispatcher.BeginInvoke(() =>
+        try
         {
-            try
-            {
-                var currentCenter = GetViewportWorldCenter();
-                _viewModel.SetWhiteboardViewport(
-                    _pendingPointerZoom,
-                    currentCenter.X,
-                    currentCenter.Y,
-                    notifyViewportPosition: false);
-                Viewport.UpdateLayout();
-                ScrollWorldPointToViewportPoint(_pendingPointerWorldPoint, _pendingPointerZoomPoint);
-                var nextCenter = GetViewportWorldCenter();
-                _viewModel.SetWhiteboardViewport(
-                    _pendingPointerZoom,
-                    nextCenter.X,
-                    nextCenter.Y,
-                    notifyViewportPosition: false);
-            }
-            finally
-            {
-                _pointerZoomOperation = null;
-                _isRestoringViewport = false;
-                _isPointerZooming = false;
-            }
-        }, System.Windows.Threading.DispatcherPriority.Render);
-        e.Handled = true;
+            _viewModel.SetWhiteboardViewport(_pendingPointerZoom,
+                _viewModel.WhiteboardCenterX, _viewModel.WhiteboardCenterY,
+                markDirty: false, notifyViewportPosition: false);
+            ScrollWorldPointToViewportPoint(_pendingPointerWorldPoint, _pendingPointerZoomPoint);
+            Viewport.UpdateLayout();
+            SyncModelViewportFromActual();
+        }
+        finally
+        {
+            _isRestoringViewport = false;
+            _isPointerZooming = false;
+        }
     }
 
     /// <summary>
@@ -1372,7 +1312,6 @@ public partial class WhiteboardWorkspace : UserControl
 
         _pointerZoomOperation = null;
         _isPointerZooming = false;
-        _isRestoringViewport = false;
     }
 
     private Point GetViewportWorldCenter()
@@ -1380,26 +1319,13 @@ public partial class WhiteboardWorkspace : UserControl
             new Point(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2),
             World);
 
-    private Size GetViewportWorldSize()
-    {
-        var topLeft = Viewport.TranslatePoint(new Point(0, 0), World);
-        var bottomRight = Viewport.TranslatePoint(
-            new Point(Viewport.ViewportWidth, Viewport.ViewportHeight),
-            World);
-        return new Size(
-            Math.Abs(bottomRight.X - topLeft.X),
-            Math.Abs(bottomRight.Y - topLeft.Y));
-    }
-
     private void ScrollWorldPointToViewportPoint(Point worldPoint, Point viewportPoint)
     {
-        // 程序化定位优先于滚轮动画：恢复/扩容补偿/缩放锚定期间不让旧动画目标拉回视口。
         _smoothScroll?.Stop();
-        var currentViewportPoint = World.TranslatePoint(worldPoint, Viewport);
-        Viewport.ScrollToHorizontalOffset(
-            Viewport.HorizontalOffset + currentViewportPoint.X - viewportPoint.X);
-        Viewport.ScrollToVerticalOffset(
-            Viewport.VerticalOffset + currentViewportPoint.Y - viewportPoint.Y);
+        // 使用目标比例直接算偏移，避免先按旧偏移排版、再强制第二次布局。
+        var zoom = _viewModel?.WhiteboardZoom ?? 1;
+        Viewport.ScrollToHorizontalOffset(Canvas.GetLeft(World) + worldPoint.X * zoom - viewportPoint.X);
+        Viewport.ScrollToVerticalOffset(Canvas.GetTop(World) + worldPoint.Y * zoom - viewportPoint.Y);
     }
 
     private void FocusContent_Click(object sender, RoutedEventArgs e)
@@ -1517,31 +1443,34 @@ public partial class WhiteboardWorkspace : UserControl
     }
 
     /// <summary>
-    /// 拖拽平移期间把整个世界内容缓存为位图：ScrollViewer 改变偏移时会对内容重新
-    /// 布局/重绘，笔迹一多（实测 1302 条）平移掉到 ~28fps；缓存后平移只是位图位移。
-    /// 在按下时建立（光栅化发生在“按下但尚未拖动”的间隙），抬起/取消时移除。
+    /// 缓存笔迹层而非整张白板。平移和连续缩放共用一张临时位图，静止后恢复矢量显示。
     /// </summary>
     private void BeginPanRenderingCache()
     {
-        if (_panRenderingCacheActive || _viewModel?.IsWhiteboardDocument != true)
-        {
-            return;
-        }
+        if ((_isStylusStrokeActive && !_isPinchZooming) || InkLayer.HasSelection || _viewModel?.IsWhiteboardDocument != true ||
+            !IsVisible || !_inkPreview.Show()) return;
 
-        _panRenderingCacheActive = PanRenderingCache.TryAttach(
-            World,
-            Math.Max(0.1, _viewModel.WhiteboardZoom));
+        _panRenderingCacheActive = true;
+        ScheduleCacheRelease();
+    }
+
+    private void ScheduleCacheRelease()
+    {
+        if (!_panRenderingCacheActive) return;
+        _panCacheReleaseTimer.Stop();
+        _panCacheReleaseTimer.Start();
     }
 
     private void EndPanRenderingCache(bool force = false)
     {
-        if (!_panRenderingCacheActive || (_isPanning && !force))
+        if (!_panRenderingCacheActive || (!force && (_isPanning || _isPinchZooming || _smoothScroll?.IsAnimating == true)))
         {
             return;
         }
 
+        _panCacheReleaseTimer.Stop();
         _panRenderingCacheActive = false;
-        PanRenderingCache.Detach(World);
+        _inkPreview.Hide();
     }
 
     private void CancelPendingPan()
@@ -1569,6 +1498,7 @@ public partial class WhiteboardWorkspace : UserControl
         if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject)) return;
         var point = e.GetPosition(World);
 
+        EndPanRenderingCache(force: true);
         var isDirectSelectionTool = _viewModel.InputTool is EditorToolKind.Select or EditorToolKind.Lasso;
         if (isDirectSelectionTool)
         {
@@ -1708,7 +1638,10 @@ public partial class WhiteboardWorkspace : UserControl
 
     private void World_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        UpdateCommentHoverPreview(e.GetPosition(World));
+        if (_viewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(World));
+        }
         if (_isMouseErasing)
         {
             if (!World.IsMouseCaptured)
@@ -1850,7 +1783,10 @@ public partial class WhiteboardWorkspace : UserControl
 
     private void World_MouseEnter(object sender, MouseEventArgs e)
     {
-        UpdateCommentHoverPreview(e.GetPosition(World));
+        if (_viewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(World));
+        }
         if (!_isPanning)
         {
             Cursor = _viewModel?.InputTool == EditorToolKind.Select ? Cursors.Hand : Cursors.Arrow;
@@ -1868,7 +1804,10 @@ public partial class WhiteboardWorkspace : UserControl
 
     private void World_PreviewStylusMove(object sender, StylusEventArgs e)
     {
-        UpdateCommentHoverPreview(e.GetPosition(World));
+        if (_viewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(World));
+        }
         if (_isStylusPlacingComment &&
             (_activeCommentStylusDevice is null || ReferenceEquals(_activeCommentStylusDevice, e.StylusDevice)))
         {
@@ -2046,7 +1985,6 @@ public partial class WhiteboardWorkspace : UserControl
         _smoothScroll?.Stop();
         if (_viewModel?.InputTool == EditorToolKind.Select)
         {
-            // 选择工具下触控拖动即平移：提前建立渲染缓存，惯性结束后由释放计时器撤销。
             BeginPanRenderingCache();
         }
 

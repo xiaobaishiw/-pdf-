@@ -21,8 +21,6 @@
                    PreviewStylusMove="InkSurface_PreviewStylusMove"
                    PreviewStylusUp="InkSurface_PreviewStylusUp"
                    PreviewTouchDown="InkSurface_PreviewTouchDown"
-                   PreviewTouchMove="InkSurface_PreviewTouchMove"
-                   PreviewTouchUp="InkSurface_PreviewTouchUp"
                    StrokeCollected="InkSurface_StrokeCollected" />
         <Canvas x:Name="LassoOverlay"
                 Panel.ZIndex="10"
@@ -42,6 +40,9 @@
             <Polyline x:Name="HoldToShapePreview"
                       Stroke="#CC2563EB"
                       StrokeThickness="2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"
                       Fill="Transparent"
                       Visibility="Collapsed" />
         </Canvas>
@@ -56,12 +57,14 @@
                   RenderTransformOrigin="0,0"
                   Opacity="0"
                   Visibility="Collapsed">
+                <Ellipse x:Name="TipHighlightRingRim"
+                         Fill="Transparent"
+                         Visibility="Collapsed" />
                 <Ellipse x:Name="TipHighlightRing"
                          Fill="Transparent"
                          StrokeThickness="1.5"
                          Visibility="Collapsed" />
-                <!-- 笔尖模式：外层白圈与内层笔色圆同心叠放（不是描边环），
-                     白边就是实心圆点自身的最外层，整体是一个点。 -->
+                <!-- 笔色与对比边缘同心，落笔时只缩小光标，保持中心对齐。 -->
                 <Ellipse x:Name="TipHighlightDotOuter"
                          Fill="White"
                          Visibility="Collapsed" />

@@ -9,19 +9,8 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
     </UserControl.Resources>
 
-    <Border HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Background="{DynamicResource AppSurfaceElevatedBrush}"
-            CornerRadius="20"
-            BorderBrush="{DynamicResource AppBorderBrush}"
-            BorderThickness="3"
-            Padding="24"
-            Width="700"
-            MaxHeight="600"
-            SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Color="#22000000" Opacity="0.28" />
-        </Border.Effect>
+    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+            Style="{DynamicResource RibbonDialogSurface}" Width="700" MaxHeight="600">
 
         <Grid>
             <DockPanel>
@@ -36,26 +25,17 @@
                     </Style>
                 </DockPanel.Style>
                 <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
-                    <TextBlock Text="&#x9875;&#x9762;&#x8C03;&#x6574;"
-                               FontSize="16"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource AppTextBrush}"
-                               HorizontalAlignment="Center" />
-                    <Button Content="&#xD7;"
-                            HorizontalAlignment="Right"
-                            FontSize="16"
-                            FontWeight="Bold"
-                            Foreground="{DynamicResource AppMutedTextBrush}"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="4,0"
-                            Cursor="Hand"
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image motion:ThemeIcon.Asset="page-manager" Width="22" Height="22" Margin="0,0,10,0" />
+                        <TextBlock Text="页面调整" Style="{DynamicResource RibbonDialogTitle}" />
+                    </StackPanel>
+                    <Button Style="{DynamicResource RibbonDialogClose}"
                             Command="{Binding ClosePopupCommand}" />
                 </Grid>
 
                 <TextBlock Text="&#x53F3;&#x952E;&#x70B9;&#x51FB;&#x9875;&#x9762;&#x53EF;&#x590D;&#x5236;/&#x7C98;&#x8D34;/&#x5220;&#x9664;"
                            DockPanel.Dock="Bottom"
-                           FontSize="11"
+                           FontSize="12"
                            Foreground="{DynamicResource AppMutedTextBrush}"
                            HorizontalAlignment="Center"
                            Margin="0,8,0,0" />

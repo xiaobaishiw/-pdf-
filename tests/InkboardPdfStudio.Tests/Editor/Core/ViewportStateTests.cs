@@ -1,3 +1,4 @@
+using System.Windows;
 using InkboardPdfStudio.Editor.Core;
 using InkboardPdfStudio.Tests;
 
@@ -11,6 +12,21 @@ public static class ViewportStateTests
         ZoomBy_ClampsToUpperBound();
         ZoomBy_ClampsToLowerBound();
         PanBy_AddsOffsets();
+        PageZoom_ShouldScaleOnlyPaperCoordinates();
+    }
+
+    private static void PageZoom_ShouldScaleOnlyPaperCoordinates()
+    {
+        var initial = new Size(600, 800);
+        var enlarged = new Size(900, 1200);
+        var inside = PageZoomAnchor.Capture(new Point(150, 600), initial);
+        TestAssert.Equal(new Point(225, 900), inside.Resolve(enlarged));
+
+        var gap = PageZoomAnchor.Capture(new Point(-12, 809), initial);
+        TestAssert.Equal(new Point(-12, 1209), gap.Resolve(enlarged));
+        TestAssert.Equal(new Point(-12, 409), gap.Resolve(new Size(300, 400)));
+        var edge = PageZoomAnchor.Capture(new Point(620, -7), initial);
+        TestAssert.Equal(new Point(920, -7), edge.Resolve(enlarged));
     }
 
     private static void Default_UsesExpectedInitialValues()

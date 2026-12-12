@@ -11,7 +11,9 @@ internal static class PdfRenderGate
         await RenderSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await action().ConfigureAwait(false);
+            // An uncontended semaphore completes synchronously. PDFium setup
+            // and iText parsing must not then run inside a WPF pointer event.
+            return await Task.Run(action, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

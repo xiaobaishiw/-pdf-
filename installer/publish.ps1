@@ -1,4 +1,4 @@
-param([string]$Configuration = 'Release', [version]$Version = '0.2.0')
+param([string]$Configuration = 'Release', [version]$Version = '0.2.1')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $release = Join-Path $root "artifacts\release-$Version"
@@ -40,12 +40,30 @@ $($deps -join [Environment]::NewLine)
 "@ | Set-Content "$app\NOTICE.txt" -Encoding UTF8
 $license = (Get-Content "$root\LICENSE" -Raw -Encoding UTF8).Replace('\','\\').Replace('{','\{').Replace('}','\}') -replace '\r?\n','\par '
 '{\rtf1\ansi\fs18 Inkboard PDF Studio - GNU AGPL v3\par Source: ' + $source + '\par ' + $license + '}' | Set-Content "$PSScriptRoot\obj\License.rtf" -Encoding ASCII
-& "$PSScriptRoot\generate-harvest.ps1" -PublishDir $app
+$payloadFiles = @(& "$PSScriptRoot\generate-harvest.ps1" -PublishDir $app)
 dotnet build "$PSScriptRoot\InkboardPdfStudio.wixproj" -c $Configuration "-p:AppVersion=$Version" "-p:Payload=$app" -o "$work\msi"
 if ($LASTEXITCODE) { throw 'MSI build failed' }
 $msi = @(Get-ChildItem "$work\msi" -Filter '*.msi' -Recurse)
 if ($msi.Count -ne 1) { throw 'Expected exactly one MSI' }
-$file = Copy-Item $msi[0].FullName $release -PassThru
-$hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $($file.Name)" | Set-Content "$($file.FullName).sha256" -Encoding ASCII
-Write-Output $file.FullName
+# Reuse the actual MSI payload list so both editions have identical files.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$portable = "InkboardPdfStudio-$Version-win-x64"
+$zipPath = Join-Path $work "$portable-portable.zip"
+$archive = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($relative in $payloadFiles) {
+        $entry = "$portable/" + $relative.Replace('\','/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, (Join-Path $app $relative), $entry, [IO.Compression.CompressionLevel]::Optimal)
+    }
+    if (!$payloadFiles.Count) { throw 'Empty portable package' }
+} finally {
+    $archive.Dispose()
+}
+foreach ($packagePath in $msi[0].FullName, $zipPath) {
+    $file = Copy-Item -LiteralPath $packagePath -Destination $release -PassThru
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $($file.Name)" | Set-Content -LiteralPath "$($file.FullName).sha256" -Encoding ASCII
+    Write-Output $file.FullName
+}

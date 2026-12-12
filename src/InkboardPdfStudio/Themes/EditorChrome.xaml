@@ -3,24 +3,23 @@
                     xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure">
     <Style x:Key="GlassCard" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-        <Setter Property="CornerRadius" Value="20" />
+        <Setter Property="CornerRadius" Value="12" />
         <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-        <Setter Property="BorderThickness" Value="3" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="motion:UiMotion.AnimateOnHover" Value="True" />
     </Style>
 
     <Style x:Key="WorkspaceFrame" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-        <Setter Property="CornerRadius" Value="24" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-        <Setter Property="BorderThickness" Value="3" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Margin" Value="16" />
     </Style>
 
     <DropShadowEffect x:Key="FloatingShadow"
-                      BlurRadius="18"
-                      ShadowDepth="4"
-                      Color="#22000000"
-                      Opacity="0.28" />
+                      BlurRadius="10"
+                      ShadowDepth="2"
+                      Color="#102142"
+                      Opacity="0.13" />
 </ResourceDictionary>

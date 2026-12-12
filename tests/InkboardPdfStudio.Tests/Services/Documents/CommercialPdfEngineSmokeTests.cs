@@ -43,6 +43,14 @@ public static class CommercialPdfEngineSmokeTests
             var thumbnailPage = engine.RenderThumbnail(engineDocument, 1, 240).GetAwaiter().GetResult();
             TestAssert.True(thumbnailPage is BitmapSource, "Expected the first page thumbnail to render to a bitmap.");
 
+            var preview = (BitmapSource)thumbnailPage;
+            TestAssert.Equal(240, preview.PixelWidth, "The requested thumbnail size must bypass the full-page minimum DPI.");
+            TestAssert.True(Math.Abs(preview.PixelHeight - 240 * pageLayout.Height / pageLayout.Width) <= 1.0,
+                "Thumbnail aspect ratio changed.");
+            TestAssert.True(preview.IsFrozen, "Thumbnails are delivered across dispatcher boundaries.");
+            var smaller = (BitmapSource)engine.RenderThumbnail(engineDocument, 1, 120).GetAwaiter().GetResult();
+            TestAssert.Equal(120, smaller.PixelWidth);
+
             File.Delete(document.FilePath);
 
             var pageImageService = new PdfPageImageService(engine);

@@ -25,9 +25,22 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
         => (await SelectTextAsync(document, pageNumber, selectionBounds, displaySize, cancellationToken).ConfigureAwait(false)).Text;
 
     public Task<bool> HasTextAtAsync(InkPdfDocumentInfo document, int pageNumber, Rect probeBounds, Size displaySize, CancellationToken cancellationToken = default)
-        => PdfRenderGate.RunAsync(
+    {
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<bool>(cancellationToken);
+        // Preserve immediate mouse capture on the common hover-then-drag path.
+        // Only an already decoded page may perform a synchronous hit test.
+        lock (_textGeometryCacheLock)
+        {
+            if (document.EngineDocument is { } engine && ReferenceEquals(engine, _cachedEngineDocument) &&
+                _textGeometryCache.ContainsKey((engine.FilePath, pageNumber)))
+            {
+                return Task.FromResult(HasTextAtCore(document, pageNumber, probeBounds, displaySize, cancellationToken));
+            }
+        }
+        return PdfRenderGate.RunAsync(
             () => Task.FromResult(HasTextAtCore(document, pageNumber, probeBounds, displaySize, cancellationToken)),
             cancellationToken);
+    }
 
     public Task<PdfTextSelectionResult> SelectTextAsync(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
         => PdfRenderGate.RunAsync(() => Task.FromResult(SelectTextCore(document, pageNumber, selectionBounds, displaySize, cancellationToken)), cancellationToken);
@@ -55,15 +68,15 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return GetCachedTextGlyphs(document, pageNumber, engineDocument, cancellationToken)
+        return GetCachedTextGlyphs(pageNumber, engineDocument, cancellationToken)
             .Any(glyph => glyph.Bounds.Overlaps(pdfProbe));
     }
 
     private IReadOnlyList<PdfTextGlyph> GetCachedTextGlyphs(
-        InkPdfDocumentInfo document,
         int pageNumber,
         PdfEngineDocument engineDocument,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PdfPage? openPage = null)
     {
         var documentPath = engineDocument.FilePath;
         var key = (documentPath, pageNumber);
@@ -85,22 +98,27 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        using var reader = new PdfReader(engineDocument.OpenReadStream());
-        using var pdfDocument = new PdfDocument(reader);
-        var page = pdfDocument.GetPage(pageNumber);
-        var collector = new TextGlyphCollector();
-        var processor = new PdfCanvasProcessor(collector);
-        processor.ProcessPageContent(page);
-        var glyphs = collector.Glyphs.ToArray();
+        IReadOnlyList<PdfTextGlyph> glyphs;
+        if (openPage is null)
+        {
+            using var reader = new PdfReader(engineDocument.OpenReadStream());
+            using var pdfDocument = new PdfDocument(reader);
+            glyphs = ReadGlyphs(pdfDocument.GetPage(pageNumber), cancellationToken);
+        }
+        else
+        {
+            glyphs = ReadGlyphs(openPage, cancellationToken);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         lock (_textGeometryCacheLock)
         {
             if (!string.Equals(_cachedDocumentPath, documentPath, StringComparison.OrdinalIgnoreCase) ||
                 !ReferenceEquals(_cachedEngineDocument, engineDocument))
             {
-                ClearTextGeometryCache();
-                _cachedDocumentPath = documentPath;
-                _cachedEngineDocument = engineDocument;
+                // An older request finished after the user switched documents.
+                // Its caller can use the result, but do not evict the new document.
+                return glyphs;
             }
 
             if (_textGeometryCache.TryGetValue(key, out var existingGlyphs))
@@ -138,7 +156,7 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
         _textGeometryCacheRecency.Clear();
     }
 
-    private static PdfTextSelectionResult SelectTextCore(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken)
+    private PdfTextSelectionResult SelectTextCore(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken)
     {
         if (pageNumber < 1 || pageNumber > document.PageCount)
         {
@@ -187,7 +205,10 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
                 return PdfTextSelectionResult.Empty;
             }
 
-            var highlightBounds = CollectHighlightBounds(page, pageSize, pdfSelection, displaySize);
+            // Cursor hit-testing already collected glyph bounds in PDF coordinates.
+            // Reuse that geometry, including when the user has changed zoom.
+            var glyphs = GetCachedTextGlyphs(pageNumber, engineDocument, cancellationToken, page);
+            var highlightBounds = CollectHighlightBounds(glyphs, pageSize, pdfSelection, displaySize);
             return new PdfTextSelectionResult(selectedText, highlightBounds);
         }
 
@@ -219,18 +240,23 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
                 return PdfTextSelectionResult.Empty;
             }
 
-            var highlightBounds = CollectHighlightBounds(page, pageSize, pdfSelection, displaySize);
+            var highlightBounds = CollectHighlightBounds(ReadGlyphs(page, cancellationToken), pageSize, pdfSelection, displaySize);
             return new PdfTextSelectionResult(selectedText, highlightBounds);
         }
     }
 
-    private static IReadOnlyList<Rect> CollectHighlightBounds(PdfPage page, Rectangle pageSize, Rectangle pdfSelection, Size displaySize)
+    private static IReadOnlyList<PdfTextGlyph> ReadGlyphs(PdfPage page, CancellationToken cancellationToken)
     {
-        var collector = new TextGlyphCollector();
+        var collector = new TextGlyphCollector(cancellationToken);
         var processor = new PdfCanvasProcessor(collector);
         processor.ProcessPageContent(page);
+        return collector.Glyphs;
+    }
 
-        var displayRects = collector.Glyphs
+    private static IReadOnlyList<Rect> CollectHighlightBounds(
+        IReadOnlyList<PdfTextGlyph> glyphs, Rectangle pageSize, Rectangle pdfSelection, Size displaySize)
+    {
+        var displayRects = glyphs
             .Where(glyph => glyph.Bounds.Overlaps(pdfSelection))
             .Select(glyph => MapPdfRectToDisplayRect(glyph.Bounds, pageSize, displaySize))
             .Where(rect => rect.Width > 0 && rect.Height > 0)
@@ -365,7 +391,7 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
             (float)Math.Max(0, mergedTop - mergedBottom));
     }
 
-    private sealed class TextGlyphCollector : IEventListener
+    private sealed class TextGlyphCollector(CancellationToken cancellationToken) : IEventListener
     {
         private static readonly ICollection<EventType> SupportedEvents = new[] { EventType.RENDER_TEXT };
         private readonly List<PdfTextGlyph> _glyphs = new();
@@ -379,6 +405,7 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
                 return;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var characterRenderInfo in textRenderInfo.GetCharacterRenderInfos())
             {
                 var text = characterRenderInfo.GetText();

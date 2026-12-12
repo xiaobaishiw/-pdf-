@@ -9,34 +9,15 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="ToolTipService.InitialShowDelay" Value="150" />
             <Setter Property="ToolTipService.ShowDuration" Value="15000" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="TabHitArea"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="8"
-                                Margin="-3,-3,-34,0">
-                            <ContentPresenter Margin="13,0,0,0"
-                                              VerticalAlignment="Center" />
+                        <Border Background="Transparent" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                         </Border>
-                        <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
-                            </DataTrigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppHoverBrush}" />
-                            </Trigger>
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding IsActive}" Value="True" />
-                                    <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
-                                </MultiDataTrigger.Conditions>
-                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppInfoBorderBrush}" />
-                            </MultiDataTrigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -51,7 +32,7 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -63,8 +44,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppDangerSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AppDangerBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                  <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
@@ -78,14 +59,14 @@
         <Style x:Key="DocumentTabAddButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
-            <Setter Property="Margin" Value="4,1,0,2" />
+            <Setter Property="Margin" Value="4,0,0,0" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChromeFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -93,7 +74,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="11,11,0,0">
+                                CornerRadius="7">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
@@ -113,21 +94,25 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Background="{DynamicResource AppChromeBrush}"
+    <Border Background="{DynamicResource AppSoftSurfaceBrush}"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="0,0,0,1"
-            Padding="16,10,16,0">
+            Padding="12,4,0,4">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ScrollViewer Grid.Column="0"
+            <ScrollViewer Grid.Column="0" x:Name="TabScroller" ScrollChanged="TabScroller_ScrollChanged"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Disabled"
                           CanContentScroll="False">
-                <ItemsControl ItemsSource="{Binding DocumentTabs}">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource WorkspaceScrollBar}" />
+                </ScrollViewer.Resources>
+                <ItemsControl x:Name="TabItems" ItemsSource="{Binding DocumentTabs}"
+                              Tag="{Binding ActiveTab, NotifyOnTargetUpdated=True}" TargetUpdated="DocumentTab_TargetUpdated">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal"
@@ -137,116 +122,88 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:DocumentTabViewModel}">
-                            <Border
-                                    Margin="0,0,8,0"
-                                    Width="220"
-                                    Padding="3,3,6,0"
-                                    CornerRadius="12,12,0,0"
-                                    BorderBrush="{DynamicResource AppBorderBrush}"
-                                    BorderThickness="3,3,3,0"
-                                    Background="{DynamicResource AppSoftSurfaceBrush}">
+                            <Border Width="218" Height="36" Margin="0,0,6,0"
+                                    CornerRadius="8" BorderThickness="1">
                                 <Border.Style>
                                     <Style TargetType="Border">
-                                        <Setter Property="Background" Value="{DynamicResource AppSoftSurfaceBrush}" />
-                                        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderBrush" Value="Transparent" />
                                         <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                                            </Trigger>
                                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <Grid Height="32">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Button Grid.Column="0"
-                                            Style="{StaticResource DocumentTabButtonStyle}"
-                                            Tag="{Binding}"
-                                            Click="TabButton_Click"
+                                <Grid>
+                                    <Button Style="{StaticResource DocumentTabButtonStyle}"
+                                            Tag="{Binding}" Click="TabButton_Click"
                                             HorizontalContentAlignment="Stretch"
-                                            Background="Transparent">
-                                        <Button.ToolTip>
-                                            <ToolTip Placement="Mouse"
-                                                     HasDropShadow="True"
-                                                      Background="{DynamicResource AppTooltipSurfaceBrush}"
-                                                      BorderBrush="{DynamicResource AppTooltipBorderBrush}"
-                                                     BorderThickness="1"
-                                                     Padding="8,5">
-                                                <TextBlock Text="{Binding DisplayTitle}"
-                                                            Foreground="{DynamicResource AppTextBrush}"
-                                                           FontSize="12"
-                                                           TextWrapping="NoWrap"
-                                                           MaxWidth="480" />
-                                            </ToolTip>
-                                        </Button.ToolTip>
-                                                <TextBlock Text="{Binding DisplayTitle}"
-                                                           Margin="0,0,32,0"
-                                                           FontSize="13"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource AppTextBrush}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           TextWrapping="NoWrap"
-                                                           ToolTip="{Binding DisplayTitle}"
-                                                           VerticalAlignment="Center" />
+                                            AutomationProperties.Name="{Binding DisplayTitle}"
+                                            ToolTip="{Binding DisplayTitle}">
+                                        <Grid Margin="10,0,34,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Path StrokeThickness="1.55" StrokeLineJoin="Round"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Margin="0,0,9,0" VerticalAlignment="Center">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Setter Property="Stroke" Value="{DynamicResource AppMutedTextBrush}" />
+                                                        <Setter Property="Data" Value="M2,1 H10 L15,6 V17 H2 Z M10,1 V6 H15 M5,10 H12 M5,13 H10" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Editor.IsWhiteboardDocument}" Value="True">
+                                                                <Setter Property="Data" Value="M1,2 H17 V14 H1 Z M6,17 H12 M9,14 V17 M4,10 L7,7 10,10 14,6" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Stroke" Value="{DynamicResource AppLinkBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}"
+                                                       VerticalAlignment="Center" FontSize="13"
+                                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Ellipse Grid.Column="2" Width="7" Height="7" Margin="6,0,0,0"
+                                                     Fill="{DynamicResource AppWarningBrush}"
+                                                     ToolTip="有未保存的更改" AutomationProperties.Name="未保存"
+                                                     Visibility="{Binding HasUnsavedChanges, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        </Grid>
                                     </Button>
-
-                                    <Button Grid.Column="1"
-                                            Style="{StaticResource DocumentTabCloseButtonStyle}"
-                                            Tag="{Binding}"
-                                            Click="CloseButton_Click">
-                                        <TextBlock Text="&#x2715;"
-                                                   FontSize="11"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
+                                    <Button Style="{StaticResource DocumentTabCloseButtonStyle}"
+                                            HorizontalAlignment="Right" Margin="0,0,4,0"
+                                            Tag="{Binding}" Click="CloseButton_Click" ToolTip="关闭文档"
+                                            AutomationProperties.Name="{Binding Title, StringFormat='关闭 {0}'}">
+                                        <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M1,1 L9,9 M1,9 L9,1" />
                                     </Button>
-
-                                    <ProgressBar Grid.ColumnSpan="2"
-                                                 Height="2"
-                                                 VerticalAlignment="Bottom"
-                                                 Margin="8,0,8,0"
-                                                 IsIndeterminate="True"
-                                                 IsHitTestVisible="False"
+                                    <Border Height="2" Margin="9,0,9,0" CornerRadius="1" VerticalAlignment="Bottom"
+                                            Background="{DynamicResource AppLinkBrush}" IsHitTestVisible="False"
+                                            Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <ProgressBar Height="2" VerticalAlignment="Bottom" Margin="9,0,9,0"
+                                                 IsIndeterminate="True" IsHitTestVisible="False"
                                                  Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                    <Border Height="3"
-                                            VerticalAlignment="Bottom"
-                                            HorizontalAlignment="Stretch"
-                                            Background="{DynamicResource AppAccentRedBrush}"
-                                            IsHitTestVisible="False">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Opacity" Value="0" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                        <DataTrigger.EnterActions>
-                                                            <BeginStoryboard>
-                                                                <Storyboard>
-                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                                                                     To="1"
-                                                                                     Duration="0:0:0.22" />
-                                                                </Storyboard>
-                                                            </BeginStoryboard>
-                                                        </DataTrigger.EnterActions>
-                                                        <DataTrigger.ExitActions>
-                                                            <BeginStoryboard>
-                                                                <Storyboard>
-                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                                                                     To="0"
-                                                                                     Duration="0:0:0.18" />
-                                                                </Storyboard>
-                                                            </BeginStoryboard>
-                                                        </DataTrigger.ExitActions>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                    </Border>
                                 </Grid>
                             </Border>
                         </DataTemplate>
@@ -257,7 +214,7 @@
             <Button Grid.Column="1"
                     Style="{StaticResource DocumentTabAddButtonStyle}"
                     Command="{Binding NewDocumentCommand}"
-                    ToolTip="打开新文档">
+                    ToolTip="新建文档" AutomationProperties.Name="新建文档">
                 <TextBlock Text="+"
                            FontSize="18"
                            FontWeight="SemiBold"

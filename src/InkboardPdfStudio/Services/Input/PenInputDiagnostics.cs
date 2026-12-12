@@ -1,3 +1,5 @@
+using System.Windows.Input;
+
 namespace InkboardPdfStudio.Services.Input;
 
 public sealed record PenInputDiagnosticSnapshot(
@@ -37,8 +39,14 @@ public sealed class PenInputDiagnostics
         => SetSnapshot(new PenInputDiagnosticSnapshot(inputSource, deviceDescription, 0, 0, 0, false));
 
     public void RecordStylus(string deviceDescription, IReadOnlyList<float> pressures)
+        => RecordStylus(deviceDescription, GetPressureRange(pressures));
+
+    internal void RecordStylus(string deviceDescription, StylusPointCollection points)
+        => RecordStylus(deviceDescription, GetPressureRange(points, static point => point.PressureFactor));
+
+    private void RecordStylus(string deviceDescription, (int, double, double) range)
     {
-        var (count, minimum, maximum) = GetPressureRange(pressures);
+        var (count, minimum, maximum) = range;
         SetSnapshot(new PenInputDiagnosticSnapshot(
             "Windows Stylus / Ink",
             deviceDescription,
@@ -49,6 +57,12 @@ public sealed class PenInputDiagnostics
     }
 
     public void RecordCollectedStroke(IReadOnlyList<float> pressures)
+        => RecordCollectedStroke(pressures, static pressure => pressure);
+
+    internal void RecordCollectedStroke(StylusPointCollection points)
+        => RecordCollectedStroke(points, static point => point.PressureFactor);
+
+    private void RecordCollectedStroke<T>(IReadOnlyList<T> pressures, Func<T, float> readPressure)
     {
         var current = Latest;
         if (current is null || !string.Equals(current.InputSource, "Windows Stylus / Ink", StringComparison.Ordinal))
@@ -56,7 +70,7 @@ public sealed class PenInputDiagnostics
             return;
         }
 
-        var (count, minimum, maximum) = GetPressureRange(pressures);
+        var (count, minimum, maximum) = GetPressureRange(pressures, readPressure);
         SetSnapshot(current with
         {
             SampleCount = count,
@@ -77,13 +91,18 @@ public sealed class PenInputDiagnostics
     }
 
     public static (int Count, double Minimum, double Maximum) GetPressureRange(IReadOnlyList<float> pressures)
+        => GetPressureRange(pressures, static pressure => pressure);
+
+    private static (int Count, double Minimum, double Maximum) GetPressureRange<T>(
+        IReadOnlyList<T> pressures, Func<T, float> readPressure)
     {
         var count = 0;
         var minimum = double.PositiveInfinity;
         var maximum = double.NegativeInfinity;
 
-        foreach (var rawPressure in pressures)
+        for (var index = 0; index < pressures.Count; index++)
         {
+            var rawPressure = readPressure(pressures[index]);
             if (!float.IsFinite(rawPressure))
             {
                 continue;

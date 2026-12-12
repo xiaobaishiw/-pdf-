@@ -93,6 +93,7 @@ public partial class ContinuousPageSurface : UserControl
     // Cursor probing
     private CancellationTokenSource? _cursorProbeCancellationSource;
     private Point _lastProbePoint = new(double.NaN, double.NaN);
+    private int _pointerRequest;
     private static readonly TimeSpan TextCursorProbeDebounce = TimeSpan.FromMilliseconds(32);
 
     public ContinuousPageSurface()
@@ -118,7 +119,7 @@ public partial class ContinuousPageSurface : UserControl
             oldViewModel.PropertyChanged -= surface.EditorViewModelOnPropertyChanged;
         }
 
-        if (e.NewValue is EditorViewModel newViewModel)
+        if (surface.IsLoaded && e.NewValue is EditorViewModel newViewModel)
         {
             newViewModel.PropertyChanged += surface.EditorViewModelOnPropertyChanged;
         }
@@ -128,7 +129,11 @@ public partial class ContinuousPageSurface : UserControl
 
     private void Surface_Loaded(object sender, RoutedEventArgs e)
     {
-        ThemeManager.Shared.ThemeChanged += OnAppThemeChanged;
+        if (EditorViewModel is { } editor)
+        {
+            editor.PropertyChanged -= EditorViewModelOnPropertyChanged;
+            editor.PropertyChanged += EditorViewModelOnPropertyChanged;
+        }
         var workspace = FindPdfWorkspace();
         _registeredPdfWorkspace = workspace;
         workspace?.RegisterContinuousPageSurface(this);
@@ -137,12 +142,20 @@ public partial class ContinuousPageSurface : UserControl
         UpdateInlineCommentSettingsPosition();
     }
 
-    /// <summary>主题切换：批注卡片等派生外观统一重算（PDF 页面保持文档原色）。</summary>
-    private void OnAppThemeChanged(object? sender, EventArgs e)
-        => EditorViewModel?.RefreshThemeVisuals();
-
     private void Surface_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
-        => UpdateInlineCommentSettingsPosition();
+    {
+        if (!ReferenceEquals(e.OldValue, e.NewValue))
+        {
+            CancelCursorProbe();
+            _lastProbePoint = new Point(double.NaN, double.NaN);
+            if (_commentEditor is not null)
+            {
+                CommentInlineSettingsLayer.ClearValue(DataContextProperty);
+                _commentEditor.ClearValue(DataContextProperty);
+            }
+        }
+        UpdateInlineCommentSettingsPosition();
+    }
 
     private void EditorViewModelOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -182,9 +195,11 @@ public partial class ContinuousPageSurface : UserControl
 
     private void Surface_Unloaded(object sender, RoutedEventArgs e)
     {
-        ThemeManager.Shared.ThemeChanged -= OnAppThemeChanged;
+        if (EditorViewModel is { } editor) editor.PropertyChanged -= EditorViewModelOnPropertyChanged;
+        DetachPanRenderingCache();
         _registeredPdfWorkspace?.UnregisterContinuousPageSurface(this);
         _registeredPdfWorkspace = null;
+        ContinuousHandwritingSurface.TipHighlightHost = null;
         CloseInlineCommentSettingsPopup(closeViewModel: CanHostInlineCommentSettingsPopup);
         CancelActivePointerEdit();
         CancelMousePan();
@@ -199,6 +214,7 @@ public partial class ContinuousPageSurface : UserControl
 
     public void CancelActivePointerEdit()
     {
+        _pointerRequest++;
         if (_isMouseErasing)
         {
             // 捕获丢失/页面回收时不能把擦除批次留在打开状态，否则下一笔
@@ -305,8 +321,12 @@ public partial class ContinuousPageSurface : UserControl
     /// </summary>
     private void SelectPageFromPointerInteraction(int pageNumber)
     {
-        FindPdfWorkspace()?.SuppressContinuousScrollIntoViewForPointerInput();
-        EditorViewModel?.SelectPage(pageNumber);
+        // A stylus down can be followed by a promoted mouse down. Re-selecting
+        // the active page serializes its entire undo baseline on both events.
+        if (EditorViewModel is not { } editor || editor.CurrentPageNumber == pageNumber) return;
+
+        (_registeredPdfWorkspace ?? FindPdfWorkspace())?.SuppressContinuousScrollIntoViewForPointerInput();
+        editor.SelectPage(pageNumber);
     }
 
     private PdfWorkspace? FindPdfWorkspace()
@@ -605,7 +625,10 @@ public partial class ContinuousPageSurface : UserControl
             return;
         }
 
-        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        if (EditorViewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        }
     }
 
     private void SurfaceRoot_PreviewStylusUp(object sender, StylusEventArgs e)
@@ -633,6 +656,7 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void HandlePointerDownAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        var request = ++_pointerRequest;
         if (EditorViewModel is null || DataContext is not ContinuousPageItemViewModel page)
         {
             return;
@@ -839,6 +863,8 @@ public partial class ContinuousPageSurface : UserControl
                 }
             }
 
+            if (_pointerRequest != request || !IsLoaded || !ReferenceEquals(DataContext, page) ||
+                EditorViewModel?.InputTool != EditorToolKind.Select || Mouse.LeftButton != MouseButtonState.Pressed) return;
             if (!hasSelectableText)
             {
                 BeginMousePan();
@@ -856,7 +882,8 @@ public partial class ContinuousPageSurface : UserControl
                     probeBounds,
                     new Size(SurfaceRoot.ActualWidth, SurfaceRoot.ActualHeight));
 
-                if (!hasTextAtTouchPoint)
+                if (!hasTextAtTouchPoint || _pointerRequest != request || !IsLoaded || !touchDevice.IsActive ||
+                    !ReferenceEquals(DataContext, page) || EditorViewModel?.InputTool != EditorToolKind.Select)
                 {
                     return;
                 }
@@ -1026,6 +1053,7 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void HandlePointerUpAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        _pointerRequest++;
         if (_isMouseErasing)
         {
             // 不要求触摸设备为空或仍持有捕获：Up 之前捕获可能已被夺走，
@@ -1375,7 +1403,10 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void SurfaceRoot_MouseEnter(object sender, MouseEventArgs e)
     {
-        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        if (EditorViewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        }
         if (EditorViewModel is null ||
             DataContext is not ContinuousPageItemViewModel page ||
             EditorViewModel.InputTool != EditorToolKind.Select)
@@ -1396,13 +1427,41 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void SurfaceRoot_MouseMove(object sender, MouseEventArgs e)
     {
-        UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        if (EditorViewModel?.InputTool is (EditorToolKind.Pen or EditorToolKind.Highlighter) && !CommentHoverPreview.IsVisible)
+        {
+            return;
+        }
+
+        if (EditorViewModel?.InputTool == EditorToolKind.Comment || CommentHoverPreview.IsVisible)
+        {
+            UpdateCommentHoverPreview(e.GetPosition(SurfaceRoot));
+        }
         if (_isSelecting || _isDrawingShape || _isDrawingLasso || _isMovingImage || _isResizingImage || _isRotatingImage)
         {
             return;
         }
 
         await UpdateSelectableTextCursorAsync(e.GetPosition(SurfaceRoot));
+    }
+
+    private CommentInlineSettingsPopover? _commentEditor;
+
+    private CommentInlineSettingsPopover CommentInlineSettingsControl
+    {
+        get
+        {
+            if (_commentEditor is null)
+            {
+                _commentEditor = new CommentInlineSettingsPopover
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Focusable = true,
+                };
+                CommentInlineSettingsLayer.Children.Add(_commentEditor);
+            }
+            return _commentEditor;
+        }
     }
 
     private void UpdateInlineCommentSettingsPosition()
@@ -1597,8 +1656,10 @@ public partial class ContinuousPageSurface : UserControl
             await Task.Delay(TextCursorProbeDebounce, cancellationSource.Token).ConfigureAwait(true);
             cancellationSource.Token.ThrowIfCancellationRequested();
             var probeBounds = new Rect(position.X - 2, position.Y - 2, 4, 4);
-            var hasText = await EditorViewModel.HasTextAtOnPageAsync(page.PageNumber, probeBounds, new Size(SurfaceRoot.ActualWidth, SurfaceRoot.ActualHeight));
-            if (cancellationSource.IsCancellationRequested)
+            var hasText = await EditorViewModel.HasTextAtOnPageAsync(page.PageNumber, probeBounds,
+                new Size(SurfaceRoot.ActualWidth, SurfaceRoot.ActualHeight), cancellationSource.Token);
+            if (cancellationSource.IsCancellationRequested || !ReferenceEquals(page, DataContext) ||
+                EditorViewModel?.InputTool != EditorToolKind.Select)
             {
                 return;
             }

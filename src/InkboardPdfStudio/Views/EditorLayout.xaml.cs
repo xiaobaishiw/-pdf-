@@ -88,15 +88,25 @@ public partial class EditorLayout : UserControl
         CommandBindings.Add(new CommandBinding(NavigationCommands.IncreaseZoom, HandleSelectionScaleUpExecuted, HandleSelectionScaleCanExecute));
         CommandBindings.Add(new CommandBinding(NavigationCommands.DecreaseZoom, HandleSelectionScaleDownExecuted, HandleSelectionScaleCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste, HandlePasteExecuted, HandlePasteCanExecute));
-        Loaded += (_, _) => UpdateResponsiveState();
+        _thumbnailFollowTimer.Tick += FollowCurrentThumbnail;
+        Loaded += (_, _) =>
+        {
+            UpdateResponsiveState();
+            QueueThumbnailFollow();
+        };
         Unloaded += (_, _) =>
         {
+            _thumbnailFollowTimer.Stop();
             _penGestureRecognizer.Cancel();
             _horizontalWheelHookSource?.RemoveHook(MainWindowHorizontalWheelHook);
             _horizontalWheelHookSource = null;
             _horizontalWheelHookAttached = false;
         };
-        SizeChanged += (_, _) => UpdateResponsiveState();
+        SizeChanged += (_, _) =>
+        {
+            UpdateResponsiveState();
+            QueueThumbnailFollow();
+        };
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
         DataContextChanged += EditorLayout_DataContextChanged;
@@ -295,6 +305,7 @@ public partial class EditorLayout : UserControl
         {
             _editorViewModel.PropertyChanged += EditorViewModel_PropertyChanged;
             IsChromeCollapsed = _editorViewModel.IsChromeCollapsed;
+            QueueThumbnailFollow();
         }
         else
         {
@@ -302,8 +313,45 @@ public partial class EditorLayout : UserControl
         }
     }
 
+    // Waiting for a short pause avoids re-laying out the thumbnail list on every wheel tick.
+    private readonly DispatcherTimer _thumbnailFollowTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(125),
+    };
+
+    private void QueueThumbnailFollow()
+    {
+        _thumbnailFollowTimer.Stop();
+        if (IsLoaded && _editorViewModel is { IsThumbnailSidebarVisible: true, CurrentPageNumber: > 0 })
+        {
+            _thumbnailFollowTimer.Start();
+        }
+    }
+
+    private void FollowCurrentThumbnail(object? sender, EventArgs e)
+    {
+        _thumbnailFollowTimer.Stop();
+        if (!IsLoaded || !ThumbnailList.IsVisible || _editorViewModel is not { } editor)
+        {
+            return;
+        }
+
+        var index = editor.CurrentPageNumber - 1;
+        if ((uint)index < (uint)editor.Thumbnails.Count)
+        {
+            ThumbnailList.ScrollIntoView(editor.Thumbnails[index]);
+        }
+    }
+
     private void EditorViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ViewModels.EditorViewModel.CurrentPageNumber) or
+            nameof(ViewModels.EditorViewModel.IsThumbnailSidebarVisible))
+        {
+            QueueThumbnailFollow();
+            return;
+        }
+
         if (e.PropertyName is not nameof(ViewModels.EditorViewModel.IsChromeCollapsed) and
             not nameof(ViewModels.EditorViewModel.IsFullscreenToolbarExpanded))
         {
@@ -2294,6 +2342,11 @@ public partial class EditorLayout : UserControl
             return false;
         }
 
+        if (_stylusTipIsDown)
+        {
+            UpdatePenHoverAnchor(_activeStylusDevice);
+        }
+
         var position = _lastPenHoverScreenPoint ?? new Point();
         var result = _penGestureRecognizer.Observe(input, position.X, position.Y);
         if (result.Kind != PenGestureKind.None)
@@ -2369,8 +2422,11 @@ public partial class EditorLayout : UserControl
 
     private void WorkspaceHost_PreviewStylusMove(object sender, StylusEventArgs e)
     {
-        UpdatePenHoverAnchor(e.StylusDevice);
-        if (IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject))
+        // A captured pen already belongs to the canvas. Do not walk the whole
+        // visual tree and convert to physical screen pixels for every packet.
+        var canvasInput = (_stylusTipIsDown && ReferenceEquals(_activeStylusDevice, e.StylusDevice)) ||
+                          IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject);
+        if (canvasInput)
         {
             _activeStylusDevice = e.StylusDevice;
         }
@@ -2397,7 +2453,7 @@ public partial class EditorLayout : UserControl
             (_stylusButtonIsDown || _stylusKeyboardEraserIsDown) &&
             _stylusTipIsDown &&
             (_stylusButtonDevice is null || ReferenceEquals(_stylusButtonDevice, e.StylusDevice)) &&
-            IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject))
+            canvasInput)
         {
             ContinueStylusButtonEraser(e.GetPosition(WorkspaceHost));
             e.Handled = true;
@@ -2405,7 +2461,7 @@ public partial class EditorLayout : UserControl
         }
 
         if (_isPenButtonSelectionGesture &&
-            IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject))
+            canvasInput)
         {
             ContinueMiddleButtonLasso(e.GetPosition(WorkspaceHost));
             e.Handled = true;
@@ -2416,7 +2472,7 @@ public partial class EditorLayout : UserControl
         // mouse button. Keep erasing on the stylus packet stream in that case,
         // because the driver may not promote subsequent moves to MouseMove.
         if (_activeMouseGesture == MouseGestureKind.RightErase &&
-            IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject))
+            canvasInput)
         {
             ContinueRightButtonEraser(e.GetPosition(WorkspaceHost));
             e.Handled = true;
@@ -3261,17 +3317,6 @@ public partial class EditorLayout : UserControl
     }
 
     private void SelectionDeleteMenuItem_Click(object sender, RoutedEventArgs e) => DeleteSelectionFromUi();
-
-    private void ThumbnailScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (sender is not ScrollViewer scrollViewer)
-        {
-            return;
-        }
-
-        scrollViewer.ScrollToVerticalOffset(Math.Max(0, scrollViewer.VerticalOffset - e.Delta));
-        e.Handled = true;
-    }
 
     private void HandlePasteExecuted(object sender, ExecutedRoutedEventArgs e)
     {

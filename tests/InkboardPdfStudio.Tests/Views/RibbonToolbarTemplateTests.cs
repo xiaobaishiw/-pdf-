@@ -16,15 +16,16 @@ public static class RibbonToolbarTemplateTests
         RibbonToolbar_ShouldBindTheExistingOcrButtonToRecognitionModeToggle();
         RibbonToolbar_ShouldLabelTheEraserAsStrokeErasing();
         RibbonToolbar_ShouldCollapseThePanelRowToContentHeight();
-        RibbonToolbar_ShouldRemoveTheGapBetweenTabsAndThePanel();
-        RibbonToolbar_ShouldExposeTabPanelPlaceholders();
+        RibbonToolbar_ShouldAlignTabsAndCommands();
+        RibbonToolbar_ShouldHaveConsistentPanels();
+        RibbonToolbar_ShouldShareCommandLayoutAndFeedback();
         RibbonToolbar_ShouldUseImageAssetsForTheTopStartPanel();
         RibbonToolbar_ShouldBindTheSaveAndMergeCommands();
         RibbonToolbar_ShouldBindWorkingStartActions();
         RibbonToolbar_ShouldDisableUnsupportedStartActionsExplicitly();
         RibbonToolbar_ShouldExposeUndoAndRedoButtonsInTheEditTab();
         RibbonToolbar_ShouldFillPenAndHighlighterGlyphsFromToolColors();
-       RibbonToolbar_ShouldExposeWhiteboardExpansionRestrictionCheckboxes();
+        RibbonToolbar_ShouldExposeWhiteboardExpansionRestrictionCheckboxes();
         RibbonToolbar_ShouldIsolateDocumentSpecificControls();
     }
 
@@ -64,24 +65,22 @@ public static class RibbonToolbarTemplateTests
     {
         var document = LoadRibbonToolbarDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
-        var labels = document.Descendants(ns + "CheckBox")
-            .Select(checkBox => (string?)checkBox.Attribute("Content"))
-            .ToHashSet(StringComparer.Ordinal);
-
-        foreach (var label in new[] { "上", "下", "左", "右" })
+        var choices = document.Descendants(ns + "CheckBox").ToArray();
+        TestAssert.Equal(4, choices.Length, "All four whiteboard edges should be independently configurable.");
+        foreach (var (caption, side) in new[] { ("向上", "Top"), ("向下", "Bottom"), ("向左", "Left"), ("向右", "Right") })
         {
-            TestAssert.True(labels.Contains(label), $"The Page tab should expose a {label} expansion restriction checkbox.");
+            var choice = choices.Single(c => (string?)c.Attribute("AutomationProperties.Name") == caption);
+            var binding = (string?)choice.Attribute("IsChecked") ?? string.Empty;
+            TestAssert.True(binding.Contains($"IsWhiteboard{side}ExpansionBlocked", StringComparison.Ordinal) &&
+                binding.Contains("Mode=TwoWay", StringComparison.Ordinal) &&
+                (string?)choice.Attribute("Style") == "{StaticResource RibbonRestriction}",
+                $"Missing binding or selected state for {caption}.");
         }
-
-        TestAssert.True(
-            document.Descendants(ns + "CheckBox").Any(checkBox =>
-                ((string?)checkBox.Attribute("IsChecked") ?? string.Empty).Contains("IsWhiteboardTopExpansionBlocked", StringComparison.Ordinal)),
-            "The top restriction checkbox should bind to the whiteboard state.");
 
         TestAssert.True(
             document.Descendants(ns + "Border").Any(border =>
                 border.Descendants(ns + "TextBlock")
-                    .Any(text => (string?)text.Attribute("Text") == "推展边限制") &&
+                    .Any(text => (string?)text.Attribute("Text") == "限制白板自动扩展") &&
                 ((string?)border.Attribute("Visibility") ?? string.Empty)
                     .Contains("IsWhiteboardDocument", StringComparison.Ordinal)),
             "The expansion restriction group should only be visible for whiteboard documents.");
@@ -109,8 +108,15 @@ public static class RibbonToolbarTemplateTests
                     image.Attributes().Any(attribute =>
                         (attribute.Value ?? string.Empty).Contains(asset, StringComparison.Ordinal))));
             TestAssert.True(
-                ((string?)button.Attribute("Visibility") ?? string.Empty).Contains("IsPdfDocument", StringComparison.Ordinal),
+                button.Ancestors(ns + "Border").Any(b => b.Attribute("Visibility")?.Value.Contains("IsPdfDocument", StringComparison.Ordinal) == true),
                 $"The {asset} action should only be visible for PDF documents.");
+        }
+
+        foreach (var command in new[] { "ToggleThumbnailSidebarCommand", "ToggleLayerPanelCommand" })
+        {
+            TestAssert.True(document.Descendants(ns + "Button").Any(button =>
+                ((string?)button.Attribute("Command") ?? string.Empty).Contains(command, StringComparison.Ordinal)),
+                $"The ribbon should allow reopening a closed sidebar via {command}.");
         }
 
         var pageManagerButton = document.Descendants(ns + "Button").Single(button =>
@@ -189,19 +195,7 @@ public static class RibbonToolbarTemplateTests
                 panel.Descendants(ribbonNs + "WrapPanel").Any(tabs => tabs.Descendants(ribbonNs + "RadioButton").Any())),
             "The top tab strip should render as real radio-button tabs.");
 
-        var stylesPath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory,
-            "..",
-            "..",
-            "..",
-            "..",
-            "..",
-            "src",
-            "InkboardPdfStudio",
-            "Themes",
-            "ControlStyles.xaml"));
-
-        var stylesDocument = XDocument.Load(stylesPath);
+        var stylesDocument = LoadStylesDocument();
         var stylesNs = stylesDocument.Root?.Name.Namespace ?? XNamespace.None;
         var xNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
 
@@ -233,9 +227,10 @@ public static class RibbonToolbarTemplateTests
             ribbonTabStyle.Descendants(stylesNs + "Trigger")
                 .Any(trigger => (string?)trigger.Attribute("Property") == "IsChecked"
                     && trigger.Descendants(stylesNs + "Setter").Any(setter =>
-                        (string?)setter.Attribute("Property") == "BorderThickness" &&
-                        (string?)setter.Attribute("Value") == "4")),
-            "The selected tab should use a thicker border so the active state is obvious.");
+                        (string?)setter.Attribute("TargetName") == "Indicator" &&
+                        (string?)setter.Attribute("Property") == "Opacity" &&
+                        (string?)setter.Attribute("Value") == "1")),
+            "The selected tab should show its indicator without changing layout.");
 
         TestAssert.True(
             !ribbonTabStyle.Descendants(stylesNs + "Trigger").Any(trigger =>
@@ -374,14 +369,9 @@ public static class RibbonToolbarTemplateTests
             "The existing OCR button should toggle recognition mode instead of acting like a second recognition entry.");
 
         TestAssert.True(
-            ocrButton
-                .Descendants(ns + "DataTrigger")
-                .Any(trigger =>
-                    ((string?)trigger.Attribute("Binding") ?? string.Empty).Contains("IsRecognitionModeEnabled") &&
-                    trigger.Descendants(ns + "Setter").Any(setter =>
-                        (string?)setter.Attribute("Property") == "Background" &&
-                        (string?)setter.Attribute("Value") == "{DynamicResource AppSoftBlueBrush}")),
-            "The OCR button should show an active light-blue state while recognition mode is enabled.");
+            ocrButton.Attribute("Selector.IsSelected")?.Value.Contains("IsRecognitionModeEnabled", StringComparison.Ordinal) == true &&
+            (string?)ocrButton.Attribute("Style") == "{StaticResource RibbonCommand}",
+            "The OCR button should use the shared active state while recognition mode is enabled.");
     }
 
     private static void RibbonToolbar_ShouldLabelTheEraserAsStrokeErasing()
@@ -389,13 +379,10 @@ public static class RibbonToolbarTemplateTests
         var document = LoadRibbonToolbarDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
-        TestAssert.True(
-            document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "\u64A4\u9664\u7B14\u753B"),
+        var button = document.Descendants(ns + "Button").Single(b =>
+            (string?)b.Attribute("CommandParameter") == "{x:Static core:EditorToolKind.Eraser}");
+        TestAssert.Equal("撤除笔画", (string?)button.Attribute("AutomationProperties.Name"),
             "The eraser tool should be labeled as stroke erasing.");
-
-        TestAssert.True(
-            !document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "\u6A61\u76AE"),
-            "The old eraser label should not remain visible in the ribbon.");
     }
 
     private static void RibbonToolbar_ShouldCollapseThePanelRowToContentHeight()
@@ -421,7 +408,7 @@ public static class RibbonToolbarTemplateTests
         TestAssert.Equal("Auto", (string?)panelRow?.Attribute("Height"), "The ribbon panel should shrink to its content instead of leaving a blank band.");
     }
 
-    private static void RibbonToolbar_ShouldRemoveTheGapBetweenTabsAndThePanel()
+    private static void RibbonToolbar_ShouldAlignTabsAndCommands()
     {
         var document = LoadRibbonToolbarDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
@@ -438,30 +425,100 @@ public static class RibbonToolbarTemplateTests
                 (string?)grid.Attribute("Grid.Row") == "1" &&
                 (string?)grid.Attribute("ClipToBounds") == "True");
 
-        TestAssert.Equal("12,4,12,0", (string?)tabStrip.Attribute("Margin"), "The tab strip should no longer leave a gap under the tabs.");
-        TestAssert.Equal("12,0,12,0", (string?)panelShell.Attribute("Margin"), "The ribbon panel should no longer leave empty space before the PDF area.");
+        TestAssert.Equal("12,6,12,0", (string?)tabStrip.Attribute("Margin"), "Tabs should align with the left inset of the command groups.");
+        TestAssert.Equal("12,6,12,6", (string?)panelShell.Attribute("Margin"), "The panel should give the tools equal space above and below.");
     }
 
-    private static void RibbonToolbar_ShouldExposeTabPanelPlaceholders()
+    private static XDocument LoadStylesDocument() => XDocument.Load(Path.GetFullPath(Path.Combine(
+        AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+        "src", "InkboardPdfStudio", "Themes", "ControlStyles.xaml")));
+
+    private static void RibbonToolbar_ShouldHaveConsistentPanels()
     {
         var document = LoadRibbonToolbarDocument();
-        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var ns = document.Root!.Name.Namespace;
+        var x = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var tabs = new[] { "File", "Start", "Edit", "Comment", "Page", "Insert", "View", "Protect" };
+        var shell = document.Descendants(ns + "Grid").Single(grid => (string?)grid.Attribute("Grid.Row") == "1");
+        var panels = shell.Elements(ns + "Border").ToArray();
+        TestAssert.Equal(tabs.Length, panels.Length, "Every tab needs a panel.");
+        var headers = document.Descendants(ns + "RadioButton").ToArray();
+        TestAssert.Equal(tabs.Length, headers.Length, "Every panel needs a tab.");
+        foreach (var name in tabs)
+        {
+            var key = "core:EditorRibbonTab." + name + "}";
+            var header = headers.Single(button => button.Attribute("IsChecked")!.Value.Contains(key, StringComparison.Ordinal));
+            TestAssert.Equal(name == "Protect", (string?)header.Attribute("IsEnabled") == "False",
+                $"Only the reserved protection tab is unavailable, checking {name}.");
+            var panel = panels.Single(item => item.Descendants(ns + "DataTrigger").Any(trigger =>
+                (string?)trigger.Attribute("Binding") == "{Binding SelectedRibbonTab}" &&
+                trigger.Attribute("Value")!.Value.EndsWith(key, StringComparison.Ordinal)));
+            TestAssert.Equal("{StaticResource RibbonPanelScale}", (string?)panel.Element(ns + "Viewbox")?.Attribute("Style"),
+                $"Unexpected content alignment in {name}.");
+            TestAssert.True(panel.Descendants(ns + "Button").Any() || panel.Descendants(ns + "ContentPresenter").Any(),
+                $"Missing content in {name}.");
+        }
 
-        var tabPanelTriggers = document
-            .Descendants(ns + "DataTrigger")
-            .Where(trigger => ((string?)trigger.Attribute("Binding") ?? string.Empty).Contains("SelectedRibbonTab"))
-            .ToList();
+        var scale = document.Descendants(ns + "Style").Single(s => (string?)s.Attribute(x + "Key") == "RibbonPanelScale");
+        TestAssert.True(scale.Elements(ns + "Setter").Any(s =>
+            (string?)s.Attribute("Property") == "HorizontalAlignment" && (string?)s.Attribute("Value") == "Left"),
+            "A short tab must keep the same content origin as the longest tab.");
+        TestAssert.Equal(8, document.Descendants(ns + "Style").Count(s =>
+            (string?)s.Attribute("BasedOn") == "{StaticResource RibbonPanelShellStyle}"),
+            "Only the eight tab shells may start collapsed.");
+        var pen = document.Descendants(ns + "Button").Single(b =>
+            (string?)b.Attribute("Command") == "{Binding OpenPenSettingsCommand}");
+        TestAssert.True(!pen.Ancestors(ns + "Border").Any(b => b.Attribute("Visibility") != null ||
+            (string?)b.Attribute("Style") == "{StaticResource RibbonPanelShellStyle}"),
+            "Pen settings must appear for both PDF and whiteboard.");
+        TestAssert.True(pen.Ancestors(ns + "Border").Any(b => b.Elements(ns + "Border.Style")
+            .Descendants(ns + "DataTrigger").Any(trigger =>
+                (string?)trigger.Attribute("Value") == "{x:Static core:EditorRibbonTab.View}")),
+            "Pen settings must remain in View.");
+    }
 
-        TestAssert.True(tabPanelTriggers.Count >= 8, "Each ribbon tab should have a corresponding panel visibility rule.");
-        TestAssert.True(
-            tabPanelTriggers.Any(trigger => ((string?)trigger.Attribute("Value") ?? string.Empty).Contains("Start")),
-            "The Start tab should have a visible content panel.");
-        TestAssert.True(
-            tabPanelTriggers.Any(trigger => ((string?)trigger.Attribute("Value") ?? string.Empty).Contains("File")),
-            "The File tab should reserve a blank placeholder panel.");
-        TestAssert.True(
-            tabPanelTriggers.Any(trigger => ((string?)trigger.Attribute("Value") ?? string.Empty).Contains("Insert")),
-            "The Insert tab should reserve a blank placeholder panel.");
+    private static void RibbonToolbar_ShouldShareCommandLayoutAndFeedback()
+    {
+        var document = LoadRibbonToolbarDocument();
+        var ns = document.Root!.Name.Namespace;
+        var x = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var commands = document.Descendants().Where(el => (el.Name == ns + "Button" || el.Name == ns + "CheckBox") &&
+            !el.Ancestors(ns + "DockPanel").Any()).ToList();
+        foreach (var command in commands)
+        {
+            var name = (string?)command.Attribute("AutomationProperties.Name");
+            TestAssert.True(!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace((string?)command.Attribute("ToolTip")),
+                $"Every command needs a visible name and a hint, checking {name}.");
+            var style = (string?)command.Attribute("Style") ?? (string?)command.Descendants(ns + "Style").Single().Attribute("BasedOn");
+            TestAssert.True(style is "{StaticResource RibbonCommand}" or "{StaticResource RibbonRestriction}", $"Unstyled {name}.");
+            TestAssert.True(command.Attribute("Margin") == null && command.Attribute("Width") == null && command.Attribute("Height") == null,
+                $"{name} should inherit the shared command cell.");
+            TestAssert.Equal(1, command.Elements().Count(e => e.Name.LocalName is "Image" or "AnnotationToolGlyph"),
+                $"Expected one vector or live drawing glyph for {name}.");
+        }
+
+        var commandStyle = LoadStylesDocument().Descendants(ns + "Style").Single(s => (string?)s.Attribute(x + "Key") == "RibbonCommand");
+        var slot = commandStyle.Descendants(ns + "ContentPresenter").Single();
+        TestAssert.True((string?)slot.Attribute("Width") == "22" && (string?)slot.Attribute("Height") == "22",
+            "All command icons share a 22 DIP slot.");
+        TestAssert.True(commandStyle.Descendants(ns + "TextBlock").Single().Attribute("Text")!.Value.Contains("AutomationProperties.Name"),
+            "Visible captions and automation names must agree.");
+        foreach (var state in new[] { "Selector.IsSelected", "IsMouseOver", "IsPressed", "IsEnabled" })
+            TestAssert.True(commandStyle.Descendants(ns + "Trigger").Any(t => (string?)t.Attribute("Property") == state), state);
+        foreach (var property in new[] { "FocusVisualStyle", "ToolTipService.ShowOnDisabled" })
+            TestAssert.True(commandStyle.Elements(ns + "Setter").Any(s => (string?)s.Attribute("Property") == property), property);
+        var active = commandStyle.Descendants(ns + "Trigger").Single(t => (string?)t.Attribute("Property") == "Selector.IsSelected");
+        TestAssert.True(active.Elements(ns + "Setter").Any(s => (string?)s.Attribute("Value") == "{DynamicResource AppSoftBlueBrush}") &&
+            active.Elements(ns + "Setter").Any(s => (string?)s.Attribute("TargetName") == "ActiveMark"),
+            "Active commands need color and a visible mark.");
+        foreach (var binding in new[] { "IsSinglePageMode", "IsContinuousPageMode", "IsLayerPanelOpen", "IsThumbnailSidebarVisible", "IsRecognitionModeEnabled" })
+            TestAssert.True(commands.Any(c => c.Attribute("Selector.IsSelected")?.Value.Contains(binding, StringComparison.Ordinal) == true), binding);
+        foreach (var command in commands.Where(b => b.Attribute("Command")?.Value.Contains("SelectToolCommand") == true))
+            TestAssert.True(command.Descendants(ns + "DataTrigger").Any(t =>
+                (string?)t.Attribute("Binding") == "{Binding DisplayedTool}" &&
+                (string?)t.Attribute("Value") == (string?)command.Attribute("CommandParameter") &&
+                t.Elements(ns + "Setter").Any(s => (string?)s.Attribute("Property") == "Selector.IsSelected")),
+                "Temporary and permanent tool selections must light up the matching command.");
     }
 
     private static void RibbonToolbar_ShouldUseImageAssetsForTheTopStartPanel()

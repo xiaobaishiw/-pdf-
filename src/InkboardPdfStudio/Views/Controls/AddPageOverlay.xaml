@@ -5,128 +5,79 @@
              xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
              motion:UiMotion.AnimateWhenVisible="True">
 
-    <Border HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Background="{DynamicResource AppSurfaceElevatedBrush}"
-            CornerRadius="20"
-            BorderBrush="{DynamicResource AppBorderBrush}"
-            BorderThickness="3"
-            Padding="24"
-            MinWidth="520"
-            SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Color="#22000000" Opacity="0.28" />
-        </Border.Effect>
+    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+            Style="{DynamicResource RibbonDialogSurface}" Width="572">
 
         <StackPanel>
             <Grid>
-                <TextBlock Text="&#x65B0;&#x589E;&#x9875;&#x9762;"
-                           FontSize="16"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource AppTextBrush}"
-                           HorizontalAlignment="Center" />
-                <Button x:Name="CloseButton"
-                        Content="&#xD7;"
-                        HorizontalAlignment="Right"
-                        FontSize="16"
-                        FontWeight="Bold"
-                        Foreground="{DynamicResource AppMutedTextBrush}"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="4,0"
-                        Cursor="Hand"
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image motion:ThemeIcon.Asset="page-add" Width="22" Height="22" Margin="0,0,10,0" />
+                    <TextBlock Text="新增页面" Style="{DynamicResource RibbonDialogTitle}" />
+                </StackPanel>
+                <Button x:Name="CloseButton" Style="{DynamicResource RibbonDialogClose}"
                         Command="{Binding ClosePopupCommand}" />
             </Grid>
-
-            <TextBlock Text="&#x70B9;&#x51FB;&#x4EFB;&#x610F;&#x6A21;&#x677F;&#x63D2;&#x5165;&#x65B0;&#x9875;&#x9762;&#x5230;&#x5F53;&#x524D;&#x9875;&#x9762;&#x540E;&#x65B9;"
-                       FontSize="11"
-                       Foreground="{DynamicResource AppMutedTextBrush}"
-                       Margin="0,8,0,16"
-                       HorizontalAlignment="Center" />
-
+            <TextBlock Text="选择模板后，新页面会插入当前页的后方。"
+                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,16" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <!-- Current page copy -->
-                <Button x:Name="BtnCurrentPage" Click="BtnCurrentPage_Click" Cursor="Hand"
-                        Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
-                        <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSoftSurfaceBrush}">
-                                <Image Source="{Binding CurrentPageThumbnail}" Stretch="Uniform" />
-                            </Border>
-                            <TextBlock Text="&#x5F53;&#x524D;&#x9875;" FontSize="9" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
+                <Button x:Name="BtnCurrentPage" Click="BtnCurrentPage_Click" Style="{DynamicResource RibbonDialogButton}"
+                        AutomationProperties.Name="当前页" ToolTip="复制当前页" Margin="0,0,10,0" Padding="8">
+                    <StackPanel>
+                        <Border Width="78" Height="86" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppBorderBrush}" Background="White">
+                            <Image Source="{Binding CurrentPageThumbnail, RelativeSource={RelativeSource AncestorType=controls:AddPageOverlay}}" Stretch="Uniform" />
+                        </Border>
+                        <TextBlock Text="当前页" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Button>
-
-                <!-- Blank page -->
-                <Button x:Name="BtnBlankPage" Click="BtnBlankPage_Click" Cursor="Hand"
-                        Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
-                        <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" />
-                            <TextBlock Text="&#x7A7A;&#x767D;&#x9875;" FontSize="9" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
+                <Button x:Name="BtnBlankPage" Click="BtnBlankPage_Click" Style="{DynamicResource RibbonDialogButton}"
+                        AutomationProperties.Name="空白页" ToolTip="插入空白页" Margin="0,0,10,0" Padding="8">
+                    <StackPanel>
+                        <Border Width="78" Height="86" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppBorderBrush}" Background="White" />
+                        <TextBlock Text="空白页" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Button>
-
-                <!-- Narrow ruled -->
-                <Button x:Name="BtnNarrowRuled" Click="BtnNarrowRuled_Click" Cursor="Hand"
-                        Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
-                        <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="White" BorderBrush="#E6EAF0" BorderThickness="1">
-                                <StackPanel VerticalAlignment="Center" Margin="8,4">
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,6" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,6" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,6" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,6" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,6" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,0" />
+                <Button x:Name="BtnNarrowRuled" Click="BtnNarrowRuled_Click" Style="{DynamicResource RibbonDialogButton}"
+                        AutomationProperties.Name="窄行纸" ToolTip="插入窄行纸" Margin="0,0,10,0" Padding="8">
+                    <StackPanel>
+                        <Border Width="78" Height="86" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppBorderBrush}" Background="White">
+                            <StackPanel VerticalAlignment="Center" Margin="8,0">
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,7" />
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,7" />
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,7" />
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,7" />
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,7" />
+                                    <Border Height="1" Background="#B2C0D4" />
                                 </StackPanel>
-                            </Border>
-                            <TextBlock Text="&#x7A84;&#x884C;&#x7EB8;" FontSize="9" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
+                        </Border>
+                        <TextBlock Text="窄行纸" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Button>
-
-                <!-- Wide ruled -->
-                <Button x:Name="BtnWideRuled" Click="BtnWideRuled_Click" Cursor="Hand"
-                        Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
-                        <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
-                                <StackPanel VerticalAlignment="Center" Margin="8,8">
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,12" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,12" />
-                                    <Border Height="1" Background="#D0D0D8" Margin="0,0,0,0" />
+                <Button x:Name="BtnWideRuled" Click="BtnWideRuled_Click" Style="{DynamicResource RibbonDialogButton}"
+                        AutomationProperties.Name="宽行纸" ToolTip="插入宽行纸" Margin="0,0,10,0" Padding="8">
+                    <StackPanel>
+                        <Border Width="78" Height="86" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppBorderBrush}" Background="White">
+                            <StackPanel VerticalAlignment="Center" Margin="8,0">
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,14" />
+                                    <Border Height="1" Background="#B2C0D4" Margin="0,0,0,14" />
+                                    <Border Height="1" Background="#B2C0D4" />
                                 </StackPanel>
-                            </Border>
-                            <TextBlock Text="&#x5BBD;&#x884C;&#x7EB8;" FontSize="9" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
+                        </Border>
+                        <TextBlock Text="宽行纸" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Button>
-
-                <!-- From file (+) -->
-                <Button x:Name="BtnFromFile" Click="BtnFromFile_Click" Cursor="Hand"
-                        Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSoftSurfaceBrush}">
-                        <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppHoverBrush}">
-                                <TextBlock Text="&#x2B;"
-                                           FontSize="32"
-                                           FontWeight="Light"
-                                           Foreground="{DynamicResource AppMutedTextBrush}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
-                            <TextBlock Text="&#x4ECE;&#x6587;&#x4EF6;" FontSize="9" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
+                <Button x:Name="BtnFromFile" Click="BtnFromFile_Click" Style="{DynamicResource RibbonDialogButton}"
+                        AutomationProperties.Name="从文件" ToolTip="从文件插入页面" Padding="8">
+                    <StackPanel>
+                        <Border Width="78" Height="86" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource AppBorderBrush}" Background="{DynamicResource AppSoftSurfaceBrush}">
+                            <Image motion:ThemeIcon.Asset="open" Width="26" Height="26" />
+                        </Border>
+                        <TextBlock Text="从文件" Margin="0,8,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Button>
             </StackPanel>
 

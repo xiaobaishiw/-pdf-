@@ -4,6 +4,7 @@ using System.Windows.Ink;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkboardPdfStudio.Editor.Core;
+using InkboardPdfStudio.Editor.Ink;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Models;
 using InkboardPdfStudio.Services.Documents;
@@ -28,7 +29,7 @@ public static class EditorViewModelTests
         ToggleFullscreen_ShouldExposeTriggerState();
         EscapeCommand_ShouldCloseSettingsAndExitFullscreen();
         ToggleThumbnailSidebar_ShouldHideAndRestoreSidebar();
-        LayerSidebar_ShouldReplaceClosedThumbnailSidebar();
+        Sidebars_ShouldCloseWithoutOpeningEachOther();
         MoveToolbar_ShouldUpdateDockState();
         ToolbarDockState_ShouldBePubliclySettable();
         Constructor_ShouldExposeEmptyStateUntilInitialized();
@@ -60,6 +61,11 @@ public static class EditorViewModelTests
        DeleteCurrentPage_ShouldUseTransactionalPdfAndEditableStateRollback();
         DocumentKindSpecificCommands_ShouldStayIsolated();
         PdfDocuments_ShouldDefaultToContinuousPageMode();
+        ContinuousNavigation_ShouldPrioritizeDistinctPagesAndRejectOldResults();
+        ReloadedPages_ShouldUseOnlyFreshPreviewsInTheWorkspace();
+        DelayedTextSelection_ShouldNotOverrideNavigationOrNewerRequests();
+        ReplacingDocument_ShouldUnsubscribeOldInkAndRebindContinuousPages();
+        DeferredOpen_ShouldPublishOnlyTheLatestCompleteDocument();
         PenButtonBindings_ShouldDriveTheEditorActionLookup();
         HoldToShapeSettings_ShouldDefaultOffAndPersist();
         ToolThickness_ShouldClampAndPersist();
@@ -683,7 +689,11 @@ public static class EditorViewModelTests
         TestAssert.True(viewModel.DocumentLayers[0].PreviewImage is not null);
 
         viewModel.SetWhiteboardViewport(1.75, 620, 410, markDirty: false);
+        TestAssert.True(viewModel.IsLayerPanelOpen);
+        viewModel.CloseLayerPanel();
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
         viewModel.CloseLayerEditor();
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
         TestAssert.True(!ReferenceEquals(previewBeforeEdit, viewModel.DocumentLayers[0].PreviewImage));
 
         TestAssert.True(!viewModel.IsEmbeddedWhiteboardDocument);
@@ -893,23 +903,27 @@ public static class EditorViewModelTests
         TestAssert.True(viewModel.IsThumbnailSidebarVisible);
     }
 
-    private static void LayerSidebar_ShouldReplaceClosedThumbnailSidebar()
+    private static void Sidebars_ShouldCloseWithoutOpeningEachOther()
     {
         var viewModel = CreateViewModel();
 
-        TestAssert.True(!viewModel.IsLayerSidebarVisible);
+        viewModel.ToggleThumbnailSidebarCommand.Execute(null);
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
+
+        viewModel.ToggleLayerPanelCommand.Execute(null);
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && viewModel.IsLayerPanelOpen);
+        viewModel.CloseLayerPanelCommand.Execute(null);
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
 
         viewModel.ToggleThumbnailSidebar();
+        viewModel.ToggleLayerPanel();
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && viewModel.IsLayerPanelOpen);
+        viewModel.ToggleThumbnailSidebar();
+        TestAssert.True(viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
 
-        TestAssert.True(!viewModel.IsThumbnailSidebarVisible);
-        TestAssert.True(viewModel.IsLayerSidebarVisible);
-        TestAssert.True(viewModel.IsLayerSidebarReplacementActive);
-
-        viewModel.CloseLayerPanel();
-
-        TestAssert.True(viewModel.IsThumbnailSidebarVisible);
-        TestAssert.True(!viewModel.IsLayerSidebarVisible);
-        TestAssert.True(!viewModel.IsLayerSidebarReplacementActive);
+        viewModel.ToggleLayerPanel();
+        viewModel.ToggleLayerPanel();
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible && !viewModel.IsLayerPanelOpen);
     }
 
     private static void MoveToolbar_ShouldUpdateDockState()
@@ -1192,6 +1206,199 @@ public static class EditorViewModelTests
         TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
     }
 
+    private static void ContinuousNavigation_ShouldPrioritizeDistinctPagesAndRejectOldResults()
+    {
+        var renderer = new PausedPageRenderer();
+        var editor = new EditorViewModel(new StubPdfDocumentService(), new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(), renderer);
+        editor.OpenDocument(@"C:\samples\first.pdf");
+        TestAssert.Equal(1, renderer.Requests.Count(p => p == 1));
+        TestAssert.True(renderer.Requests.Contains(2), "A slow first page must not block the adjacent preview.");
+        TestAssert.True(editor.CurrentPageImage is null && editor.ContinuousPages[0].PageImage is null,
+            "A thumbnail must never count as the final render.");
+        var thumbnail = editor.Thumbnails[0];
+        TestAssert.Same(thumbnail, editor.CurrentPageThumbnail!);
+        TestAssert.Same(thumbnail, editor.ContinuousPages[0].Thumbnail!);
+        TestAssert.True(thumbnail.RenderedPreview is not null);
+
+        editor.SelectPage(4);
+        editor.RefreshContinuousPagesAroundCurrent();
+        TestAssert.Equal(1, renderer.Requests.Count(p => p == 4), "The current page has a dedicated render request.");
+        TestAssert.Same(editor.Thumbnails[3], editor.CurrentPageThumbnail!);
+        TestAssert.True(editor.ContinuousPages[2].PageImage is not null, "Jumping by page number must prefetch neighbours.");
+
+        editor.OpenDocument(@"C:\samples\proposal.pdf");
+        var expected = editor.CurrentPageImage;
+        TestAssert.True(!ReferenceEquals(thumbnail, editor.ContinuousPages[0].Thumbnail));
+        renderer.ReleaseFirstPage();
+        TestAssert.True(expected is not null);
+        TestAssert.Same(expected!, editor.CurrentPageImage!);
+        TestAssert.Same(expected!, editor.ContinuousPages[0].PageImage!);
+        TestAssert.True(editor.Thumbnails[0].IsActive && !editor.Thumbnails[1].IsActive);
+    }
+
+    private static void ReloadedPages_ShouldUseOnlyFreshPreviewsInTheWorkspace()
+    {
+        var service = new StubPdfThumbnailService();
+        var editor = new EditorViewModel(new StubPdfDocumentService(), new StubPdfFileDialogService(null),
+            service, new StubPdfPageImageService());
+        editor.OpenDocument(@"C:\samples\first.pdf");
+        editor.OpenPageManager();
+        var first = editor.Thumbnails[0].PreviewImage;
+        var second = editor.Thumbnails[1].PreviewImage;
+        editor.CacheThumbnailPreviews();
+        service.PauseAfterFirst = true;
+        editor.ReloadAfterPageChange().GetAwaiter().GetResult();
+        TestAssert.Equal(2, service.BatchCount, "Reload should not start a second refresh.");
+        TestAssert.True(!ReferenceEquals(first, editor.Thumbnails[0].PreviewImage),
+            "A fast render must not be replaced by an old preview.");
+        TestAssert.Same(second!, editor.Thumbnails[1].PreviewImage!);
+        TestAssert.True(editor.ContinuousPages[1].Thumbnail!.RenderedPreview is null,
+            "A cached sidebar row may be a different page after a deletion or move.");
+        service.Resume();
+        editor.EnsureThumbnailPreviewsLoadedAsync().GetAwaiter().GetResult();
+        var preview = editor.ContinuousPages[1].Thumbnail!.RenderedPreview;
+        TestAssert.True(preview is not null && !ReferenceEquals(second, preview));
+        TestAssert.Same(preview!, editor.PageManagerItems[1].PreviewImage!);
+    }
+
+    private static void DelayedTextSelection_ShouldNotOverrideNavigationOrNewerRequests()
+    {
+        var service = new PausedTextSelection();
+        var editor = new EditorViewModel(new StubPdfDocumentService(), new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(), new StubPdfPageImageService(), service);
+        editor.OpenDocument(@"C:\samples\first.pdf");
+        var bounds = new Rect(1, 1, 10, 10);
+        var size = new Size(120, 120);
+        var first = editor.SelectTextOnPageAsync(1, bounds, size);
+        var second = editor.SelectTextOnPageAsync(1, bounds, size);
+        service.Complete(1, "new");
+        second.GetAwaiter().GetResult();
+        service.Complete(0, "old");
+        first.GetAwaiter().GetResult();
+        TestAssert.Equal("new", editor.SelectedText);
+
+        var pending = editor.SelectTextAsync(bounds, size);
+        editor.SelectPage(2);
+        service.Complete(2, "previous page");
+        pending.GetAwaiter().GetResult();
+        TestAssert.Equal(string.Empty, editor.SelectedText);
+        TestAssert.Equal(0, editor.SelectedTextHighlights.Count);
+    }
+
+    private sealed class PausedTextSelection : IPdfTextSelectionService
+    {
+        private readonly List<TaskCompletionSource<PdfTextSelectionResult>> _pending = new();
+
+        public Task<PdfTextSelectionResult> SelectTextAsync(PdfDocumentInfo document, int pageNumber, Rect selectionBounds,
+            Size displaySize, CancellationToken cancellationToken = default)
+        {
+            var result = new TaskCompletionSource<PdfTextSelectionResult>();
+            _pending.Add(result);
+            return result.Task;
+        }
+
+        public Task<string> ExtractTextAsync(PdfDocumentInfo document, int pageNumber, Rect selectionBounds,
+            Size displaySize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public void Complete(int index, string text)
+            => _pending[index].SetResult(new PdfTextSelectionResult(text, [new Rect(1, 1, 2, 2)]));
+    }
+
+    private static void ReplacingDocument_ShouldUnsubscribeOldInkAndRebindContinuousPages()
+    {
+        var editor = CreateViewModel();
+        editor.OpenDocument(@"C:\samples\first.pdf");
+        var old = editor.CurrentPageInkStrokes;
+        var stroke = new Stroke(new System.Windows.Input.StylusPointCollection
+        {
+            new System.Windows.Input.StylusPoint(2, 2),
+            new System.Windows.Input.StylusPoint(28, 39),
+        });
+        old.Add(stroke);
+        var state = editor.CaptureCurrentHandwritingDocumentState();
+        editor.RestoreHandwritingDocumentState(state);
+        TestAssert.Same(editor.CurrentPageInkStrokes, editor.ContinuousPages[0].InkStrokes);
+        TestAssert.Equal(1, editor.CurrentPageInkStrokes.Count);
+        var restored = editor.CurrentPageInkStrokes;
+        editor.OpenDocument(@"C:\samples\proposal.pdf");
+        old.Clear();
+        restored.Clear();
+        TestAssert.True(!editor.HasUnsavedChanges, "An old InkCanvas must not mark the replacement PDF dirty.");
+        TestAssert.Equal(0, editor.CurrentPageInkStrokes.Count);
+    }
+
+    private static void DeferredOpen_ShouldPublishOnlyTheLatestCompleteDocument()
+    {
+        using var state = new PausedAttachmentReader();
+        var editor = new EditorViewModel(new StubPdfDocumentService(), new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(), new StubPdfPageImageService(),
+            new StubPdfTextSelectionService(PdfTextSelectionResult.Empty), new StubPdfOcrService(PdfTextSelectionResult.Empty),
+            new StubClipboardService(), state);
+        var prior = editor.OpenDocumentDeferredAsync(@"C:\samples\first.pdf");
+        try
+        {
+            TestAssert.True(state.Requested.Wait(TimeSpan.FromSeconds(5)));
+            TestAssert.True(!editor.HasDocument, "Do not publish empty editing collections before reading the attachment.");
+            editor.OpenDocument(@"C:\samples\proposal.pdf");
+        }
+        finally
+        {
+            state.Release.Set();
+        }
+        prior.GetAwaiter().GetResult();
+        TestAssert.Equal("proposal.pdf", editor.DocumentTitle);
+        TestAssert.Equal(2, editor.ContinuousPages.Count);
+        TestAssert.Same(editor.CurrentPageInkStrokes, editor.ContinuousPages[0].InkStrokes);
+    }
+
+    private sealed class PausedAttachmentReader : IHandwritingPersistenceService, IDisposable
+    {
+        internal readonly ManualResetEventSlim Requested = new();
+        internal readonly ManualResetEventSlim Release = new();
+
+        public HandwritingDocumentState LoadEditableState(string path)
+        {
+            if (Path.GetFileName(path) == "first.pdf")
+            {
+                Requested.Set();
+                Release.Wait(TimeSpan.FromSeconds(10));
+            }
+            return new HandwritingDocumentState(path, []);
+        }
+
+        public void SaveEditableState(string pdfPath, HandwritingDocumentState state) => throw new NotSupportedException();
+        public void MergeIntoPdf(string pdfPath, HandwritingDocumentState state) => throw new NotSupportedException();
+        public void Dispose()
+        {
+            Requested.Dispose();
+            Release.Dispose();
+        }
+    }
+
+    private sealed class PausedPageRenderer : IPdfPageImageService
+    {
+        private readonly TaskCompletionSource<ImageSource> _first = new();
+        private readonly StubPdfPageImageService _renderer = new();
+        public List<int> Requests { get; } = new();
+        private ImageSource? _oldImage;
+
+        public Task<ImageSource> RenderPageAsync(PdfDocumentInfo document, int pageNumber, double scale = 1.0,
+            CancellationToken cancellationToken = default)
+        {
+            Requests.Add(pageNumber);
+            var result = _renderer.RenderPageAsync(document, pageNumber, scale, cancellationToken);
+            if (document.Title == "first.pdf" && pageNumber == 1)
+            {
+                _oldImage = result.Result;
+                return _first.Task; // deliberately ignore cancellation, like a busy native renderer
+            }
+            return result;
+        }
+
+        public void ReleaseFirstPage() => _first.SetResult(_oldImage!);
+    }
+
     private static void PdfDocuments_ShouldDefaultToContinuousPageMode()
     {
         var viewModel = CreateViewModel();
@@ -1335,6 +1542,11 @@ public static class EditorViewModelTests
 
     private sealed class StubPdfThumbnailService : IPdfThumbnailService
     {
+        public bool PauseAfterFirst { get; set; }
+        public int BatchCount { get; private set; }
+        private readonly TaskCompletionSource _resume = new();
+        public void Resume() => _resume.TrySetResult();
+
         public Task<IReadOnlyList<PdfThumbnailPreview>> RenderThumbnailsAsync(PdfDocumentInfo document, CancellationToken cancellationToken = default)
         {
             var previews = Enumerable.Range(1, document.PageCount)
@@ -1344,14 +1556,14 @@ public static class EditorViewModelTests
             return Task.FromResult<IReadOnlyList<PdfThumbnailPreview>>(previews);
         }
 
-        public Task RenderThumbnailsIncrementalAsync(PdfDocumentInfo document, Action<int, System.Windows.Media.ImageSource> onPageRendered, CancellationToken cancellationToken = default)
+        public async Task RenderThumbnailsIncrementalAsync(PdfDocumentInfo document, Action<int, System.Windows.Media.ImageSource> onPageRendered, CancellationToken cancellationToken = default)
         {
+            BatchCount++;
             for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
             {
+                if (pageNumber == 2 && PauseAfterFirst) await _resume.Task.WaitAsync(cancellationToken);
                 onPageRendered(pageNumber, CreateThumbnail(pageNumber));
             }
-
-            return Task.CompletedTask;
         }
 
         private static BitmapSource CreateThumbnail(int pageNumber)
