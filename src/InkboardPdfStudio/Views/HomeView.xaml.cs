@@ -65,7 +65,7 @@ public partial class HomeView : UserControl
             return;
         }
 
-        var dialog = FolderDialog.CreateNameDialog(
+        var dialog = RenameFolderDialog.Create(
             Window.GetWindow(this),
             "新建文件夹",
             "将在当前层级创建一个文件夹。");
@@ -116,7 +116,7 @@ public partial class HomeView : UserControl
             return;
         }
 
-        var dialog = FolderDialog.CreateNameDialog(
+        var dialog = RenameFolderDialog.Create(
             Window.GetWindow(this),
             "重命名文件夹",
             "文件夹内的 PDF、白板和颜色标记会一起保留。",
@@ -136,13 +136,19 @@ public partial class HomeView : UserControl
 
         var dialog = CardColorDialog.Create(
             Window.GetWindow(this),
-            "设置文件夹卡片背景色",
+            "设置文件夹卡片颜色",
             FormattableString.Invariant($"选择“{folder.Title}”在首页显示的卡片颜色。"),
             folder.ColorHex,
-            DocumentLibraryService.DefaultFolderColor);
+            DocumentLibraryService.DefaultFolderColor,
+            initialTextColor: folder.TextColorHex,
+            allowTextColor: true);
         if (dialog.ShowDialog() == true)
         {
-            RunFolderOperation(() => viewModel.SetFolderColor(folder, dialog.SelectedColorHex));
+            RunFolderOperation(() =>
+            {
+                viewModel.SetFolderColor(folder, dialog.SelectedColorHex);
+                viewModel.SetFolderTextColor(folder, dialog.SelectedTextColorHex);
+            });
         }
     }
 
@@ -153,16 +159,22 @@ public partial class HomeView : UserControl
             return;
         }
 
-        var targets = viewModel.GetMoveTargets(folder);
-        var dialog = FolderDialog.CreateMoveDialog(
-            Window.GetWindow(this),
-            "移动文件夹",
-            "不能移动到自身或其子文件夹。",
-            targets);
-        if (dialog.ShowDialog() == true && dialog.SelectedTarget is { } target)
+        // 对话框构造/显示也纳入兜底：XAML 解析等任何异常都以错误提示呈现，不闪退。
+        RunFolderOperation(() =>
         {
-            RunFolderOperation(() => viewModel.MoveFolder(folder, target));
-        }
+            var targets = viewModel.GetMoveTargets(folder);
+            var breadcrumb = viewModel.GetCurrentBreadcrumb();
+            var dialog = MoveFolderDialog.Create(
+                Window.GetWindow(this),
+                folder.Title,
+                breadcrumb,
+                targets,
+                createFolderCallback: (parentPath, folderName) => viewModel.CreateChildFolderAndReturn(parentPath, folderName));
+            if (dialog.ShowDialog() == true && dialog.SelectedTarget is { } target)
+            {
+                viewModel.MoveFolder(folder, target, dialog.NavigateToTarget);
+            }
+        });
     }
 
     private void RevealFolderMenuItem_Click(object sender, RoutedEventArgs e)
@@ -216,7 +228,7 @@ public partial class HomeView : UserControl
             return;
         }
 
-        var dialog = FolderDialog.CreateNameDialog(
+        var dialog = RenameFolderDialog.Create(
             Window.GetWindow(this),
             "重命名文件",
             "请输入新文件名；文件类型将保持不变。",
@@ -234,15 +246,21 @@ public partial class HomeView : UserControl
             return;
         }
 
-        var dialog = FolderDialog.CreateMoveDialog(
-            Window.GetWindow(this),
-            "移动文件",
-            "请选择文件要移动到的目标文件夹。",
-            home.GetDocumentMoveTargets(document));
-        if (dialog.ShowDialog() == true && dialog.SelectedTarget is { } target)
+        RunDocumentOperation(() =>
         {
-            RunDocumentOperation(() => shell.MoveLibraryDocument(document, target));
-        }
+            var targets = home.GetDocumentMoveTargets(document);
+            var breadcrumb = home.GetCurrentBreadcrumb();
+            var dialog = MoveFolderDialog.Create(
+                Window.GetWindow(this),
+                document.Title,
+                breadcrumb,
+                targets,
+                createFolderCallback: (parentPath, folderName) => home.CreateChildFolderAndReturn(parentPath, folderName));
+            if (dialog.ShowDialog() == true && dialog.SelectedTarget is { } target)
+            {
+                home.MoveDocument(document, target, dialog.NavigateToTarget);
+            }
+        });
     }
 
     private void DocumentCardColorMenuItem_Click(object sender, RoutedEventArgs e)

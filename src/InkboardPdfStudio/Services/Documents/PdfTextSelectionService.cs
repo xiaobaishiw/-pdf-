@@ -13,11 +13,130 @@ namespace InkboardPdfStudio.Services.Documents;
 
 public sealed class PdfTextSelectionService : IPdfTextSelectionService
 {
+    private const int MaxCachedTextGeometryPages = 64;
+    private readonly object _textGeometryCacheLock = new();
+    private readonly Dictionary<(string Path, int PageNumber), IReadOnlyList<PdfTextGlyph>> _textGeometryCache = new();
+    private readonly Dictionary<(string Path, int PageNumber), LinkedListNode<(string Path, int PageNumber)>> _textGeometryCacheNodes = new();
+    private readonly LinkedList<(string Path, int PageNumber)> _textGeometryCacheRecency = new();
+    private string _cachedDocumentPath = string.Empty;
+    private PdfEngineDocument? _cachedEngineDocument;
+
     public async Task<string> ExtractTextAsync(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
         => (await SelectTextAsync(document, pageNumber, selectionBounds, displaySize, cancellationToken).ConfigureAwait(false)).Text;
 
+    public Task<bool> HasTextAtAsync(InkPdfDocumentInfo document, int pageNumber, Rect probeBounds, Size displaySize, CancellationToken cancellationToken = default)
+        => PdfRenderGate.RunAsync(
+            () => Task.FromResult(HasTextAtCore(document, pageNumber, probeBounds, displaySize, cancellationToken)),
+            cancellationToken);
+
     public Task<PdfTextSelectionResult> SelectTextAsync(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken = default)
         => PdfRenderGate.RunAsync(() => Task.FromResult(SelectTextCore(document, pageNumber, selectionBounds, displaySize, cancellationToken)), cancellationToken);
+
+    private bool HasTextAtCore(InkPdfDocumentInfo document, int pageNumber, Rect probeBounds, Size displaySize, CancellationToken cancellationToken)
+    {
+        if (pageNumber < 1 || pageNumber > document.PageCount ||
+            displaySize.Width <= 0 || displaySize.Height <= 0 ||
+            probeBounds.Width <= 0 || probeBounds.Height <= 0 ||
+            document.EngineDocument is not PdfEngineDocument engineDocument)
+        {
+            return false;
+        }
+
+        var layout = engineDocument.PageLayouts[pageNumber - 1];
+        var normalizedProbe = NormalizeSelection(probeBounds, displaySize);
+        var pdfProbe = MapSelectionToPdfRegion(
+            normalizedProbe,
+            displaySize,
+            new Rectangle(0, 0, (float)layout.Width, (float)layout.Height));
+
+        if (pdfProbe.GetWidth() <= 0 || pdfProbe.GetHeight() <= 0)
+        {
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return GetCachedTextGlyphs(document, pageNumber, engineDocument, cancellationToken)
+            .Any(glyph => glyph.Bounds.Overlaps(pdfProbe));
+    }
+
+    private IReadOnlyList<PdfTextGlyph> GetCachedTextGlyphs(
+        InkPdfDocumentInfo document,
+        int pageNumber,
+        PdfEngineDocument engineDocument,
+        CancellationToken cancellationToken)
+    {
+        var documentPath = engineDocument.FilePath;
+        var key = (documentPath, pageNumber);
+        lock (_textGeometryCacheLock)
+        {
+            if (!string.Equals(_cachedDocumentPath, documentPath, StringComparison.OrdinalIgnoreCase) ||
+                !ReferenceEquals(_cachedEngineDocument, engineDocument))
+            {
+                ClearTextGeometryCache();
+                _cachedDocumentPath = documentPath;
+                _cachedEngineDocument = engineDocument;
+            }
+
+            if (_textGeometryCache.TryGetValue(key, out var cachedGlyphs))
+            {
+                TouchTextGeometryCacheEntry(key);
+                return cachedGlyphs;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        using var reader = new PdfReader(engineDocument.OpenReadStream());
+        using var pdfDocument = new PdfDocument(reader);
+        var page = pdfDocument.GetPage(pageNumber);
+        var collector = new TextGlyphCollector();
+        var processor = new PdfCanvasProcessor(collector);
+        processor.ProcessPageContent(page);
+        var glyphs = collector.Glyphs.ToArray();
+
+        lock (_textGeometryCacheLock)
+        {
+            if (!string.Equals(_cachedDocumentPath, documentPath, StringComparison.OrdinalIgnoreCase) ||
+                !ReferenceEquals(_cachedEngineDocument, engineDocument))
+            {
+                ClearTextGeometryCache();
+                _cachedDocumentPath = documentPath;
+                _cachedEngineDocument = engineDocument;
+            }
+
+            if (_textGeometryCache.TryGetValue(key, out var existingGlyphs))
+            {
+                TouchTextGeometryCacheEntry(key);
+                return existingGlyphs;
+            }
+
+            _textGeometryCache[key] = glyphs;
+            _textGeometryCacheNodes[key] = _textGeometryCacheRecency.AddFirst(key);
+            while (_textGeometryCache.Count > MaxCachedTextGeometryPages && _textGeometryCacheRecency.Last is { } last)
+            {
+                _textGeometryCacheRecency.RemoveLast();
+                _textGeometryCacheNodes.Remove(last.Value);
+                _textGeometryCache.Remove(last.Value);
+            }
+
+            return glyphs;
+        }
+    }
+
+    private void TouchTextGeometryCacheEntry((string Path, int PageNumber) key)
+    {
+        if (_textGeometryCacheNodes.TryGetValue(key, out var node))
+        {
+            _textGeometryCacheRecency.Remove(node);
+            _textGeometryCacheRecency.AddFirst(node);
+        }
+    }
+
+    private void ClearTextGeometryCache()
+    {
+        _textGeometryCache.Clear();
+        _textGeometryCacheNodes.Clear();
+        _textGeometryCacheRecency.Clear();
+    }
 
     private static PdfTextSelectionResult SelectTextCore(InkPdfDocumentInfo document, int pageNumber, Rect selectionBounds, Size displaySize, CancellationToken cancellationToken)
     {

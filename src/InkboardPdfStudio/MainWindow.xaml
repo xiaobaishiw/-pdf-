@@ -12,7 +12,8 @@
         MinHeight="760"
         MinWidth="1180"
         WindowStartupLocation="Manual"
-        Background="{DynamicResource AppSoftSurfaceBrush}">
+        Background="{DynamicResource AppSoftSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}">
     <Window.InputBindings>
         <KeyBinding Key="O"
                     Modifiers="Ctrl"
@@ -29,6 +30,9 @@
         <KeyBinding Key="C"
                     Modifiers="Ctrl"
                     Command="{x:Static input:ApplicationCommands.Copy}" />
+        <KeyBinding Key="C"
+                    Modifiers="Alt"
+                    Command="{Binding DataContext.Editor.OpenCommentSettingsCommand, RelativeSource={RelativeSource Self}}" />
         <KeyBinding Key="Tab"
                     Modifiers="Ctrl"
                     Command="{Binding DataContext.NextTabCommand, RelativeSource={RelativeSource Self}}" />
@@ -134,6 +138,9 @@
         <KeyBinding Key="R"
                     Modifiers="Control+Alt"
                     Command="{Binding DataContext.Editor.ToggleRecognitionModeCommand, RelativeSource={RelativeSource Self}}" />
+        <KeyBinding Key="L"
+                    Modifiers="Control+Shift"
+                    Command="{Binding DataContext.CycleThemeModeCommand, RelativeSource={RelativeSource Self}}" />
     </Window.InputBindings>
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:HomeViewModel}">
@@ -158,9 +165,40 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <controls:DocumentTabStrip Grid.Row="0"
-                                   motion:UiMotion.AnimateWhenVisible="True"
-                                   Style="{StaticResource DocumentTabStripVisibilityStyle}" />
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <controls:DocumentTabStrip Grid.Column="0"
+                                       motion:UiMotion.AnimateWhenVisible="True"
+                                       Style="{StaticResource DocumentTabStripVisibilityStyle}" />
+
+            <!-- 主题入口与标签栏并排：不再像以前那样浮在标签栏右端、压住 “+” 和最后一个标签。 -->
+            <Grid Grid.Column="1">
+                <Border Background="{DynamicResource AppChromeBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Visibility="{Binding HasOpenTabs, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <Button x:Name="ThemeToggleButton"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Margin="10,0,14,0"
+                        Width="38"
+                        Height="30"
+                        Padding="0"
+                        Command="{Binding CycleThemeModeCommand}"
+                        Style="{DynamicResource PillButton}"
+                        ToolTip="{Binding ThemeToggleToolTip}"
+                        AutomationProperties.Name="切换界面主题">
+                    <TextBlock Text="{Binding ThemeToggleGlyph}"
+                               FontSize="15"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Button>
+            </Grid>
+        </Grid>
 
         <ContentControl Grid.Row="1"
                         motion:UiMotion.AnimateContentChanges="True"
@@ -173,8 +211,8 @@
                 Margin="0,12,18,0"
                 Padding="12,8"
                 CornerRadius="10"
-                Background="#F7FBFF"
-                BorderBrush="#B7D7F8"
+                 Background="{DynamicResource AppInfoSurfaceBrush}"
+                 BorderBrush="{DynamicResource AppInfoBorderBrush}"
                 BorderThickness="1"
                 IsHitTestVisible="False"
                 motion:UiMotion.AnimateWhenVisible="True"

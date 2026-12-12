@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Xml.Linq;
 
 namespace InkboardPdfStudio.Tests.Views;
@@ -10,12 +10,149 @@ public static class EditorLayoutTemplateTests
         EditorLayout_ShouldKeepOnlyThumbnailCardsAndPageNumbers();
         EditorLayout_ThumbnailCards_ShouldKeepCurrentPageBadge();
         EditorLayout_ThumbnailCards_ShouldBindRealPreviewImage();
+        EditorLayout_ThumbnailCards_ShouldExposeLayerRenameActions();
+        EditorLayout_ShouldExposeSidebarCloseAndReplacementStrategy();
         EditorLayout_ShouldRemoveTheBottomContentGap();
         EditorLayout_ShouldRouteUndoAndRedoThroughTheWorkspace();
         EditorLayout_ShouldRouteSelectionShortcutsThroughTheActiveWorkspace();
+        EditorLayout_ShouldLetCommentBubblesReceiveContextMenus();
+        EditorLayout_ShouldKeepLayerOverlaysWiredToTheirOpenState();
         EditorLayout_ShouldKeepStylusShortcutEraserOnTheExplicitSideButtonPath();
         EditorLayout_ShouldExposeSelectionActionBarAndContextMenu();
+        EditorLayout_ShouldExposeStandaloneCommentSettingsLayer();
+        EditorLayout_ShouldExposePenButtonSettingsLayer();
+        PenButtonActions_ShouldExecuteThroughTheDispatcherAndShowFeedback();
         EditorLayout_ShouldProtectInteractiveControlNavigation();
+        CommentActionOverlay_ShouldHideWhiteboardCommentsInsideChildLayers();
+        EditorLayout_ShouldRoutePenDoubleTapAndSqueezeGestures();
+    }
+
+    private static void EditorLayout_ShouldRoutePenDoubleTapAndSqueezeGestures()
+    {
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var layoutSource = File.ReadAllText(Path.Combine(
+            root, "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml.cs"));
+        var viewModelSource = File.ReadAllText(Path.Combine(
+            root, "src", "InkboardPdfStudio", "ViewModels", "EditorViewModel.cs"));
+
+        TestAssert.True(
+            layoutSource.Contains("TogglePenDoubleTapEraser()", StringComparison.Ordinal) &&
+            layoutSource.Contains("PenGestureKind.DoubleTap", StringComparison.Ordinal) &&
+            layoutSource.Contains("EditorToolKind.Eraser", StringComparison.Ordinal),
+            "Voidlink double-tap on a pen button must switch to the eraser tool.");
+
+        TestAssert.True(
+            layoutSource.Contains("HandlePenGestureInput(stylusInput)", StringComparison.Ordinal) &&
+            layoutSource.Contains("PenGestureKind.Squeeze", StringComparison.Ordinal) &&
+            layoutSource.Contains("SetSettingsInputAnchor(_lastPenHoverScreenPoint)", StringComparison.Ordinal),
+            "Squeeze must open the current tool settings anchored at the pen hover point.");
+
+        TestAssert.True(
+            viewModelSource.Contains("SettingsInputAnchorPoint", StringComparison.Ordinal) &&
+            viewModelSource.Contains("HasSettingsInputAnchor", StringComparison.Ordinal),
+            "The editor view model must expose the pen-anchored settings position to the toolbar popup.");
+
+        TestAssert.True(
+            layoutSource.Contains("Key.F13", StringComparison.Ordinal) &&
+            layoutSource.Contains("Key.F14", StringComparison.Ordinal) &&
+            layoutSource.Contains("WorkspaceHost_PreviewMouseLeftButtonDownForPenGesture", StringComparison.Ordinal) &&
+            layoutSource.Contains("HandlePenMouseButtonGesture", StringComparison.Ordinal),
+            "Voidlink may map Pencil gestures to keyboard shortcuts or promoted mouse clicks; all paths must be recognized.");
+
+        TestAssert.True(
+            layoutSource.Contains("var scrollDelta = delta;", StringComparison.Ordinal) &&
+            !layoutSource.Contains("var scrollDelta = -delta;", StringComparison.Ordinal),
+            "WM_MOUSEHWHEEL positive delta scrolls right; inverting it makes two-finger horizontal swipes feel backwards.");
+
+        var overlaySource = File.ReadAllText(Path.Combine(
+            root, "src", "InkboardPdfStudio", "Views", "Controls", "PenSettingsOverlay.xaml.cs"));
+        var overlayXaml = File.ReadAllText(Path.Combine(
+            root, "src", "InkboardPdfStudio", "Views", "Controls", "PenSettingsOverlay.xaml"));
+
+        TestAssert.True(
+            overlayXaml.Contains("PenDoubleTapShortcutButton", StringComparison.Ordinal) &&
+            overlayXaml.Contains("PenSqueezeShortcutButton", StringComparison.Ordinal) &&
+            overlaySource.Contains("SetDoubleTapShortcut", StringComparison.Ordinal) &&
+            overlaySource.Contains("SetSqueezeShortcut", StringComparison.Ordinal),
+            "Pen settings should let the user capture whichever shortcuts Voidlink maps to double-tap and squeeze.");
+
+        TestAssert.True(
+            layoutSource.Contains("MatchesDoubleTapShortcut", StringComparison.Ordinal) &&
+            layoutSource.Contains("MatchesSqueezeShortcut", StringComparison.Ordinal),
+            "Editor shortcuts must honor the configured gesture shortcuts instead of hard-coded keys only.");
+
+        TestAssert.True(
+            layoutSource.Contains("IsCapturingShortcut", StringComparison.Ordinal) &&
+            overlaySource.Contains("IsCapturingShortcut", StringComparison.Ordinal),
+            "While the settings panel is capturing a shortcut, the editor must not consume the key first.");
+    }
+
+    private static void PenButtonActions_ShouldExecuteThroughTheDispatcherAndShowFeedback()
+    {
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var layoutSource = File.ReadAllText(Path.Combine(root, "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml.cs"));
+        var layoutXaml = File.ReadAllText(Path.Combine(root, "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml"));
+        var overlayXaml = File.ReadAllText(Path.Combine(root, "src", "InkboardPdfStudio", "Views", "Controls", "PenSettingsOverlay.xaml"));
+        var viewModelSource = File.ReadAllText(Path.Combine(root, "src", "InkboardPdfStudio", "ViewModels", "PenInputSettingsViewModel.cs"));
+        var settingsSource = File.ReadAllText(Path.Combine(root, "src", "InkboardPdfStudio", "ViewModels", "EditorViewModel.cs"));
+
+        TestAssert.True(
+            layoutSource.Contains("PenButtonActionDispatcher.Dispatch", StringComparison.Ordinal) &&
+            layoutSource.Contains("DispatchPenPromotedMouseButton(e)", StringComparison.Ordinal) &&
+            layoutSource.Contains("EditorLayout_PreviewStylusButtonDownDetect", StringComparison.Ordinal) &&
+            layoutSource.Contains("EditorLayout_PreviewStylusButtonUpDetect", StringComparison.Ordinal) &&
+            layoutSource.Contains("RecordPenButtonDispatch", StringComparison.Ordinal),
+            "Physical and promoted pen button events must all pass through one executable dispatcher and report the result.");
+
+        TestAssert.True(
+            !layoutSource.Contains("WorkspaceHost_PreviewMouseRightButtonDown", StringComparison.Ordinal) &&
+            !layoutSource.Contains("WorkspaceHost_PreviewMouseRightButtonUp", StringComparison.Ordinal) &&
+            !layoutXaml.Contains("PreviewMouseRightButtonDown=\"WorkspaceHost_PreviewMouseRightButtonDown\"", StringComparison.Ordinal) &&
+            !layoutXaml.Contains("PreviewMouseRightButtonUp=\"WorkspaceHost_PreviewMouseRightButtonUp\"", StringComparison.Ordinal),
+            "Promoted mouse buttons must use one PreviewMouseDown/Up route so a right-button action cannot execute twice.");
+
+        TestAssert.True(
+            layoutSource.Contains("DispatchPenButton(", StringComparison.Ordinal) &&
+            layoutSource.Contains("CreateStylusPenButtonCallbacks", StringComparison.Ordinal) &&
+            layoutSource.Contains("CreatePenMouseButtonCallbacks", StringComparison.Ordinal),
+            "Every native/promoted event path must supply real undo, temporary-tool, gesture and right-click callbacks.");
+
+        TestAssert.True(
+            layoutSource.Contains("IsPenButtonCustomized(key, deviceId, rawName: rawName) != true", StringComparison.Ordinal) &&
+            layoutSource.Contains("TryBeginStylusTemporaryToolAction", StringComparison.Ordinal) &&
+            layoutSource.Contains("BeginTemporaryLasso()", StringComparison.Ordinal),
+            "Detected tip buttons stay inert unless customized, and every temporary tool must call its actual editor function.");
+
+        TestAssert.True(
+            overlayXaml.Contains("LastExecutionDisplayText", StringComparison.Ordinal) &&
+            viewModelSource.Contains("RecordExecution", StringComparison.Ordinal) &&
+            viewModelSource.Contains("LastExecutionDisplayText", StringComparison.Ordinal),
+            "The settings panel must show whether the physical button executed or was blocked.");
+
+        TestAssert.True(
+            viewModelSource.Contains("duplicate binding ignored", StringComparison.Ordinal) &&
+            viewModelSource.Contains("invalid action ignored", StringComparison.Ordinal) &&
+            settingsSource.Contains("Tool settings save failed", StringComparison.Ordinal) &&
+            settingsSource.Contains("Tool settings load failed", StringComparison.Ordinal),
+            "Duplicate/invalid bindings and persistence failures must be logged instead of failing silently.");
+    }
+
+    private static void CommentActionOverlay_ShouldHideWhiteboardCommentsInsideChildLayers()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "CommentActionOverlay.xaml"));
+        var source = File.ReadAllText(path);
+
+        var hiddenBindings = source.Split("CanCreateCommentLayer").Length - 1;
+        TestAssert.True(
+            hiddenBindings >= 3,
+            "The whiteboard comment type, its initial configuration and the create footer must all hide inside a child layer.");
+        TestAssert.True(
+            source.Contains("IsEmbeddedWhiteboardDocument", StringComparison.Ordinal),
+            "The overlay should explain why whiteboard comments are unavailable inside a child layer.");
     }
 
     private static XDocument LoadEditorLayoutDocument()
@@ -105,6 +242,55 @@ public static class EditorLayoutTemplateTests
             "The simulated content lines should be removed from the thumbnail card.");
     }
 
+    private static void EditorLayout_ThumbnailCards_ShouldExposeLayerRenameActions()
+    {
+        var document = LoadEditorLayoutDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button => (string?)button.Attribute("Content") == "重命名"),
+            "Each layer thumbnail card should expose a rename action.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button => (string?)button.Attribute("Content") == "完成"),
+            "Each layer thumbnail card should expose a rename completion action.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button =>
+            {
+                var command = (string?)button.Attribute("Command");
+                return command?.Contains("BeginRenameLayerCommand", StringComparison.Ordinal) == true;
+            }) &&
+            document.Descendants(ns + "Button").Any(button =>
+            {
+                var command = (string?)button.Attribute("Command");
+                return command?.Contains("CommitRenameLayerCommand", StringComparison.Ordinal) == true;
+            }),
+            "Layer rename actions should bind to the editor rename commands.");
+
+        TestAssert.True(
+            document.Descendants(ns + "DataTrigger").Any(trigger => (string?)trigger.Attribute("Binding") == "{Binding IsRenaming}"),
+            "Layer thumbnail controls should switch between display and rename states.");
+    }
+
+    private static void EditorLayout_ShouldExposeSidebarCloseAndReplacementStrategy()
+    {
+        var document = LoadEditorLayoutDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        TestAssert.True(
+            document.Descendants(ns + "Button").Any(button => (string?)button.Attribute("ToolTip") == "关闭页面缩略图"),
+            "The page thumbnail sidebar should expose a close button.");
+
+        TestAssert.True(
+            document.Descendants(ns + "TextBlock").Any(text => (string?)text.Attribute("Text") == "页面缩略图已关闭，图层页暂代此位置。"),
+            "The layer sidebar should explain its replacement role after page thumbnails are closed.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Border").Any(border => (string?)border.Attribute("Style") == "{StaticResource LayerSidebarVisibilityStyle}"),
+            "The layer sidebar should use the dedicated persistent sidebar style.");
+    }
+
     private static void EditorLayout_ShouldRemoveTheBottomContentGap()
     {
         var document = LoadEditorLayoutDocument();
@@ -172,16 +358,43 @@ public static class EditorLayoutTemplateTests
             "Selection shortcuts should not steal normal text editing from a comment editor.");
     }
 
+    private static void EditorLayout_ShouldLetCommentBubblesReceiveContextMenus()
+    {
+        var source = LoadEditorLayoutSource();
+        var mouseDownStart = source.IndexOf("private void WorkspaceHost_PreviewMouseDown", StringComparison.Ordinal);
+        var rightButtonStart = source.IndexOf("if (e.ChangedButton == MouseButton.Right)", mouseDownStart, StringComparison.Ordinal);
+
+        TestAssert.True(
+            mouseDownStart >= 0 && rightButtonStart > mouseDownStart &&
+            source.IndexOf("if (IsCommentAnnotationHit(e.OriginalSource as DependencyObject))", mouseDownStart, StringComparison.Ordinal) < rightButtonStart,
+            "The workspace-level right-button gesture must not intercept comment bubbles before their ContextMenu opens.");
+
+        TestAssert.True(
+            source.Contains("IsCommentAnnotationContextMenu", StringComparison.Ordinal) &&
+            source.Contains("PlacementTarget", StringComparison.Ordinal),
+            "The workspace-level ContextMenuOpening handler must recognise a bubble menu through its placement target so keyboard/mouse opens are not suppressed.");
+    }
+
+    private static void EditorLayout_ShouldKeepLayerOverlaysWiredToTheirOpenState()
+    {
+        var document = LoadEditorLayoutDocument();
+
+        TestAssert.True(
+            document.Descendants().Any(element => element.Name.LocalName == "LayerNameOverlay") &&
+            document.Descendants().Any(element => element.Name.LocalName == "LayerEditorOverlay"),
+            "Layer popup states must keep their content overlays; otherwise the scrim can cover the editor without a visible panel.");
+    }
+
     private static void EditorLayout_ShouldKeepStylusShortcutEraserOnTheExplicitSideButtonPath()
     {
         var source = LoadEditorLayoutSource();
         TestAssert.True(
             source.Contains("BeginStylusButtonEraser", StringComparison.Ordinal) &&
             source.Contains("EndStylusButtonEraser", StringComparison.Ordinal) &&
-            source.Contains("ResolveTemporaryStylusButtonTool", StringComparison.Ordinal) &&
+            source.Contains("ResolvePenButtonTemporaryTool", StringComparison.Ordinal) &&
             source.Contains("EditorToolKind.Select", StringComparison.Ordinal) &&
-            source.Contains("e.InAir", StringComparison.Ordinal),
-            "The side-button eraser path should remain explicitly filtered to hovering stylus-button gestures.");
+            source.Contains("PenButtonMapping.IsDefiniteTipButton", StringComparison.Ordinal),
+            "The side-button eraser path should keep running through the pen-button mapping and stay filtered away from tip packets.");
     }
 
     private static void EditorLayout_ShouldExposeSelectionActionBarAndContextMenu()
@@ -228,21 +441,33 @@ public static class EditorLayoutTemplateTests
 
         TestAssert.True(
             source.Contains("WorkspaceHost_PreviewMouseDown", StringComparison.Ordinal) &&
-            source.Contains("SelectAtMiddleButton", StringComparison.Ordinal) &&
-            source.Contains("BeginRightButtonEraser", StringComparison.Ordinal),
-            "Middle mouse should select under the pointer and right mouse should start the eraser gesture.");
+            source.Contains("BeginMiddleButtonLasso", StringComparison.Ordinal) &&
+            source.Contains("ContinueMiddleButtonLasso", StringComparison.Ordinal) &&
+            source.Contains("EndMiddleButtonLasso", StringComparison.Ordinal) &&
+            source.Contains("_editorViewModel?.EndTemporaryLasso()", StringComparison.Ordinal) &&
+            source.Contains("BeginRightButtonEraser", StringComparison.Ordinal) &&
+            source.Contains("ContinueRightButtonEraser", StringComparison.Ordinal) &&
+            source.Contains("EndRightButtonEraser", StringComparison.Ordinal),
+            "Middle mouse should start the temporary lasso and right mouse should erase while held.");
 
         TestAssert.True(
             source.Contains("PreviewStylusButtonDownEvent", StringComparison.Ordinal) &&
             source.Contains("WorkspaceHost_PreviewStylusButtonDown", StringComparison.Ordinal) &&
             source.Contains("editor.BeginTemporaryEraser()", StringComparison.Ordinal) &&
             source.Contains("editor.BeginTemporarySelection()", StringComparison.Ordinal) &&
+            source.Contains("editor.BeginTemporaryLasso()", StringComparison.Ordinal) &&
+            source.Contains("Key.L", StringComparison.Ordinal) &&
             source.Contains("RestoreStylusButtonTool", StringComparison.Ordinal),
-            "A held stylus side button should temporarily activate the eraser and restore the previous tool on release.");
+            "Held stylus shortcuts should temporarily activate tools and restore the previous tool on release.");
 
         TestAssert.True(
             source.Contains("EndTemporaryEraser()", StringComparison.Ordinal),
             "Releasing the stylus side button should end only the temporary eraser state.");
+
+        TestAssert.True(
+            source.Contains("EndTemporaryLasso()", StringComparison.Ordinal) &&
+            source.Contains("_activeStylusDevice ?? Stylus.CurrentStylusDevice", StringComparison.Ordinal),
+            "The temporary lasso shortcut should end cleanly and use the active stylus device when available.");
 
         var editorViewModelPath = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -256,11 +481,15 @@ public static class EditorLayoutTemplateTests
             "ViewModels",
             "EditorViewModel.cs"));
         var editorViewModelSource = File.ReadAllText(editorViewModelPath);
+        var penButtonMappingSource = LoadPenButtonMappingSource();
         TestAssert.True(
             editorViewModelSource.Contains("DisplayedTool", StringComparison.Ordinal) &&
             editorViewModelSource.Contains("IsTemporaryEraserActive", StringComparison.Ordinal) &&
+            editorViewModelSource.Contains("IsTemporaryLassoActive", StringComparison.Ordinal) &&
             editorViewModelSource.Contains("BeginTemporaryEraser", StringComparison.Ordinal) &&
-            editorViewModelSource.Contains("EndTemporaryEraser", StringComparison.Ordinal),
+            editorViewModelSource.Contains("EndTemporaryEraser", StringComparison.Ordinal) &&
+            editorViewModelSource.Contains("BeginTemporaryLasso", StringComparison.Ordinal) &&
+            editorViewModelSource.Contains("EndTemporaryLasso", StringComparison.Ordinal),
             "Temporary stylus erasing must be isolated from the persisted SelectedTool state.");
 
         TestAssert.True(
@@ -288,14 +517,16 @@ public static class EditorLayoutTemplateTests
             "Stylus erasing must stop immediately when the barrel button is released, even if the pen tip remains down.");
 
         TestAssert.True(
-            source.Contains("ResolveTemporaryStylusButtonTool", StringComparison.Ordinal) &&
+            source.Contains("ResolvePenButtonTemporaryTool", StringComparison.Ordinal) &&
+            source.Contains("PenButtonMapping.IsDefiniteTipButton", StringComparison.Ordinal) &&
+            source.Contains("PenButtonMapping.ResolveDefaultAction", StringComparison.Ordinal) &&
             source.Contains("TryBeginStylusKeyboardShortcut", StringComparison.Ordinal) &&
-            source.Contains("if (!e.InAir)", StringComparison.Ordinal) &&
             source.Contains("_stylusButtonGuid", StringComparison.Ordinal) &&
             source.Contains("e.StylusButton?.Guid", StringComparison.Ordinal) &&
-            source.Contains("name.Contains(\"Barrel\"", StringComparison.Ordinal) &&
-            source.Contains("name.Contains(\"Side\"", StringComparison.Ordinal) &&
-            source.Contains("name.Contains(\"Button2\"", StringComparison.Ordinal),
+            penButtonMappingSource.Contains("Contains(\"Barrel\"", StringComparison.Ordinal) &&
+            penButtonMappingSource.Contains("Contains(\"Side\"", StringComparison.Ordinal) &&
+            penButtonMappingSource.Contains("normalized.Contains(\"button2\"", StringComparison.Ordinal) &&
+            source.Contains("_penSelectionButtonIsDown", StringComparison.Ordinal),
             "Only hovering pen side/barrel buttons may activate isolated temporary erasing or selection; normal tip-down packets must keep the selected tool and cannot release a different button gesture.");
 
         TestAssert.True(
@@ -359,5 +590,88 @@ public static class EditorLayoutTemplateTests
         TestAssert.True(
             whiteMarginSource.Contains("public bool IsOperationInProgress => _isApplying", StringComparison.Ordinal),
             "The white-margin overlay should expose its in-progress state to prevent accidental dismissal.");
+    }
+
+    private static void EditorLayout_ShouldExposePenButtonSettingsLayer()
+    {
+        var document = LoadEditorLayoutDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var xamlNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var source = LoadEditorLayoutSource();
+
+        TestAssert.True(
+            document.Descendants(ns + "Grid").Any(grid =>
+                (string?)grid.Attribute(xamlNs + "Name") == "PenSettingsLayer"),
+            "The editor should host the in-app generic tablet input layer so pen buttons can be re-mapped from inside the software.");
+
+        var penSettingsOverlay = document
+            .Descendants()
+            .FirstOrDefault(element => element.Name.LocalName == "PenSettingsOverlay");
+        TestAssert.True(
+            penSettingsOverlay is not null &&
+            (string?)penSettingsOverlay.Attribute("EditorViewModel") is { } editorBinding &&
+            editorBinding.Contains("DataContext", StringComparison.Ordinal),
+            "The pen settings overlay must receive the editor view model through an explicit binding; " +
+            "a plain {Binding} next to a local DataContext silently leaves the property null and kills every button.");
+
+        TestAssert.True(
+            penSettingsOverlay!.Attribute("DataContext") is null,
+            "The overlay resolves its own content data context, so the host must not shadow it with a local DataContext.");
+
+        var penSettingsLayer = document
+            .Descendants(ns + "Grid")
+            .FirstOrDefault(grid => (string?)grid.Attribute(xamlNs + "Name") == "PenSettingsLayer");
+        TestAssert.True(
+            penSettingsLayer is not null &&
+            (string?)penSettingsLayer.Attribute("PreviewMouseLeftButtonDown") == "PenSettingsLayer_PreviewMouseLeftButtonDown" &&
+            (string?)penSettingsLayer.Attribute("Background") == "Transparent",
+            "Clicking outside the pen settings card must close it through the layer preview handler.");
+
+        TestAssert.True(
+            source.Contains("IsPenSettingsOpen", StringComparison.Ordinal) &&
+            source.Contains("PenSettingsLayer_PreviewMouseLeftButtonDown", StringComparison.Ordinal) &&
+            source.Contains("EditorLayout_PreviewStylusButtonDownDetect", StringComparison.Ordinal),
+            "The pen settings layer must be dismissible and must report stylus buttons pressed above the workspace.");
+    }
+
+    private static string LoadPenButtonMappingSource()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "InkboardPdfStudio",
+            "Services",
+            "Input",
+            "PenButtonMapping.cs"));
+        return File.ReadAllText(path);
+    }
+
+    private static void EditorLayout_ShouldExposeStandaloneCommentSettingsLayer()
+    {
+        var document = LoadEditorLayoutDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+        var xamlNs = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
+        var source = LoadEditorLayoutSource();
+
+        TestAssert.True(
+            document.Descendants(ns + "Grid").Any(grid =>
+                (string?)grid.Attribute(xamlNs + "Name") == "CommentSettingsLayer"),
+            "Comment settings should have a dedicated editor-level layer instead of depending on the floating toolbar.");
+
+        TestAssert.True(
+            document.Descendants().Any(popover =>
+                popover.Name.LocalName == "ToolSettingsPopover" &&
+                (string?)popover.Attribute("DataContext") == "{Binding ActiveToolSettings}"),
+            "The standalone comment settings layer should bind the active comment settings model.");
+
+        TestAssert.True(
+            source.Contains("IsCommentSettingsOpen", StringComparison.Ordinal) &&
+            source.Contains("CommentSettingsBackdrop_MouseLeftButtonDown", StringComparison.Ordinal),
+            "The editor should expose and dismiss the standalone comment settings layer.");
     }
 }

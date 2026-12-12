@@ -15,6 +15,7 @@ public static class HomeViewModelTests
         SharedRecentDocumentsService_ShouldRefreshTheBoundCollection();
         FolderCommands_ShouldNavigateNestedLibrary();
         ImportDocument_ShouldRefreshTheCurrentFolder();
+        ImportDocumentToLibraryRoot_ShouldIgnoreTheCurrentFolder();
         EmptyLibrary_ShouldExposeGuidance();
         SearchWithoutMatches_ShouldExposeSearchGuidance();
     }
@@ -100,6 +101,33 @@ public static class HomeViewModelTests
             TestAssert.Equal(Path.Combine(root, "Notebook", "lesson.inkboard"), importedPath);
             TestAssert.Equal(1, viewModel.LibraryDocuments.Count);
             TestAssert.Equal("lesson", viewModel.LibraryDocuments[0].Title);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            if (Directory.Exists(externalRoot)) Directory.Delete(externalRoot, recursive: true);
+        }
+    }
+
+    private static void ImportDocumentToLibraryRoot_ShouldIgnoreTheCurrentFolder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"home-library-{Guid.NewGuid():N}");
+        var externalRoot = Path.Combine(Path.GetTempPath(), $"external-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(root, "Notebook"));
+        Directory.CreateDirectory(externalRoot);
+        try
+        {
+            var source = Path.Combine(externalRoot, "lesson.pdf");
+            File.WriteAllText(source, "pdf");
+            var viewModel = new HomeViewModel(libraryService: new DocumentLibraryService(root));
+            viewModel.EnterFolderCommand.Execute(viewModel.Folders[0]);
+
+            var importedPath = viewModel.ImportDocumentToLibraryRoot(source);
+
+            TestAssert.Equal(Path.Combine(root, "lesson.pdf"), importedPath);
+            TestAssert.True(
+                !File.Exists(Path.Combine(root, "Notebook", "lesson.pdf")),
+                "A save-recovery copy must not depend on which library folder is currently open.");
         }
         finally
         {

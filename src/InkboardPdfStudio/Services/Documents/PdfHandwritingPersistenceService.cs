@@ -366,8 +366,13 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         {
             return new List<VectorStrokeSample>
             {
-                CreateVectorStrokeSample(points[0].X, points[0].Y, points[0].Pressure, baseThickness),
+                CreateVectorStrokeSample(points[0].X, points[0].Y, points[0].Pressure, baseThickness, forceUniformWidth),
             };
+        }
+
+        if (!smoothLines)
+        {
+            return BuildLinearVectorStrokeSamples(points, baseThickness, forceUniformWidth);
         }
 
         var samples = new List<VectorStrokeSample>();
@@ -388,6 +393,35 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
                 var x = CatmullRom(p0.X, p1.X, p2.X, p3.X, t);
                 var y = CatmullRom(p0.Y, p1.Y, p2.Y, p3.Y, t);
                 var pressure = CatmullRom(p0.Pressure, p1.Pressure, p2.Pressure, p3.Pressure, t);
+                AddDistinctSample(samples, CreateVectorStrokeSample(x, y, pressure, baseThickness, forceUniformWidth));
+            }
+        }
+
+        AddDistinctSample(samples, CreateVectorStrokeSample(points[^1].X, points[^1].Y, points[^1].Pressure, baseThickness, forceUniformWidth));
+        return samples;
+    }
+
+    private static List<VectorStrokeSample> BuildLinearVectorStrokeSamples(
+        IReadOnlyList<ProjectedStrokePoint> points,
+        double baseThickness,
+        bool forceUniformWidth)
+    {
+        var samples = new List<VectorStrokeSample>();
+        var spacing = Math.Max(0.08, baseThickness * 0.16);
+
+        for (var index = 0; index < points.Count - 1; index++)
+        {
+            var start = points[index];
+            var end = points[index + 1];
+            var segmentDistance = Distance(start, end);
+            var segmentSamples = Math.Max(1, (int)Math.Ceiling(segmentDistance / spacing));
+
+            for (var step = index == 0 ? 0 : 1; step <= segmentSamples; step++)
+            {
+                var t = step / (double)segmentSamples;
+                var x = start.X + ((end.X - start.X) * t);
+                var y = start.Y + ((end.Y - start.Y) * t);
+                var pressure = start.Pressure + ((end.Pressure - start.Pressure) * t);
                 AddDistinctSample(samples, CreateVectorStrokeSample(x, y, pressure, baseThickness, forceUniformWidth));
             }
         }

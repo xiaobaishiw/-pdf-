@@ -3,121 +3,145 @@
   <Fragment>
     <ComponentGroup Id="HarvestedPublishFiles" Directory="INSTALLFOLDER">
       <Component Id="Cmp1" Guid="{A4E59C74-E266-623F-8FA9-63659946DD5E}">
-        <File Id="Fil1" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\BouncyCastle.Cryptography.dll" KeyPath="yes" />
+        <File Id="Fil1" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\BouncyCastle.Cryptography.dll" KeyPath="yes" />
       </Component>
       <Component Id="Cmp2" Guid="{CA6BDB4D-1B0E-1331-83D9-2BE232C5E67E}">
-        <File Id="Fil2" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\InkboardPdfStudio.deps.json" KeyPath="yes" />
+        <File Id="Fil2" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardPdfStudio.deps.json" KeyPath="yes" />
       </Component>
       <Component Id="Cmp3" Guid="{B6A9B45C-C717-3438-94E0-AA5BFBD8CAE6}">
-        <File Id="Fil3" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\InkboardPdfStudio.dll" KeyPath="yes" />
+        <File Id="Fil3" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardPdfStudio.dll" KeyPath="yes" />
       </Component>
       <Component Id="Cmp4" Guid="{16C187E7-DE6F-DD39-B860-E02B940EE23A}">
-        <File Id="Fil4" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\InkboardPdfStudio.exe" KeyPath="yes" />
+        <File Id="Fil4" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardPdfStudio.exe" KeyPath="yes" />
       </Component>
       <Component Id="Cmp5" Guid="{3B8B0CFB-796F-0E36-AEF7-3616E1848A44}">
-        <File Id="Fil5" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\InkboardPdfStudio.pdb" KeyPath="yes" />
+        <File Id="Fil5" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardPdfStudio.pdb" KeyPath="yes" />
       </Component>
       <Component Id="Cmp6" Guid="{37148178-7356-7538-B445-6CF685881D66}">
-        <File Id="Fil6" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\InkboardPdfStudio.runtimeconfig.json" KeyPath="yes" />
+        <File Id="Fil6" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardPdfStudio.runtimeconfig.json" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp7" Guid="{CBE05581-E277-953F-A6B2-4DDE8A7A848D}">
-        <File Id="Fil7" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.barcodes.dll" KeyPath="yes" />
+      <Component Id="Cmp7" Guid="{17E3EBD3-9AC9-C936-9391-3A2F77591F0A}">
+        <File Id="Fil7" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardWinTabSidecar.deps.json" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp8" Guid="{4890EEC5-148B-9639-9B1F-19BD456391B4}">
-        <File Id="Fil8" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.bouncy-castle-adapter.dll" KeyPath="yes" />
+      <Component Id="Cmp8" Guid="{9E9A1404-39F0-9530-8BF3-03690DECCCF1}">
+        <File Id="Fil8" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardWinTabSidecar.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp9" Guid="{5E5F95F1-0E35-EC36-866E-A2CD4D0826AD}">
-        <File Id="Fil9" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.bouncy-castle-connector.dll" KeyPath="yes" />
+      <Component Id="Cmp9" Guid="{6E071DD3-7A14-0337-810A-57D806A11AB8}">
+        <File Id="Fil9" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardWinTabSidecar.exe" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp10" Guid="{001B7FBA-B689-983B-920B-8F9A6C7082F2}">
-        <File Id="Fil10" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.commons.dll" KeyPath="yes" />
+      <Component Id="Cmp10" Guid="{83356F07-E895-BA37-99FE-316E56D4B453}">
+        <File Id="Fil10" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardWinTabSidecar.pdb" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp11" Guid="{0A6132AC-0D4A-2F3E-AAD0-1965227BFD8F}">
-        <File Id="Fil11" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.forms.dll" KeyPath="yes" />
+      <Component Id="Cmp11" Guid="{995C8070-D306-1C3A-ABB1-4E06256DC5CD}">
+        <File Id="Fil11" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\InkboardWinTabSidecar.runtimeconfig.json" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp12" Guid="{5DC989A2-37C5-5934-B891-2D3A2ED7BE5C}">
-        <File Id="Fil12" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.io.dll" KeyPath="yes" />
+      <Component Id="Cmp12" Guid="{CBE05581-E277-953F-A6B2-4DDE8A7A848D}">
+        <File Id="Fil12" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.barcodes.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp13" Guid="{8B450105-CE91-1438-88C4-8DD77A5B8AA3}">
-        <File Id="Fil13" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.kernel.dll" KeyPath="yes" />
+      <Component Id="Cmp13" Guid="{4890EEC5-148B-9639-9B1F-19BD456391B4}">
+        <File Id="Fil13" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.bouncy-castle-adapter.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp14" Guid="{FE3240A2-D9A7-5836-808D-F4049EFE700A}">
-        <File Id="Fil14" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.layout.dll" KeyPath="yes" />
+      <Component Id="Cmp14" Guid="{5E5F95F1-0E35-EC36-866E-A2CD4D0826AD}">
+        <File Id="Fil14" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.bouncy-castle-connector.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp15" Guid="{9CEE36DA-22D9-BA37-BB99-15720A8898A7}">
-        <File Id="Fil15" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.pdfa.dll" KeyPath="yes" />
+      <Component Id="Cmp15" Guid="{001B7FBA-B689-983B-920B-8F9A6C7082F2}">
+        <File Id="Fil15" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.commons.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp16" Guid="{7DC006C1-E81F-B633-9535-816A72B5D46C}">
-        <File Id="Fil16" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.pdfua.dll" KeyPath="yes" />
+      <Component Id="Cmp16" Guid="{0A6132AC-0D4A-2F3E-AAD0-1965227BFD8F}">
+        <File Id="Fil16" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.forms.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp17" Guid="{02250FDA-7C31-CC33-9466-78971838E504}">
-        <File Id="Fil17" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.sign.dll" KeyPath="yes" />
+      <Component Id="Cmp17" Guid="{5DC989A2-37C5-5934-B891-2D3A2ED7BE5C}">
+        <File Id="Fil17" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.io.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp18" Guid="{1C1FF402-A80C-7339-B031-A5112C62D235}">
-        <File Id="Fil18" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.styledxmlparser.dll" KeyPath="yes" />
+      <Component Id="Cmp18" Guid="{8B450105-CE91-1438-88C4-8DD77A5B8AA3}">
+        <File Id="Fil18" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.kernel.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp19" Guid="{880BF415-5E23-9338-8545-630E21DB192F}">
-        <File Id="Fil19" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\itext.svg.dll" KeyPath="yes" />
+      <Component Id="Cmp19" Guid="{FE3240A2-D9A7-5836-808D-F4049EFE700A}">
+        <File Id="Fil19" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.layout.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp20" Guid="{67876A5E-EFDF-F234-BD21-D7CAB35DC1E4}">
-        <File Id="Fil20" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.DotNet.PlatformAbstractions.dll" KeyPath="yes" />
+      <Component Id="Cmp20" Guid="{9CEE36DA-22D9-BA37-BB99-15720A8898A7}">
+        <File Id="Fil20" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.pdfa.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp21" Guid="{B8CD2BFA-E076-8236-AC99-A2F2E6948B43}">
-        <File Id="Fil21" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.DependencyInjection.Abstractions.dll" KeyPath="yes" />
+      <Component Id="Cmp21" Guid="{7DC006C1-E81F-B633-9535-816A72B5D46C}">
+        <File Id="Fil21" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.pdfua.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp22" Guid="{1C1DCC0E-987C-AB38-ADF0-F69A4B0BD838}">
-        <File Id="Fil22" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.DependencyInjection.dll" KeyPath="yes" />
+      <Component Id="Cmp22" Guid="{02250FDA-7C31-CC33-9466-78971838E504}">
+        <File Id="Fil22" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.sign.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp23" Guid="{CE7D54D6-A74B-1F31-97B0-7DFE660D84EE}">
-        <File Id="Fil23" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.DependencyModel.dll" KeyPath="yes" />
+      <Component Id="Cmp23" Guid="{1C1FF402-A80C-7339-B031-A5112C62D235}">
+        <File Id="Fil23" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.styledxmlparser.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp24" Guid="{0B1DCA0E-036E-FE3F-8AAC-92BE32AECD11}">
-        <File Id="Fil24" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.Logging.Abstractions.dll" KeyPath="yes" />
+      <Component Id="Cmp24" Guid="{880BF415-5E23-9338-8545-630E21DB192F}">
+        <File Id="Fil24" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\itext.svg.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp25" Guid="{510CCDFD-D892-6638-B059-E293A74228B9}">
-        <File Id="Fil25" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.Logging.dll" KeyPath="yes" />
+      <Component Id="Cmp25" Guid="{40C41FEB-6B13-AE3D-A06F-C491D6668C59}">
+        <File Id="Fil25" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\libSkiaSharp.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp26" Guid="{F7746A7C-1C54-0D38-A0A1-CA46C4230E57}">
-        <File Id="Fil26" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.Options.dll" KeyPath="yes" />
+      <Component Id="Cmp26" Guid="{5BB70E06-1C81-323F-91CE-46D17F30AF67}">
+        <File Id="Fil26" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\libSkiaSharp.pdb" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp27" Guid="{90363089-4943-2E3D-8525-B6FC6194D3FF}">
-        <File Id="Fil27" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Extensions.Primitives.dll" KeyPath="yes" />
+      <Component Id="Cmp27" Guid="{67876A5E-EFDF-F234-BD21-D7CAB35DC1E4}">
+        <File Id="Fil27" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.DotNet.PlatformAbstractions.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp28" Guid="{58D2084F-0A76-BE37-BB60-138C9C123B1F}">
-        <File Id="Fil28" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Microsoft.Windows.SDK.NET.dll" KeyPath="yes" />
+      <Component Id="Cmp28" Guid="{B8CD2BFA-E076-8236-AC99-A2F2E6948B43}">
+        <File Id="Fil28" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.DependencyInjection.Abstractions.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp29" Guid="{F68BFA84-0B9D-3037-895E-65AF122EAB53}">
-        <File Id="Fil29" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\PDFtoImage.dll" KeyPath="yes" />
+      <Component Id="Cmp29" Guid="{1C1DCC0E-987C-AB38-ADF0-F69A4B0BD838}">
+        <File Id="Fil29" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.DependencyInjection.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp30" Guid="{80790E15-CF03-A538-BBB7-955821163C1D}">
-        <File Id="Fil30" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\runtimes\win-x64\native\libSkiaSharp.dll" KeyPath="yes" />
+      <Component Id="Cmp30" Guid="{CE7D54D6-A74B-1F31-97B0-7DFE660D84EE}">
+        <File Id="Fil30" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.DependencyModel.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp31" Guid="{E1D83A31-083A-AB39-87EA-6B2DC8AC5EDB}">
-        <File Id="Fil31" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\runtimes\win-x64\native\libSkiaSharp.pdb" KeyPath="yes" />
+      <Component Id="Cmp31" Guid="{0B1DCA0E-036E-FE3F-8AAC-92BE32AECD11}">
+        <File Id="Fil31" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.Logging.Abstractions.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp32" Guid="{72ECC21C-1E66-4E32-9670-2C80A9449FD4}">
-        <File Id="Fil32" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\runtimes\win-x64\native\pdfium.dll" KeyPath="yes" />
+      <Component Id="Cmp32" Guid="{510CCDFD-D892-6638-B059-E293A74228B9}">
+        <File Id="Fil32" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.Logging.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp33" Guid="{C00C5A1C-8141-CC3D-A18A-8C8E73541CF1}">
-        <File Id="Fil33" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\SkiaSharp.dll" KeyPath="yes" />
+      <Component Id="Cmp33" Guid="{F7746A7C-1C54-0D38-A0A1-CA46C4230E57}">
+        <File Id="Fil33" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.Options.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp34" Guid="{8C7BCD82-D104-1D32-9270-F18C164A29EF}">
-        <File Id="Fil34" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\tessdata\chi_sim.traineddata" KeyPath="yes" />
+      <Component Id="Cmp34" Guid="{90363089-4943-2E3D-8525-B6FC6194D3FF}">
+        <File Id="Fil34" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Extensions.Primitives.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp35" Guid="{83DD676B-DA9C-7F3C-B9BD-76923586EB74}">
-        <File Id="Fil35" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\tessdata\eng.traineddata" KeyPath="yes" />
+      <Component Id="Cmp35" Guid="{58D2084F-0A76-BE37-BB60-138C9C123B1F}">
+        <File Id="Fil35" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Microsoft.Windows.SDK.NET.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp36" Guid="{721358A1-E6B8-B93C-9BE7-2CB625063857}">
-        <File Id="Fil36" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\Tesseract.dll" KeyPath="yes" />
+      <Component Id="Cmp36" Guid="{62104375-9D27-433B-957E-31DCFA4AF6D5}">
+        <File Id="Fil36" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\pdfium.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp37" Guid="{FC2C9223-AE8B-B130-B540-2B66D65DF279}">
-        <File Id="Fil37" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\WinRT.Runtime.dll" KeyPath="yes" />
+      <Component Id="Cmp37" Guid="{F68BFA84-0B9D-3037-895E-65AF122EAB53}">
+        <File Id="Fil37" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\PDFtoImage.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp38" Guid="{6B5DD226-C7AE-CF37-A2AD-8C9D4ED14694}">
-        <File Id="Fil38" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\x64\leptonica-1.82.0.dll" KeyPath="yes" />
+      <Component Id="Cmp38" Guid="{80790E15-CF03-A538-BBB7-955821163C1D}">
+        <File Id="Fil38" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\runtimes\win-x64\native\libSkiaSharp.dll" KeyPath="yes" />
       </Component>
-      <Component Id="Cmp39" Guid="{A03C8DCE-2A65-5037-9950-452C1BEEC63A}">
-        <File Id="Fil39" Source="C:\Users\Administrator\Documents\New project\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish\x64\tesseract50.dll" KeyPath="yes" />
+      <Component Id="Cmp39" Guid="{E1D83A31-083A-AB39-87EA-6B2DC8AC5EDB}">
+        <File Id="Fil39" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\runtimes\win-x64\native\libSkiaSharp.pdb" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp40" Guid="{72ECC21C-1E66-4E32-9670-2C80A9449FD4}">
+        <File Id="Fil40" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\runtimes\win-x64\native\pdfium.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp41" Guid="{C00C5A1C-8141-CC3D-A18A-8C8E73541CF1}">
+        <File Id="Fil41" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\SkiaSharp.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp42" Guid="{8C7BCD82-D104-1D32-9270-F18C164A29EF}">
+        <File Id="Fil42" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\tessdata\chi_sim.traineddata" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp43" Guid="{83DD676B-DA9C-7F3C-B9BD-76923586EB74}">
+        <File Id="Fil43" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\tessdata\eng.traineddata" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp44" Guid="{721358A1-E6B8-B93C-9BE7-2CB625063857}">
+        <File Id="Fil44" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\Tesseract.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp45" Guid="{FC2C9223-AE8B-B130-B540-2B66D65DF279}">
+        <File Id="Fil45" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\WinRT.Runtime.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp46" Guid="{6B5DD226-C7AE-CF37-A2AD-8C9D4ED14694}">
+        <File Id="Fil46" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\x64\leptonica-1.82.0.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Cmp47" Guid="{A03C8DCE-2A65-5037-9950-452C1BEEC63A}">
+        <File Id="Fil47" Source="C:\Users\Administrator\Documents\New project\artifacts\publish\x64\tesseract50.dll" KeyPath="yes" />
       </Component>
     </ComponentGroup>
   </Fragment>

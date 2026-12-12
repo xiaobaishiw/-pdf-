@@ -106,7 +106,8 @@ public static class RibbonToolbarTemplateTests
             var button = document.Descendants(ns + "Button").Single(button =>
                 (isStandalonePdfOnlyButton ? button.Attribute("Command") is null : button.Attribute("Command") is not null) &&
                 button.Descendants(ns + "Image").Any(image =>
-                    ((string?)image.Attribute("Source") ?? string.Empty).Contains(asset, StringComparison.Ordinal)));
+                    image.Attributes().Any(attribute =>
+                        (attribute.Value ?? string.Empty).Contains(asset, StringComparison.Ordinal))));
             TestAssert.True(
                 ((string?)button.Attribute("Visibility") ?? string.Empty).Contains("IsPdfDocument", StringComparison.Ordinal),
                 $"The {asset} action should only be visible for PDF documents.");
@@ -363,7 +364,8 @@ public static class RibbonToolbarTemplateTests
         var ocrButton = document
             .Descendants(ns + "Button")
             .Single(button => button.Descendants(ns + "Image")
-                .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains("icon-ocr.png")));
+                .Any(image => image.Attributes().Any(attribute =>
+                    (attribute.Value ?? string.Empty).Contains("icon-ocr.png", StringComparison.Ordinal))));
 
         var commandBinding = ocrButton.Attribute("Command")?.Value ?? string.Empty;
 
@@ -486,7 +488,7 @@ public static class RibbonToolbarTemplateTests
         foreach (var assetName in expectedAssets)
         {
             TestAssert.True(
-                document.Descendants(ns + "Image").Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(assetName)),
+                document.Descendants(ns + "Image").Any(image => image.Attributes().Any(attribute => (attribute.Value ?? string.Empty).Contains(assetName, StringComparison.Ordinal))),
                 $"Expected the ribbon to reference {assetName} for one of the top toolbar buttons.");
         }
 
@@ -521,12 +523,12 @@ public static class RibbonToolbarTemplateTests
         var saveButton = document
             .Descendants(ns + "Button")
             .Single(button => button.Descendants(ns + "Image")
-                .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains("icon-save.png")));
+                .Any(image => image.Attributes().Any(attribute => (attribute.Value ?? string.Empty).Contains("icon-save.png", StringComparison.Ordinal))));
 
         var mergeButton = document
             .Descendants(ns + "Button")
             .Single(button => button.Descendants(ns + "Image")
-                .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains("icon-merge.png")));
+                .Any(image => image.Attributes().Any(attribute => (attribute.Value ?? string.Empty).Contains("icon-merge.png", StringComparison.Ordinal))));
 
         TestAssert.True(
             ((string?)saveButton.Attribute("Command") ?? string.Empty).Contains("SaveActiveDocumentCommand"),
@@ -578,7 +580,7 @@ public static class RibbonToolbarTemplateTests
             TestAssert.True(
                 document.Descendants(ns + "Button").Any(button =>
                     button.Descendants(ns + "Image")
-                        .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(parts[0], StringComparison.Ordinal)) &&
+                        .Any(image => image.Attributes().Any(attribute => (attribute.Value ?? string.Empty).Contains(parts[0], StringComparison.Ordinal))) &&
                     ((string?)button.Attribute("Command") ?? string.Empty).Contains(parts[1], StringComparison.Ordinal)),
                 $"The {parts[0]} action should bind to {parts[1]}.");
         }
@@ -593,7 +595,7 @@ public static class RibbonToolbarTemplateTests
         {
             var buttons = document.Descendants(ns + "Button")
                 .Where(button => button.Descendants(ns + "Image")
-                    .Any(image => ((string?)image.Attribute("Source") ?? string.Empty).Contains(asset, StringComparison.Ordinal)))
+                    .Any(image => image.Attributes().Any(attribute => (attribute.Value ?? string.Empty).Contains(asset, StringComparison.Ordinal))))
                 .ToList();
 
             TestAssert.True(buttons.Any(button => (string?)button.Attribute("IsEnabled") == "False"), $"The unsupported {asset} action should be visibly disabled.");

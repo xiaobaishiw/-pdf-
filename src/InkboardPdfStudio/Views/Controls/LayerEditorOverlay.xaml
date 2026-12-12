@@ -6,8 +6,8 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             Padding="20"
-            Background="White"
-            BorderBrush="#D8E0EA"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
+            BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="1"
             CornerRadius="14">
         <DockPanel>
@@ -16,16 +16,16 @@
                     <TextBlock Text="图层白板"
                                FontSize="18"
                                FontWeight="SemiBold"
-                               Foreground="#182230" />
+                               Foreground="{DynamicResource AppTextBrush}" />
                     <TextBlock Text="{Binding Layer.Name, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                Margin="0,4,0,0"
-                               Foreground="#657386" />
+                               Foreground="{DynamicResource AppMutedTextBrush}" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <TextBlock Text="缩放"
                                VerticalAlignment="Center"
                                Margin="0,0,8,0"
-                               Foreground="#657386" />
+                               Foreground="{DynamicResource AppMutedTextBrush}" />
                     <Slider x:Name="LayerZoomSlider"
                             Width="130"
                             Minimum="0.5"
@@ -42,8 +42,8 @@
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto"
                           ScrollChanged="LayerScrollViewer_ScrollChanged">
-                <Border Background="#F3F6FB"
-                        BorderBrush="#D8E0EA"
+                <Border Background="{DynamicResource AppSoftSurfaceBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
                         BorderThickness="1"
                         Padding="14"
                         Width="708"
@@ -62,12 +62,12 @@
             <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
                 <TextBlock Text="内容保存在当前主文档的图层中"
                            VerticalAlignment="Center"
-                           Foreground="#657386" />
+                        Foreground="{DynamicResource AppMutedTextBrush}" />
                 <Button DockPanel.Dock="Right"
                         Click="Save_Click"
                         Content="保存图层"
                         Padding="14,7"
-                        Background="#2563EB"
+                        Background="{DynamicResource AppInkBrush}"
                         Foreground="White" />
             </DockPanel>
         </DockPanel>

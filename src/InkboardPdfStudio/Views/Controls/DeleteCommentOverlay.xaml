@@ -5,19 +5,19 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             Padding="24"
-            Background="White"
-            BorderBrush="#E7B4B4"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
+            BorderBrush="{DynamicResource AppDangerBrush}"
             BorderThickness="1"
             CornerRadius="12">
         <StackPanel>
             <TextBlock Text="确认删除批注或图层？"
                        FontSize="18"
                        FontWeight="SemiBold"
-                       Foreground="#182230" />
+                       Foreground="{DynamicResource AppTextBrush}" />
             <TextBlock Text="删除后无法撤销。关联的文本卡片或图层也会一并删除。"
                        Margin="0,12,0,20"
                        TextWrapping="Wrap"
-                       Foreground="#B42318"
+                       Foreground="{DynamicResource AppDangerBrush}"
                        FontWeight="SemiBold" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Command="{Binding CancelDeleteCommentCommand}"
@@ -27,7 +27,7 @@
                 <Button Command="{Binding ConfirmDeleteCommentCommand}"
                         Content="确认删除"
                         Padding="12,7"
-                        Background="#B42318"
+                        Background="{DynamicResource AppDangerBrush}"
                         Foreground="White" />
             </StackPanel>
         </StackPanel>

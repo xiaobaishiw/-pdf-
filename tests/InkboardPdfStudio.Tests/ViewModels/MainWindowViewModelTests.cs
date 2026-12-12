@@ -13,6 +13,7 @@ public static class MainWindowViewModelTests
         Constructor_ShouldStartOnHomeView();
         OpenEditor_ShouldSwitchToEditorView();
         BackToHome_ShouldRefreshTheRecentFilesList();
+        ThemeToggleToolTip_ShouldMentionTheShortcut();
         OpenEditorCommand_ShouldImportAnExternalDocumentIntoTheCurrentFolder();
         OpenEditorCommand_ShouldReuseImportedTabWhenTheOriginalExternalPathIsOpenedAgain();
         OpenEditorCommand_ShouldReuseTheExistingTabForALibraryDocumentOutsideTheCurrentFolder();
@@ -33,6 +34,18 @@ public static class MainWindowViewModelTests
         viewModel.OpenEditor();
 
         TestAssert.Same(viewModel.Editor, viewModel.CurrentViewModel);
+    }
+
+    private static void ThemeToggleToolTip_ShouldMentionTheShortcut()
+    {
+        var viewModel = new MainWindowViewModel(new HomeViewModel(), TestEditorViewModelFactory.Create(), sessionStore: new EmptyDocumentSessionStore());
+
+        TestAssert.True(
+            viewModel.ThemeToggleToolTip.Contains("Ctrl+Shift+L", StringComparison.Ordinal),
+            "The compact, icon-only theme toggle should advertise its keyboard shortcut in the tooltip.");
+        TestAssert.True(
+            viewModel.ThemeToggleToolTip.Contains(viewModel.ThemeModeLabel, StringComparison.Ordinal),
+            "The tooltip should still surface the active theme mode.");
     }
 
     private static void BackToHome_ShouldRefreshTheRecentFilesList()

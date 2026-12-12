@@ -11,6 +11,35 @@ public static class FloatingToolbarTemplateTests
         FloatingToolbar_ShouldUseSmallerToolButtons();
         FloatingToolbar_ShouldKeepSettingsPopupTighter();
         FloatingToolbar_ShouldPassEntryToolColorIntoGlyph();
+        FloatingToolbar_ShouldNotStretchAcrossItsHost();
+        FloatingToolbar_ShouldAnchorSettingsPopupToPenHoverPoint();
+    }
+
+    private static void FloatingToolbar_ShouldAnchorSettingsPopupToPenHoverPoint()
+    {
+        var toolbarSource = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "FloatingToolbar.xaml.cs")));
+        var layoutSource = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml")));
+        var xaml = File.ReadAllText(Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "FloatingToolbar.xaml")));
+
+        TestAssert.True(
+            toolbarSource.Contains("PlacementMode.RelativePoint", StringComparison.Ordinal) &&
+            toolbarSource.Contains("PointFromScreen(anchor)", StringComparison.Ordinal),
+            "The settings popup should support absolute placement at the pen hover point.");
+
+        TestAssert.True(
+            !xaml.Contains("PlacementTarget=\"{Binding ElementName=Chrome}\"", StringComparison.Ordinal),
+            "Popup placement target must be managed in code so the hover anchor can override the dock position.");
+
+        TestAssert.True(
+            layoutSource.Contains("InputAnchorPoint=", StringComparison.Ordinal) &&
+            layoutSource.Contains("HasInputAnchor=", StringComparison.Ordinal),
+            "The editor layout should bind the settings popup anchor from the editor view model.");
     }
 
     private static void FloatingToolbar_ShouldPassEntryToolColorIntoGlyph()
@@ -156,5 +185,16 @@ public static class FloatingToolbarTemplateTests
         TestAssert.True(
             document.Descendants(ns + "Border").Any(border => (string?)border.Attribute("Margin") == "8"),
             "The settings popup should sit closer to the floating toolbar.");
+    }
+
+    private static void FloatingToolbar_ShouldNotStretchAcrossItsHost()
+    {
+        var document = LoadFloatingToolbarDocument();
+        var root = document.Root;
+
+        TestAssert.Equal("Left", (string?)root?.Attribute("HorizontalAlignment"),
+            "The floating toolbar should size to its chrome instead of intercepting the whole workspace.");
+        TestAssert.Equal("Top", (string?)root?.Attribute("VerticalAlignment"),
+            "The floating toolbar should size to its chrome instead of intercepting the whole workspace.");
     }
 }

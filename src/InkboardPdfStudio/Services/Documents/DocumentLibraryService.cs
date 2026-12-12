@@ -13,12 +13,13 @@ namespace InkboardPdfStudio.Services.Documents;
 /// </summary>
 public sealed class DocumentLibraryService
 {
-    public const string DefaultFolderColor = "#E8F0FE";
+    public const string DefaultFolderColor = "#E9EEF5";
     public const string DefaultDocumentCardColor = "#FFFFFF";
 
     private static readonly string[] SupportedExtensions = [".pdf", WhiteboardDocumentService.FileExtension];
     private static readonly Regex ColorPattern = new("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly Dictionary<string, string> _folderColors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _folderTextColors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _documentCardColors = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _metadataLock = new();
     private readonly string _metadataPath;
@@ -43,7 +44,8 @@ public sealed class DocumentLibraryService
                 Path.GetFileName(path),
                 CountItems(path),
                 path,
-                GetFolderColor(path)))
+                GetFolderColor(path),
+                GetFolderTextColor(path)))
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }
@@ -68,24 +70,26 @@ public sealed class DocumentLibraryService
     public IReadOnlyList<FolderMoveTargetItem> GetMoveTargets(string folderPath)
     {
         var source = ResolveExistingFolder(folderPath, allowRoot: false);
+        var rootItemCount = CountItems(RootPath);
         var targets = new List<FolderMoveTargetItem>
         {
-            new("我的文件库", RootPath),
+            new("我的文件库", RootPath, "根目录", rootItemCount, 0, true),
         };
 
-        AddMoveTargets(RootPath, source, targets);
+        AddMoveTargets(RootPath, source, targets, depth: 1);
         return targets;
     }
 
     public IReadOnlyList<FolderMoveTargetItem> GetDocumentMoveTargets(string documentPath)
     {
         ResolveExistingDocument(documentPath);
+        var rootItemCount = CountItems(RootPath);
         var targets = new List<FolderMoveTargetItem>
         {
-            new("我的文件库", RootPath),
+            new("我的文件库", RootPath, "根目录", rootItemCount, 0, true),
         };
 
-        AddDocumentMoveTargets(RootPath, targets);
+        AddDocumentMoveTargets(RootPath, targets, depth: 1);
         return targets;
     }
 
@@ -260,6 +264,42 @@ public sealed class DocumentLibraryService
         }
     }
 
+    /// <summary>设置文件夹卡片文字色；null/空 = 清除，回到按背景亮度自动适配。</summary>
+    public void SetFolderTextColor(string folderPath, string? colorHex)
+    {
+        var folder = ResolveExistingFolderOrRoot(folderPath);
+        if (!string.IsNullOrWhiteSpace(colorHex) && !ColorPattern.IsMatch(colorHex))
+        {
+            throw new ArgumentException("Text color must be a #RRGGBB value.", nameof(colorHex));
+        }
+
+        lock (_metadataLock)
+        {
+            if (string.IsNullOrWhiteSpace(colorHex))
+            {
+                _folderTextColors.Remove(folder);
+            }
+            else
+            {
+                _folderTextColors[folder] = colorHex.ToUpperInvariant();
+            }
+
+            SaveMetadata();
+        }
+    }
+
+    /// <summary>返回文件夹卡片文字色；空字符串表示自动适配。</summary>
+    public string GetFolderTextColor(string folderPath)
+    {
+        var fullPath = Path.GetFullPath(folderPath);
+        lock (_metadataLock)
+        {
+            return _folderTextColors.TryGetValue(fullPath, out var color) && ColorPattern.IsMatch(color)
+                ? color
+                : string.Empty;
+        }
+    }
+
     public void SetDocumentCardColor(string documentPath, string colorHex)
     {
         var document = ResolveExistingDocument(documentPath);
@@ -404,7 +444,7 @@ public sealed class DocumentLibraryService
         _whiteboardDocumentService.Save(destination, document with { Title = title });
     }
 
-    private void AddMoveTargets(string parentPath, string sourcePath, ICollection<FolderMoveTargetItem> targets)
+    private void AddMoveTargets(string parentPath, string sourcePath, ICollection<FolderMoveTargetItem> targets, int depth)
     {
         foreach (var child in EnumerateSafeDirectories(parentPath))
         {
@@ -413,19 +453,25 @@ public sealed class DocumentLibraryService
                 continue;
             }
 
+            var folderName = Path.GetFileName(child);
             var relative = Path.GetRelativePath(RootPath, child);
-            targets.Add(new FolderMoveTargetItem(relative.Replace(Path.DirectorySeparatorChar, '/'), child));
-            AddMoveTargets(child, sourcePath, targets);
+            var breadcrumb = relative.Replace(Path.DirectorySeparatorChar, '/');
+            var itemCount = CountItems(child);
+            targets.Add(new FolderMoveTargetItem(folderName, child, breadcrumb, itemCount, depth, false));
+            AddMoveTargets(child, sourcePath, targets, depth + 1);
         }
     }
 
-    private void AddDocumentMoveTargets(string parentPath, ICollection<FolderMoveTargetItem> targets)
+    private void AddDocumentMoveTargets(string parentPath, ICollection<FolderMoveTargetItem> targets, int depth)
     {
         foreach (var child in EnumerateSafeDirectories(parentPath))
         {
+            var folderName = Path.GetFileName(child);
             var relative = Path.GetRelativePath(RootPath, child);
-            targets.Add(new FolderMoveTargetItem(relative.Replace(Path.DirectorySeparatorChar, '/'), child));
-            AddDocumentMoveTargets(child, targets);
+            var breadcrumb = relative.Replace(Path.DirectorySeparatorChar, '/');
+            var itemCount = CountItems(child);
+            targets.Add(new FolderMoveTargetItem(folderName, child, breadcrumb, itemCount, depth, false));
+            AddDocumentMoveTargets(child, targets, depth + 1);
         }
     }
 
@@ -522,6 +568,17 @@ public sealed class DocumentLibraryService
                 _folderColors[remapped] = color;
             }
 
+            var affectedText = _folderTextColors
+                .Where(entry => PathsEqual(entry.Key, oldPath) || IsDescendantOf(oldPath, entry.Key))
+                .ToArray();
+            foreach (var (path, color) in affectedText)
+            {
+                _folderTextColors.Remove(path);
+                var relative = Path.GetRelativePath(oldPath, path);
+                var remapped = relative == "." ? newPath : Path.Combine(newPath, relative);
+                _folderTextColors[remapped] = color;
+            }
+
             var affectedDocuments = _documentCardColors
                 .Where(entry => IsDescendantOf(oldPath, entry.Key))
                 .ToArray();
@@ -548,6 +605,13 @@ public sealed class DocumentLibraryService
                 _folderColors.Remove(path);
             }
 
+            foreach (var path in _folderTextColors.Keys
+                         .Where(path => PathsEqual(path, folderPath) || IsDescendantOf(folderPath, path))
+                         .ToArray())
+            {
+                _folderTextColors.Remove(path);
+            }
+
             foreach (var path in _documentCardColors.Keys
                          .Where(path => IsDescendantOf(folderPath, path))
                          .ToArray())
@@ -571,7 +635,14 @@ public sealed class DocumentLibraryService
             var persisted = JsonSerializer.Deserialize<FolderLibraryMetadata>(File.ReadAllText(_metadataPath));
             foreach (var entry in persisted?.Folders ?? [])
             {
-                if (string.IsNullOrWhiteSpace(entry.Path) || !ColorPattern.IsMatch(entry.ColorHex))
+                if (string.IsNullOrWhiteSpace(entry.Path))
+                {
+                    continue;
+                }
+
+                var hasColor = !string.IsNullOrWhiteSpace(entry.ColorHex) && ColorPattern.IsMatch(entry.ColorHex);
+                var hasTextColor = !string.IsNullOrWhiteSpace(entry.TextColorHex) && ColorPattern.IsMatch(entry.TextColorHex!);
+                if (!hasColor && !hasTextColor)
                 {
                     continue;
                 }
@@ -579,7 +650,15 @@ public sealed class DocumentLibraryService
                 var fullPath = Path.GetFullPath(entry.Path);
                 if (IsWithinRoot(fullPath))
                 {
-                    _folderColors[fullPath] = entry.ColorHex.ToUpperInvariant();
+                    if (hasColor)
+                    {
+                        _folderColors[fullPath] = entry.ColorHex.ToUpperInvariant();
+                    }
+
+                    if (hasTextColor)
+                    {
+                        _folderTextColors[fullPath] = entry.TextColorHex!.ToUpperInvariant();
+                    }
                 }
             }
 
@@ -617,9 +696,15 @@ public sealed class DocumentLibraryService
 
             var data = new FolderLibraryMetadata
             {
-                Folders = _folderColors
-                    .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
-                    .Select(entry => new FolderColorMetadata { Path = entry.Key, ColorHex = entry.Value })
+                Folders = _folderColors.Keys
+                    .Union(_folderTextColors.Keys, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .Select(path => new FolderColorMetadata
+                    {
+                        Path = path,
+                        ColorHex = _folderColors.TryGetValue(path, out var background) ? background : string.Empty,
+                        TextColorHex = _folderTextColors.TryGetValue(path, out var text) ? text : null,
+                    })
                     .ToList(),
                 Documents = _documentCardColors
                     .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
@@ -697,8 +782,19 @@ public sealed class DocumentLibraryService
     }
 
     private static int CountItems(string directory)
-        => Directory.EnumerateDirectories(directory).Count(path => !IsReparsePoint(path))
-           + Directory.EnumerateFiles(directory).Count(path => IsSupportedDocument(path) && !IsReparsePoint(path));
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(directory).Count(path => !IsReparsePoint(path))
+                   + Directory.EnumerateFiles(directory).Count(path => IsSupportedDocument(path) && !IsReparsePoint(path));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 目录在生成移动目标列表等遍历路径上被占用/无权限时不能中断整个流程。
+            DebugLog.WriteException($"CountItems failed for {directory}", exception);
+            return 0;
+        }
+    }
 
     private static void ValidateFolderName(string name)
     {
@@ -765,6 +861,7 @@ public sealed class DocumentLibraryService
     {
         public string Path { get; set; } = string.Empty;
         public string ColorHex { get; set; } = string.Empty;
+        public string? TextColorHex { get; set; }
     }
 
     private sealed class DocumentColorMetadata

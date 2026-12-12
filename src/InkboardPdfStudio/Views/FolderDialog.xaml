@@ -7,15 +7,21 @@
         MinHeight="230"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#EEF2F6">
+        Background="{DynamicResource AppSoftSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}">
     <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AppInputSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+        </Style>
         <Style x:Key="DialogButton" TargetType="Button">
-            <Setter Property="Padding" Value="18,8" />
-            <Setter Property="MinWidth" Value="92" />
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="MinWidth" Value="88" />
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
     </Window.Resources>
-    <Border Margin="18" Padding="18" Background="White" BorderBrush="#D5DEE8" BorderThickness="1" CornerRadius="14">
+    <Border Margin="18" Padding="18" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="14">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -23,15 +29,15 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel>
-                <TextBlock x:Name="HeadingText" FontSize="20" FontWeight="SemiBold" Foreground="#1D2938" MaxWidth="380" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                <TextBlock x:Name="DescriptionText" Margin="0,5,0,0" Foreground="#637083" MaxWidth="380" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <TextBlock x:Name="HeadingText" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" MaxWidth="380" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <TextBlock x:Name="DescriptionText" Margin="0,5,0,0" Foreground="{DynamicResource AppMutedTextBrush}" MaxWidth="380" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
             </StackPanel>
             <StackPanel x:Name="NamePanel" Grid.Row="1" Margin="0,18,0,0">
-                <TextBlock Text="&#x540d;&#x79f0;" FontWeight="SemiBold" Foreground="#354256" />
+                <TextBlock Text="&#x540d;&#x79f0;" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                 <TextBox x:Name="NameTextBox" Margin="0,7,0,0" Padding="10,7" MinWidth="360" MaxLength="180" ToolTip="名称最多 180 个字符" />
             </StackPanel>
             <StackPanel x:Name="MovePanel" Grid.Row="1" Margin="0,18,0,0" Visibility="Collapsed">
-                <TextBlock Text="移动到" FontWeight="SemiBold" Foreground="#354256" />
+                <TextBlock Text="移动到" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                 <ComboBox x:Name="TargetComboBox" Margin="0,7,0,0" Padding="8,6" MaxWidth="380">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
@@ -45,7 +51,7 @@
             </StackPanel>
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
                 <Button Content="取消" IsCancel="True" Style="{StaticResource DialogButton}" />
-                <Button x:Name="ConfirmButton" Content="确定" IsDefault="True" Click="ConfirmButton_Click" Style="{StaticResource DialogButton}" Background="#1F3E62" Foreground="White" BorderThickness="0" />
+                <Button x:Name="ConfirmButton" Content="确定" IsDefault="True" Click="ConfirmButton_Click" Style="{StaticResource DialogButton}" Background="{DynamicResource AppInkBrush}" Foreground="White" BorderThickness="0" />
             </StackPanel>
         </Grid>
     </Border>

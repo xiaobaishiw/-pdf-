@@ -4,12 +4,18 @@
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
              xmlns:models="clr-namespace:InkboardPdfStudio.Models"
              xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
+             x:Name="Root"
              Focusable="True">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <DrawingBrush x:Key="DotGridBrush"
                       Viewport="0,0,24,24"
                       ViewportUnits="Absolute"
                       TileMode="Tile">
+            <DrawingBrush.Transform>
+                <TranslateTransform X="{Binding WhiteboardBackgroundOriginX}"
+                                    Y="{Binding WhiteboardBackgroundOriginY}" />
+            </DrawingBrush.Transform>
             <DrawingBrush.Drawing>
                 <DrawingGroup>
                     <GeometryDrawing Brush="Transparent">
@@ -17,7 +23,7 @@
                             <RectangleGeometry Rect="0,0,24,24" />
                         </GeometryDrawing.Geometry>
                     </GeometryDrawing>
-                    <GeometryDrawing Brush="#C8D0DB">
+                    <GeometryDrawing Brush="{DynamicResource WhiteboardPatternDotBrush}">
                         <GeometryDrawing.Geometry>
                             <EllipseGeometry Center="1,1" RadiusX="1" RadiusY="1" />
                         </GeometryDrawing.Geometry>
@@ -29,6 +35,10 @@
                       Viewport="0,0,40,24"
                       ViewportUnits="Absolute"
                       TileMode="Tile">
+            <DrawingBrush.Transform>
+                <TranslateTransform X="{Binding WhiteboardBackgroundOriginX}"
+                                    Y="{Binding WhiteboardBackgroundOriginY}" />
+            </DrawingBrush.Transform>
             <DrawingBrush.Drawing>
                 <DrawingGroup>
                     <GeometryDrawing Brush="Transparent">
@@ -37,7 +47,7 @@
                         </GeometryDrawing.Geometry>
                     </GeometryDrawing>
                     <GeometryDrawing>
-                        <GeometryDrawing.Pen><Pen Brush="#73879C" Thickness="0.7" /></GeometryDrawing.Pen>
+                        <GeometryDrawing.Pen><Pen Brush="{DynamicResource WhiteboardPatternLineBrush}" Thickness="0.7" /></GeometryDrawing.Pen>
                         <GeometryDrawing.Geometry><LineGeometry StartPoint="0,23.5" EndPoint="40,23.5" /></GeometryDrawing.Geometry>
                     </GeometryDrawing>
                 </DrawingGroup>
@@ -47,6 +57,10 @@
                       Viewport="0,0,40,42"
                       ViewportUnits="Absolute"
                       TileMode="Tile">
+            <DrawingBrush.Transform>
+                <TranslateTransform X="{Binding WhiteboardBackgroundOriginX}"
+                                    Y="{Binding WhiteboardBackgroundOriginY}" />
+            </DrawingBrush.Transform>
             <DrawingBrush.Drawing>
                 <DrawingGroup>
                     <GeometryDrawing Brush="Transparent">
@@ -55,7 +69,7 @@
                         </GeometryDrawing.Geometry>
                     </GeometryDrawing>
                     <GeometryDrawing>
-                        <GeometryDrawing.Pen><Pen Brush="#73879C" Thickness="0.7" /></GeometryDrawing.Pen>
+                        <GeometryDrawing.Pen><Pen Brush="{DynamicResource WhiteboardPatternLineBrush}" Thickness="0.7" /></GeometryDrawing.Pen>
                         <GeometryDrawing.Geometry><LineGeometry StartPoint="0,41.5" EndPoint="40,41.5" /></GeometryDrawing.Geometry>
                     </GeometryDrawing>
                 </DrawingGroup>
@@ -64,10 +78,10 @@
         <Style x:Key="AppearanceTriggerButton" TargetType="Button">
             <Setter Property="Margin" Value="12,0,0,0" />
             <Setter Property="Padding" Value="9,4" />
-            <Setter Property="Background" Value="#FFF5F7FA" />
-            <Setter Property="BorderBrush" Value="#C7D2DE" />
+            <Setter Property="Background" Value="{DynamicResource AppInputSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#314155" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
@@ -76,10 +90,10 @@
             <Setter Property="MinWidth" Value="92" />
             <Setter Property="Margin" Value="0,0,8,8" />
             <Setter Property="Padding" Value="10,8" />
-            <Setter Property="Background" Value="#FFF9FAFC" />
-            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="Background" Value="{DynamicResource AppInputSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -87,19 +101,36 @@
             <Setter Property="Width" Value="42" />
             <Setter Property="Height" Value="32" />
             <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="BorderBrush" Value="#B9C6D4" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style x:Key="WhiteboardLassoHandleStyle" TargetType="Border">
-            <Setter Property="Width" Value="12" />
-            <Setter Property="Height" Value="12" />
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="Background" Value="#4A90D9" />
-            <Setter Property="BorderBrush" Value="#4A90D9" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Background" Value="#2563EB" />
+            <Setter Property="BorderBrush" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Visibility" Value="Collapsed" />
             <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+
+        <Style x:Key="WhiteboardLassoSelectionBoxStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="#0C2563EB" />
+            <Setter Property="Stroke" Value="#173B8F" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+
+        <Style x:Key="WhiteboardLassoSelectionBoxAccentStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="Transparent" />
+            <Setter Property="Stroke" Value="#60A5FA" />
+            <Setter Property="StrokeThickness" Value="1" />
+            <Setter Property="StrokeDashArray" Value="5,3" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
         <Style x:Key="WhiteboardShapeAnnotationStyle" TargetType="Border">
             <Setter Property="Background" Value="{Binding FillBrush}" />
@@ -114,21 +145,9 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="WhiteboardCommentAnnotationStyle" TargetType="Border">
-            <Setter Property="Background" Value="{Binding FillBrush}" />
-            <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
-            <Setter Property="BorderThickness" Value="{Binding BorderThickness}" />
-            <Setter Property="CornerRadius" Value="{Binding DisplayCardCornerRadius}" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
-                    <Setter Property="BorderThickness" Value="{Binding BorderThickness}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
     </UserControl.Resources>
 
-    <Grid Background="#E8EDF3">
+    <Grid Background="{DynamicResource WorkspaceSurfaceBrush}">
         <ScrollViewer x:Name="Viewport"
                       HorizontalScrollBarVisibility="Hidden"
                       VerticalScrollBarVisibility="Hidden"
@@ -138,11 +157,22 @@
                       PreviewMouseDown="Viewport_PreviewMouseDown"
                       PreviewMouseMove="Viewport_PreviewMouseMove"
                       PreviewMouseUp="Viewport_PreviewMouseUp"
+                      PreviewTouchDown="Viewport_PreviewTouchDown"
+                      PreviewTouchMove="Viewport_PreviewTouchMove"
+                      PreviewTouchUp="Viewport_PreviewTouchUp"
+                      LostTouchCapture="Viewport_LostTouchCapture"
+                      LostMouseCapture="Viewport_LostMouseCapture"
                       ScrollChanged="Viewport_ScrollChanged">
-            <Grid x:Name="World"
+            <!-- WorldExtent 以“画布×缩放”作为滚动范围；World 用 RenderTransform 缩放，
+                 缩放时不再触发整棵画布视觉树的重新布局（旧 LayoutTransform 是缩放卡顿、
+                 帧间闪白的来源）。 -->
+            <Grid x:Name="WorldExtent">
+                <Grid x:Name="World"
                   Width="{Binding WhiteboardCanvasWidth}"
                   Height="{Binding WhiteboardCanvasHeight}"
-                  Background="{Binding WhiteboardBackgroundColor}"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  Background="{Binding EffectiveWhiteboardBackgroundColor}"
                   PreviewMouseLeftButtonDown="World_PreviewMouseLeftButtonDown"
                   PreviewMouseMove="World_PreviewMouseMove"
                   PreviewMouseLeftButtonUp="World_PreviewMouseLeftButtonUp"
@@ -154,14 +184,15 @@
                    StylusLeave="World_StylusLeave"
                    MouseEnter="World_MouseEnter"
                    MouseLeave="World_MouseLeave"
-                   StylusUp="World_StylusUp"
-                   LostMouseCapture="World_LostMouseCapture">
-                <Grid.LayoutTransform>
+                    LostMouseCapture="World_LostMouseCapture"
+                    LostTouchCapture="World_LostTouchCapture">
+                <Grid.RenderTransform>
                     <ScaleTransform ScaleX="{Binding WhiteboardZoom}"
                                     ScaleY="{Binding WhiteboardZoom}" />
-                </Grid.LayoutTransform>
+                </Grid.RenderTransform>
+                <Grid.RenderTransformOrigin>0,0</Grid.RenderTransformOrigin>
 
-                <Border BorderBrush="#AEBBC9"
+                <Border BorderBrush="{DynamicResource WorkspaceEdgeBrush}"
                         BorderThickness="2"
                         IsHitTestVisible="False"
                         Panel.ZIndex="100" />
@@ -182,9 +213,13 @@
                 <Border IsHitTestVisible="False">
                     <Border.Background>
                         <DrawingBrush Viewport="0,0,32,32" ViewportUnits="Absolute" TileMode="Tile">
+                            <DrawingBrush.Transform>
+                                <TranslateTransform X="{Binding WhiteboardBackgroundOriginX}"
+                                                    Y="{Binding WhiteboardBackgroundOriginY}" />
+                            </DrawingBrush.Transform>
                             <DrawingBrush.Drawing>
-                                <GeometryDrawing Brush="#20A8B4C4">
-                                    <GeometryDrawing.Pen><Pen Brush="#728494A8" Thickness="0.75" /></GeometryDrawing.Pen>
+                                <GeometryDrawing Brush="{DynamicResource WhiteboardPatternGridFillBrush}">
+                                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource WhiteboardPatternGridLineBrush}" Thickness="0.75" /></GeometryDrawing.Pen>
                                     <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,32,32" /></GeometryDrawing.Geometry>
                                 </GeometryDrawing>
                             </DrawingBrush.Drawing>
@@ -232,14 +267,20 @@
                                            Strokes="{Binding CurrentPageInkStrokes}"
                                            SelectedTool="{Binding SelectedTool}"
                                            IsRecognitionModeEnabled="{Binding IsRecognitionModeEnabled}"
-                                           IsLinePredictionEnabled="{Binding ActiveToolSettings.LinePredictionEnabled}"
+                                           HoldToShapeEnabled="{Binding HoldToShapeEnabled}"
+                                           HoldToShapeDwellMilliseconds="{Binding HoldToShapeDwellMilliseconds}"
                                            IsPenTipHighlightEnabled="{Binding IsPenTipHighlightEnabled}"
                                            IsTemporaryEraserActive="{Binding IsTemporaryEraserActive}"
                                            IsTemporarySelectionActive="{Binding IsTemporarySelectionActive}"
+                                           IsTemporaryLassoActive="{Binding IsTemporaryLassoActive}"
                                            CurrentDrawingAttributes="{Binding CurrentDrawingAttributes}"
                                            EraserHitDiameter="{Binding EraserHitDiameter}"
+                                           IsInkColorInversionEnabled="{Binding IsWhiteboardDarkSurface}"
                                            DisplayScale="1"
                                            TipHighlightExternalScale="{Binding WhiteboardZoom}"
+                                           TipHighlightHost="{Binding ElementName=TipHighlightLayer}"
+                                           TipHighlightMode="{Binding PenTipHighlightMode}"
+                                           TipHighlightMinimumSize="{Binding PenTipMinimumSize}"
                                            Width="{Binding WhiteboardCanvasWidth}"
                                            Height="{Binding WhiteboardCanvasHeight}"
                                            HorizontalAlignment="Left"
@@ -282,7 +323,8 @@
                         </ItemsControl.ItemContainerStyle>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border>
+                                <Border BorderBrush="#4A90D9"
+                                        RenderTransformOrigin="0.5,0.5">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
@@ -295,13 +337,24 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
+                                    <Border.RenderTransform>
+                                        <RotateTransform Angle="{Binding Rotation}" />
+                                    </Border.RenderTransform>
                                     <Image Source="{Binding Image}"
                                            Width="{Binding BaseWidth}"
                                            Height="{Binding BaseHeight}"
-                                           Stretch="Uniform">
-                                        <Image.RenderTransform>
-                                            <RotateTransform Angle="{Binding Rotation}" CenterX="0.5" CenterY="0.5" />
-                                        </Image.RenderTransform>
+                                           Stretch="Fill"
+                                           SnapsToDevicePixels="True">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsInteractiveZooming, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                        <Setter Property="RenderOptions.BitmapScalingMode" Value="LowQuality" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
                                     </Image>
                                 </Border>
                             </DataTemplate>
@@ -309,39 +362,111 @@
                     </ItemsControl>
                 </Canvas>
 
-                <Canvas Panel.ZIndex="20">
+                <Canvas x:Name="CommentLayer" Panel.ZIndex="20">
                     <Border x:Name="CommentHoverPreview"
                             Width="28"
                             Height="28"
                             Visibility="Collapsed"
                             IsHitTestVisible="False"
-                            Background="#DCEBFF"
-                            BorderBrush="#2563EB"
-                            BorderThickness="1"
-                            CornerRadius="14">
-                        <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#2563EB" FontWeight="Bold" />
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="0">
+                        <Viewbox Stretch="Fill">
+                            <Grid Width="24" Height="24">
+                                <Path Fill="{Binding DataContext.ActiveToolSettings.CommentFillBrush, RelativeSource={RelativeSource AncestorType=UserControl}}" Stroke="{Binding DataContext.ActiveToolSettings.CommentMarkerBrush, RelativeSource={RelativeSource AncestorType=UserControl}}" StrokeThickness="1.2" StrokeLineJoin="Round"
+                                      Data="M5,3.5 H19 C20.66,3.5 22,4.84 22,6.5 V14 C22,15.66 20.66,17 19,17 H11 L6.5,20.5 V17 H5 C3.34,17 2,15.66 2,14 V6.5 C2,4.84 3.34,3.5 5,3.5 Z" />
+                                <Ellipse Width="2.4" Height="2.4" Fill="{Binding DataContext.ActiveToolSettings.CommentMarkerBrush, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="6.4,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                <Ellipse Width="2.4" Height="2.4" Fill="{Binding DataContext.ActiveToolSettings.CommentMarkerBrush, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="10.8,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                <Ellipse Width="2.4" Height="2.4" Fill="{Binding DataContext.ActiveToolSettings.CommentMarkerBrush, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="15.2,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            </Grid>
+                        </Viewbox>
                     </Border>
-                    <ItemsControl ItemsSource="{Binding CurrentPageCommentAnnotations}">
+                    <ItemsControl x:Name="CommentAnnotations" ItemsSource="{Binding CurrentPageCommentAnnotations}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemContainerStyle>
                             <Style TargetType="ContentPresenter">
-                                <Setter Property="Canvas.Left" Value="{Binding BaseX}" />
-                                <Setter Property="Canvas.Top" Value="{Binding BaseY}" />
+                                <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                <Setter Property="Canvas.Top" Value="{Binding Y}" />
                             </Style>
                         </ItemsControl.ItemContainerStyle>
                         <ItemsControl.ItemTemplate>
                              <DataTemplate>
                                 <Button Tag="CommentAnnotationRoot"
-                                        Width="28"
-                                        Height="28"
+                                        Width="{Binding DisplayMarkerSize}"
+                                        Height="{Binding DisplayMarkerSize}"
                                         Padding="0"
                                         Background="Transparent"
                                         BorderThickness="0"
                                         Command="{Binding DataContext.OpenCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        CommandParameter="{Binding}">
-                                    <Border Width="24" Height="24" Background="#2563EB" CornerRadius="12">
-                                        <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" />
-                                    </Border>
+                                        CommandParameter="{Binding}"
+                                        ToolTipService.IsEnabled="{Binding ShowHoverPreview}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Placement="MousePoint"
+                                                     Opened="CommentContextMenu_Opened"
+                                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="打开批注"
+                                                      Tag="OpenComment"
+                                                      Command="{Binding DataContext.OpenCommentCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="编辑批注"
+                                                      Tag="EditComment"
+                                                      Command="{Binding DataContext.OpenInlineCommentSettingsCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="复制批注文本"
+                                                      Tag="CopyComment"
+                                                      Command="{Binding DataContext.CopyCommentTextCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}"
+                                                      IsEnabled="{Binding IsTextComment}" />
+                                            <Separator />
+                                            <MenuItem Header="批注设置"
+                                                      Tag="CommentSettings"
+                                                      Command="{Binding DataContext.OpenCommentSettingsCommand, Source={x:Reference Root}}" />
+                                            <MenuItem Header="删除批注"
+                                                      Tag="DeleteComment"
+                                                      Foreground="#B42318"
+                                                      Command="{Binding DataContext.RequestDeleteCommentCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                    <Button.ToolTip>
+                                        <ToolTip IsHitTestVisible="False" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <Border Width="{Binding DisplayCardWidth}"
+                                                    MinHeight="{Binding DisplayCardMinHeight}"
+                                                    Padding="{Binding CardPaddingThickness}"
+                                                    Background="{Binding FillBrush}"
+                                                    BorderBrush="{Binding BorderBrush}"
+                                                    BorderThickness="{Binding BorderThickness}"
+                                                    CornerRadius="{Binding CardCornerRadiusValue}">
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontSize="{Binding DisplayFontSize}"
+                                                           Foreground="{Binding TextBrush}"
+                                                           TextWrapping="Wrap" />
+                                            </Border>
+                                        </ToolTip>
+                                    </Button.ToolTip>
+                                    <Viewbox Stretch="Fill">
+                                        <Grid Width="24" Height="24">
+                                            <Border Margin="1,1,3,4"
+                                                    Padding="{Binding MarkerPaddingThickness}"
+                                                    Background="{Binding MarkerBrush}"
+                                                    BorderBrush="{Binding BorderBrush}"
+                                                    BorderThickness="{Binding BorderThickness}"
+                                                    CornerRadius="{Binding MarkerCornerRadiusValue}">
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center">
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Path Fill="{Binding MarkerBrush}"
+                                                  Stroke="{Binding BorderBrush}"
+                                                  StrokeThickness="{Binding BorderThickness}"
+                                                  StrokeLineJoin="Round"
+                                                  Data="M15,17.5 H20 L16.2,21.3 Z" />
+                                        </Grid>
+                                    </Viewbox>
                                 </Button>
                              </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -350,7 +475,11 @@
 
                 <Canvas x:Name="LassoLayer"
                         Panel.ZIndex="30"
-                        IsHitTestVisible="True">
+                        IsHitTestVisible="False">
+                    <Rectangle x:Name="LassoSelectionBox"
+                               Style="{StaticResource WhiteboardLassoSelectionBoxStyle}" />
+                    <Rectangle x:Name="LassoSelectionBoxAccent"
+                               Style="{StaticResource WhiteboardLassoSelectionBoxAccentStyle}" />
                     <Border x:Name="LassoResizeHandleTopLeft"
                             Style="{StaticResource WhiteboardLassoHandleStyle}"
                             Cursor="SizeNWSE" />
@@ -392,26 +521,47 @@
                               IsHitTestVisible="False" />
                 </Canvas>
             </Grid>
+            </Grid>
         </ScrollViewer>
+
+        <!-- 笔尖高亮：屏幕空间覆盖层（世界之外）。不参与白板滚动/缩放，
+             也不会被拖拽平移的位图缓存一起光栅化。 -->
+        <Canvas x:Name="TipHighlightLayer"
+                IsHitTestVisible="False"
+                ClipToBounds="True"
+                Panel.ZIndex="35" />
+
+        <!-- Inline comment editor. Deliberately placed outside the zoomed "World" grid so
+             the panel keeps a constant screen size and every click lands inside it. -->
+        <Grid x:Name="CommentInlineSettingsLayer"
+              Panel.ZIndex="40"
+              Visibility="Collapsed">
+            <Border Background="Transparent"
+                    MouseLeftButtonDown="CommentInlineSettingsBackdrop_MouseLeftButtonDown" />
+            <controls:CommentInlineSettingsPopover x:Name="CommentInlineSettingsControl"
+                                                   HorizontalAlignment="Left"
+                                                   VerticalAlignment="Top"
+                                                   Focusable="True" />
+        </Grid>
 
         <Border HorizontalAlignment="Left" VerticalAlignment="Top"
                 Margin="18" Padding="14,9" CornerRadius="14"
-                Background="#EFFFFFFF" BorderBrush="#CCD6E1" BorderThickness="2">
+                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2">
             <StackPanel Orientation="Horizontal">
                 <Ellipse Width="8" Height="8" Fill="#C94A4A" Margin="0,0,9,0" />
-                <TextBlock Text="无限白板" FontWeight="SemiBold" Foreground="#253142" />
+                <TextBlock Text="无限白板" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                 <Button Content="背景与样式"
                         ToolTip="选择背景颜色和样式"
                         Style="{StaticResource AppearanceTriggerButton}"
                         Command="{Binding ToggleWhiteboardAppearancePickerCommand}" />
-                <TextBlock Text="  ·  拖动/中键/空格平移  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放"
-                           Foreground="#697587" Margin="8,0,0,0" />
+                <TextBlock Text="  ·  拖动/空格平移  ·  中键套索  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放"
+                           Foreground="{DynamicResource AppMutedTextBrush}" Margin="8,0,0,0" />
             </StackPanel>
         </Border>
 
         <Border HorizontalAlignment="Left" VerticalAlignment="Top"
                 Margin="18,70,0,0" Width="356" Padding="16" CornerRadius="16"
-                Background="#FCFFFFFF" BorderBrush="#C9D5E1" BorderThickness="1"
+                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
                 motion:UiMotion.AnimateWhenVisible="True"
                 Panel.ZIndex="100">
             <Border.Style>
@@ -426,14 +576,14 @@
             </Border.Style>
             <StackPanel>
                 <Grid Margin="0,0,0,12">
-                    <TextBlock Text="背景与样式" FontSize="16" FontWeight="SemiBold" Foreground="#253142" />
+                    <TextBlock Text="背景与样式" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
                     <Button Content="×" HorizontalAlignment="Right" VerticalAlignment="Center"
                             Width="26" Height="24" Padding="0" FontSize="18"
                             Background="Transparent" BorderThickness="0"
                             ToolTip="关闭"
                             Command="{Binding ToggleWhiteboardAppearancePickerCommand}" />
                 </Grid>
-                <TextBlock Text="背景颜色" Foreground="#607084" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                <TextBlock Text="背景颜色" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
                     <Button Style="{StaticResource AppearanceColorButton}" Background="#F9FAFC"
                             ToolTip="雾白" Command="{Binding SetWhiteboardBackgroundColorCommand}" CommandParameter="#F9FAFC" />
@@ -444,21 +594,21 @@
                     <Button Style="{StaticResource AppearanceColorButton}" Background="#F4F0FA"
                             ToolTip="淡紫" Command="{Binding SetWhiteboardBackgroundColorCommand}" CommandParameter="#F4F0FA" />
                 </StackPanel>
-                <TextBlock Text="画布样式" Foreground="#607084" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
+                <TextBlock Text="画布样式" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,7" />
                 <WrapPanel>
                     <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.Blank}"><TextBlock Text="空白" /></Button>
                     <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.Dots}"><TextBlock Text="点阵" /></Button>
                     <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.Grid}"><TextBlock Text="网格" /></Button>
-                    <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.NarrowRuled}"><StackPanel><TextBlock Text="窄单行" /><TextBlock Text="紧凑书写" FontSize="10" Foreground="#758396" /></StackPanel></Button>
-                    <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.WideRuled}"><StackPanel><TextBlock Text="宽单行" /><TextBlock Text="舒展笔记" FontSize="10" Foreground="#758396" /></StackPanel></Button>
+                    <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.NarrowRuled}"><StackPanel><TextBlock Text="窄单行" /><TextBlock Text="紧凑书写" FontSize="10" Foreground="{DynamicResource AppSubtleTextBrush}" /></StackPanel></Button>
+                    <Button Style="{StaticResource AppearanceOptionButton}" Command="{Binding SetWhiteboardPatternCommand}" CommandParameter="{x:Static models:WhiteboardBackgroundPattern.WideRuled}"><StackPanel><TextBlock Text="宽单行" /><TextBlock Text="舒展笔记" FontSize="10" Foreground="{DynamicResource AppSubtleTextBrush}" /></StackPanel></Button>
                 </WrapPanel>
-                <TextBlock Text="选择会立即应用，并在保存白板时一并写入文件。" Margin="0,4,0,0" Foreground="#77869A" FontSize="11" TextWrapping="Wrap" />
+                <TextBlock Text="选择会立即应用，并在保存白板时一并写入文件。" Margin="0,4,0,0" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
 
         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
                 Margin="18" Padding="8" CornerRadius="16"
-                Background="#F2FFFFFF" BorderBrush="#CCD6E1" BorderThickness="2">
+                Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2">
             <StackPanel Orientation="Horizontal">
                 <Button Content="−" Width="36" Height="32" Command="{Binding ZoomOutCommand}" />
                 <TextBlock Text="{Binding WhiteboardZoomDisplay}" Width="62"

@@ -1,5 +1,5 @@
 param(
-    [string]$PublishDir = "..\src\InkboardPdfStudio\bin\Release\net10.0-windows10.0.19041.0\publish",
+    [string]$PublishDir = "..\artifacts\publish",
     [string]$OutputFile = ".\HarvestedFiles.wxs"
 )
 
@@ -10,11 +10,15 @@ $outputPath = [System.IO.Path]::GetFullPath((Join-Path $scriptDir $OutputFile))
 $files = Get-ChildItem -Path $publishPath -Recurse -File |
     Where-Object {
         $relative = $_.FullName.Substring($publishPath.Length).TrimStart('\')
-        $relative -notlike 'runtimes\linux-*' -and
-        $relative -notlike 'runtimes\osx*' -and
-        $relative -notlike 'runtimes\win-arm64\*' -and
-        $relative -notlike 'runtimes\win-x86\*' -and
-        $relative -notlike 'x86\*'
+            $relative -notlike 'runtimes\linux-*' -and
+            $relative -notlike 'runtimes\osx*' -and
+            $relative -notlike 'runtimes\win-arm64\*' -and
+            $relative -notlike 'runtimes\win-x86\*' -and
+            $relative -notlike 'x86\*' -and
+            $_.Name -notlike '*.old' -and
+            $_.Name -notlike 'inkboard-*.log' -and
+            $_.Name -notlike '*.inkboard'
+
     } |
     Sort-Object FullName
 

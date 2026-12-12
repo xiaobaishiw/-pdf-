@@ -7,6 +7,10 @@ namespace InkboardPdfStudio.ViewModels;
 
 public sealed class ImageAnnotationViewModel : ObservableObject
 {
+    private double _baseX;
+    private double _baseY;
+    private double _baseWidth;
+    private double _baseHeight;
     private double _displayX;
     private double _displayY;
     private double _displayWidth;
@@ -29,13 +33,31 @@ public sealed class ImageAnnotationViewModel : ObservableObject
 
     public int PageNumber { get; }
 
-    public double BaseX { get; private set; }
+    // Base* 被白板模板直接绑定为画布定位/尺寸；必须带变更通知，
+    // 否则拖动/缩放时只有选框更新、图片本体不动。
+    public double BaseX
+    {
+        get => _baseX;
+        private set => SetProperty(ref _baseX, value);
+    }
 
-    public double BaseY { get; private set; }
+    public double BaseY
+    {
+        get => _baseY;
+        private set => SetProperty(ref _baseY, value);
+    }
 
-    public double BaseWidth { get; private set; }
+    public double BaseWidth
+    {
+        get => _baseWidth;
+        private set => SetProperty(ref _baseWidth, value);
+    }
 
-    public double BaseHeight { get; private set; }
+    public double BaseHeight
+    {
+        get => _baseHeight;
+        private set => SetProperty(ref _baseHeight, value);
+    }
 
     public string ImageId { get; }
 

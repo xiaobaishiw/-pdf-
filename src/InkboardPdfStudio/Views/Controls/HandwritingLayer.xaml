@@ -17,8 +17,6 @@
                    PreviewMouseLeftButtonDown="InkSurface_PreviewMouseLeftButtonDown"
                    PreviewMouseMove="InkSurface_PreviewMouseMove"
                    PreviewMouseLeftButtonUp="InkSurface_PreviewMouseLeftButtonUp"
-                   MouseEnter="InkSurface_MouseEnter"
-                   MouseLeave="InkSurface_MouseLeave"
                    PreviewStylusDown="InkSurface_PreviewStylusDown"
                    PreviewStylusMove="InkSurface_PreviewStylusMove"
                    PreviewStylusUp="InkSurface_PreviewStylusUp"
@@ -26,11 +24,6 @@
                    PreviewTouchMove="InkSurface_PreviewTouchMove"
                    PreviewTouchUp="InkSurface_PreviewTouchUp"
                    StrokeCollected="InkSurface_StrokeCollected" />
-        <InkCanvas x:Name="PredictionOverlay"
-                   Panel.ZIndex="5"
-                   Background="Transparent"
-                   IsHitTestVisible="False"
-                   ClipToBounds="True" />
         <Canvas x:Name="LassoOverlay"
                 Panel.ZIndex="10"
                 IsHitTestVisible="False"
@@ -42,17 +35,39 @@
                       Fill="Transparent"
                       Visibility="Collapsed" />
         </Canvas>
+        <Canvas x:Name="HoldToShapePreviewOverlay"
+                Panel.ZIndex="15"
+                IsHitTestVisible="False"
+                ClipToBounds="True">
+            <Polyline x:Name="HoldToShapePreview"
+                      Stroke="#CC2563EB"
+                      StrokeThickness="2"
+                      Fill="Transparent"
+                      Visibility="Collapsed" />
+        </Canvas>
         <Canvas x:Name="TipHighlightOverlay"
                 Panel.ZIndex="20"
                 IsHitTestVisible="False"
                 ClipToBounds="True">
-            <Ellipse x:Name="TipHighlightRing"
-                     Width="20"
-                     Height="20"
-                     Fill="Transparent"
-                     StrokeThickness="1.5"
-                     Opacity="0"
-                     Visibility="Collapsed" />
+            <!-- 单个视觉根：定位与淡入淡出作用于整组，环/笔尖圆点按模式切换子元素。 -->
+            <Grid x:Name="TipHighlightVisual"
+                  Width="20"
+                  Height="20"
+                  RenderTransformOrigin="0,0"
+                  Opacity="0"
+                  Visibility="Collapsed">
+                <Ellipse x:Name="TipHighlightRing"
+                         Fill="Transparent"
+                         StrokeThickness="1.5"
+                         Visibility="Collapsed" />
+                <!-- 笔尖模式：外层白圈与内层笔色圆同心叠放（不是描边环），
+                     白边就是实心圆点自身的最外层，整体是一个点。 -->
+                <Ellipse x:Name="TipHighlightDotOuter"
+                         Fill="White"
+                         Visibility="Collapsed" />
+                <Ellipse x:Name="TipHighlightDotInner"
+                         Visibility="Collapsed" />
+            </Grid>
         </Canvas>
     </Grid>
 </UserControl>

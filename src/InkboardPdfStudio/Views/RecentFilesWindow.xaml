@@ -9,7 +9,8 @@
         MinHeight="420"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="{DynamicResource AppSoftSurfaceBrush}">
+        Background="{DynamicResource AppSoftSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}">
     <Window.Resources>
         <Style x:Key="RecentModeButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
             <Setter Property="Width" Value="76" />
@@ -37,10 +38,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#F4F6FA" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -68,11 +69,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#F1F5FB" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#AEBFD6" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -276,7 +277,7 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <Grid Margin="0,0,0,14">
-                                            <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="#C9D8EC" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
+                                             <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
                                             <TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                             </Border>
                                             <TextBlock Text="最近打开" HorizontalAlignment="Right" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" VerticalAlignment="Center" />

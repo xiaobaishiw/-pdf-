@@ -7,7 +7,7 @@
 
     <Border HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Background="White"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
             CornerRadius="20"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="3"
@@ -48,9 +48,9 @@
                 <!-- Current page copy -->
                 <Button x:Name="BtnCurrentPage" Click="BtnCurrentPage_Click" Cursor="Hand"
                         Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="#D9E0E8" BorderThickness="2" Background="White">
+                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
                         <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="#F3F6FB">
+                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSoftSurfaceBrush}">
                                 <Image Source="{Binding CurrentPageThumbnail}" Stretch="Uniform" />
                             </Border>
                             <TextBlock Text="&#x5F53;&#x524D;&#x9875;" FontSize="9" HorizontalAlignment="Center"
@@ -62,9 +62,9 @@
                 <!-- Blank page -->
                 <Button x:Name="BtnBlankPage" Click="BtnBlankPage_Click" Cursor="Hand"
                         Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="#D9E0E8" BorderThickness="2" Background="White">
+                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
                         <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="White" BorderBrush="#E6EAF0" BorderThickness="1" />
+                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" />
                             <TextBlock Text="&#x7A7A;&#x767D;&#x9875;" FontSize="9" HorizontalAlignment="Center"
                                        Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
                         </StackPanel>
@@ -74,7 +74,7 @@
                 <!-- Narrow ruled -->
                 <Button x:Name="BtnNarrowRuled" Click="BtnNarrowRuled_Click" Cursor="Hand"
                         Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="#D9E0E8" BorderThickness="2" Background="White">
+                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
                         <StackPanel VerticalAlignment="Center">
                             <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="White" BorderBrush="#E6EAF0" BorderThickness="1">
                                 <StackPanel VerticalAlignment="Center" Margin="8,4">
@@ -95,9 +95,9 @@
                 <!-- Wide ruled -->
                 <Button x:Name="BtnWideRuled" Click="BtnWideRuled_Click" Cursor="Hand"
                         Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="#D9E0E8" BorderThickness="2" Background="White">
+                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSurfaceBrush}">
                         <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="White" BorderBrush="#E6EAF0" BorderThickness="1">
+                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
                                 <StackPanel VerticalAlignment="Center" Margin="8,8">
                                     <Border Height="1" Background="#D0D0D8" Margin="0,0,0,12" />
                                     <Border Height="1" Background="#D0D0D8" Margin="0,0,0,12" />
@@ -113,9 +113,9 @@
                 <!-- From file (+) -->
                 <Button x:Name="BtnFromFile" Click="BtnFromFile_Click" Cursor="Hand"
                         Background="Transparent" BorderThickness="0" Padding="0">
-                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="#D9E0E8" BorderThickness="2" Background="#F3F6FB">
+                    <Border Width="80" Height="110" CornerRadius="8" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="2" Background="{DynamicResource AppSoftSurfaceBrush}">
                         <StackPanel VerticalAlignment="Center">
-                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="#EEF2F7">
+                            <Border Height="80" CornerRadius="4" Margin="6,6,6,0" Background="{DynamicResource AppHoverBrush}">
                                 <TextBlock Text="&#x2B;"
                                            FontSize="32"
                                            FontWeight="Light"

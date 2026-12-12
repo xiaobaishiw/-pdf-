@@ -13,7 +13,10 @@ public static class HandwritingDocumentStateTests
         SerializeRoundTrip_ShouldPreserveAllStrokeData();
         SerializeRoundTrip_ShouldPreserveShapeAnnotations();
         SerializeRoundTrip_ShouldPreserveCommentAndLayerMetadata();
+        SerializeRoundTrip_ShouldPreserveCommentBoundaryRadius();
         InkCodec_ShouldRoundTripPressureAndDrawingAttributes();
+        StrokeCollectionConverter_ShouldPreserveEveryPointAndPressure();
+        PageState_ShouldKeepSerializedInkCountsInSync();
     }
 
     private static void SerializeRoundTrip_ShouldPreserveAllStrokeData()
@@ -124,7 +127,20 @@ public static class HandwritingDocumentStateTests
                     2.5,
                     "comment-1",
                     CommentAnnotationKind.Layer,
-                    "layer-1"),
+                    "layer-1",
+                    Colors.DarkGreen,
+                    Colors.DarkOrange,
+                    Colors.LightYellow,
+                    Colors.DarkSlateGray,
+                    480,
+                    180,
+                    18,
+                    8,
+                    16,
+                    false,
+                    44,
+                    10,
+                    5),
             },
             Layers: new[]
             {
@@ -138,12 +154,46 @@ public static class HandwritingDocumentStateTests
         TestAssert.Equal("comment-1", restored.Comments![0].Id);
         TestAssert.Equal(CommentAnnotationKind.Layer, restored.Comments[0].Kind);
         TestAssert.Equal("layer-1", restored.Comments[0].LayerId);
+        TestAssert.Equal(Colors.DarkGreen, restored.Comments[0].MarkerColor);
+        TestAssert.Equal(Colors.DarkOrange, restored.Comments[0].CardBorderColor);
+        TestAssert.Equal(Colors.LightYellow, restored.Comments[0].CardFillColor);
+        TestAssert.Equal(Colors.DarkSlateGray, restored.Comments[0].TextColor);
+        TestAssert.Equal(480d, restored.Comments[0].CardWidth);
+        TestAssert.Equal(180d, restored.Comments[0].CardMinHeight);
+        TestAssert.Equal(18d, restored.Comments[0].CardPadding);
+        TestAssert.Equal(8d, restored.Comments[0].CardCornerRadius);
+        TestAssert.Equal(16d, restored.Comments[0].FontSize);
+        TestAssert.True(restored.Comments[0].ShowHoverPreview == false);
+        TestAssert.Equal(44d, restored.Comments[0].MarkerSize);
+        TestAssert.Equal(10d, restored.Comments[0].MarkerCornerRadius);
+        TestAssert.Equal(5d, restored.Comments[0].MarkerPadding);
         TestAssert.Equal(1, restored.Layers?.Count ?? 0);
         TestAssert.Equal("Review layer", restored.Layers![0].Name);
         TestAssert.Equal(1.5, restored.Layers[0].ViewportZoom);
         TestAssert.Equal(18d, restored.Layers[0].ViewportOffsetX);
         TestAssert.Equal(24d, restored.Layers[0].ViewportOffsetY);
         TestAssert.Equal(2, restored.Layers[0].CurrentPageNumber);
+    }
+
+    private static void SerializeRoundTrip_ShouldPreserveCommentBoundaryRadius()
+    {
+        var original = new HandwritingDocumentState(
+            "C:\\docs\\sample.pdf",
+            Array.Empty<HandwritingPageState>(),
+            new[]
+            {
+                new HandwritingCommentState(1, 42, 58, "tight", BoundaryRadius: 130),
+                new HandwritingCommentState(1, 420, 580, "legacy"),
+            });
+
+        var restored = HandwritingDocumentStateSerializer.Deserialize(
+            HandwritingDocumentStateSerializer.Serialize(original));
+
+        TestAssert.Equal(2, restored.Comments?.Count ?? 0);
+        TestAssert.Equal(130d, restored.Comments![0].BoundaryRadius ?? -1);
+        TestAssert.True(
+            restored.Comments[1].BoundaryRadius is null,
+            "旧数据缺省时必须保持 null（运行时回退默认 22）。");
     }
 
     private static void InkCodec_ShouldRoundTripPressureAndDrawingAttributes()
@@ -189,5 +239,57 @@ public static class HandwritingDocumentStateTests
         TestAssert.Equal(StylusTip.Ellipse, restored[0].DrawingAttributes.StylusTip);
         TestAssert.True(restored[0].DrawingAttributes.IsHighlighter);
         TestAssert.True(!restored[0].DrawingAttributes.IgnorePressure);
+    }
+
+    private static void StrokeCollectionConverter_ShouldPreserveEveryPointAndPressure()
+    {
+        var sourcePoints = new StylusPointCollection
+        {
+            new StylusPoint(10, 20, 0.08f),
+            new StylusPoint(10.9, 20.6, 0.22f),
+            new StylusPoint(11.8, 21.1, 0.48f),
+            new StylusPoint(12.5, 21.9, 0.91f),
+            new StylusPoint(13.2, 23.1, 0.35f),
+            new StylusPoint(14.6, 24.4, 0.77f),
+        };
+        var source = new Stroke(sourcePoints);
+
+        var converted = HandwritingStrokeCollectionConverter.Convert(
+            new StrokeCollection { source },
+            pageNumber: 3);
+
+        TestAssert.Equal(1, converted.Count);
+        TestAssert.Equal(sourcePoints.Count, converted[0].Points.Count);
+        for (var index = 0; index < sourcePoints.Count; index++)
+        {
+            TestAssert.True(Math.Abs(sourcePoints[index].X - converted[0].Points[index].X) < 0.001);
+            TestAssert.True(Math.Abs(sourcePoints[index].Y - converted[0].Points[index].Y) < 0.001);
+            TestAssert.True(Math.Abs(sourcePoints[index].PressureFactor - converted[0].Points[index].Pressure) < 0.001);
+        }
+    }
+
+    private static void PageState_ShouldKeepSerializedInkCountsInSync()
+    {
+        var source = new StrokeCollection
+        {
+            new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(20, 30, 0.15f),
+                new StylusPoint(21, 31, 0.85f),
+            }),
+        };
+        var points = HandwritingStrokeCollectionConverter.Convert(source, pageNumber: 1);
+        var page = new HandwritingPageState(
+            1,
+            points,
+            680,
+            470,
+            HandwritingInkCodec.Encode(source),
+            source.Count,
+            source.Sum(stroke => stroke.StylusPoints.Count));
+
+        TestAssert.Equal(1, page.SerializedInkStrokeCount);
+        TestAssert.Equal(2, page.SerializedInkPointCount);
+        TestAssert.Equal(2, page.Strokes[0].Points.Count);
     }
 }

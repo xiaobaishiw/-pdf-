@@ -11,7 +11,7 @@
 
     <Border HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            Background="White"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
             CornerRadius="20"
             BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="3"
@@ -84,9 +84,9 @@
                             <DataTemplate>
                                 <Border x:Name="ThumbCard"
                                         CornerRadius="10"
-                                        BorderBrush="#D9E0E8"
+                                        BorderBrush="{DynamicResource AppBorderBrush}"
                                         BorderThickness="2"
-                                        Background="White"
+                                        Background="{DynamicResource AppSurfaceBrush}"
                                         Padding="6"
                                         motion:UiMotion.AnimateOnHover="True"
                                         Cursor="Hand"
@@ -101,7 +101,7 @@
                                         </ContextMenu>
                                     </Border.ContextMenu>
                                     <StackPanel>
-                                        <Border CornerRadius="6" Background="#F3F6FB" Height="100" Margin="0,0,0,4">
+                                        <Border CornerRadius="6" Background="{DynamicResource AppSoftSurfaceBrush}" Height="100" Margin="0,0,0,4">
                                             <Image Source="{Binding PreviewImage}" Stretch="Uniform" />
                                         </Border>
                                         <TextBlock Text="{Binding PageNumber, StringFormat='{}{0}'}"
@@ -116,7 +116,7 @@
                 </ScrollViewer>
             </DockPanel>
 
-            <Border Background="#CCFFFFFF"
+            <Border Background="{DynamicResource AppOverlayLightBrush}"
                     CornerRadius="16"
                     motion:UiMotion.AnimateWhenVisible="True"
                     Visibility="{Binding IsPageOperationInProgress, Converter={StaticResource BooleanToVisibilityConverter}}">

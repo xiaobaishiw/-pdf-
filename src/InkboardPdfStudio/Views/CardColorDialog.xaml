@@ -2,20 +2,21 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="设置卡片背景色"
-        Width="430"
+        Width="520"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#EEF2F6">
+        Background="{DynamicResource AppSoftSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}">
     <Window.Resources>
         <Style x:Key="DialogButton" TargetType="Button">
-            <Setter Property="Padding" Value="18,8" />
-            <Setter Property="MinWidth" Value="92" />
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="MinWidth" Value="88" />
             <Setter Property="Margin" Value="8,0,0,0" />
         </Style>
         <Style x:Key="ColorSwatchButton" TargetType="Button">
-            <Setter Property="Width" Value="76" />
-            <Setter Property="Height" Value="64" />
+            <Setter Property="Width" Value="100" />
+            <Setter Property="Height" Value="62" />
             <Setter Property="Margin" Value="5" />
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -26,16 +27,16 @@
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="12"
+                                CornerRadius="10"
                                 Padding="8">
-                            <StackPanel>
+                            <StackPanel VerticalAlignment="Center">
                                 <ContentPresenter HorizontalAlignment="Center" />
                                 <TextBlock Text="{TemplateBinding Tag}"
                                            ToolTip="{TemplateBinding Tag}"
                                            FontSize="10"
-                                           Margin="0,6,0,0"
+                                           Margin="0,5,0,0"
                                            HorizontalAlignment="Center"
-                                           Foreground="#556275"
+                                           Foreground="{DynamicResource AppMutedTextBrush}"
                                            TextTrimming="CharacterEllipsis"
                                            TextWrapping="NoWrap" />
                             </StackPanel>
@@ -44,35 +45,66 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="TextColorButtonStyle" TargetType="Button" BasedOn="{StaticResource ColorSwatchButton}">
+            <Setter Property="Height" Value="58" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
     </Window.Resources>
 
-    <Border Margin="18" Padding="20" Background="White" BorderBrush="#D5DEE8" BorderThickness="1" CornerRadius="16">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <StackPanel>
-                <TextBlock x:Name="HeadingText" FontSize="20" FontWeight="SemiBold" Foreground="#1D2938" MaxWidth="350" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                <TextBlock x:Name="DescriptionText" Margin="0,5,0,0" Foreground="#637083" MaxWidth="350" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-            </StackPanel>
+    <Border Margin="18" Padding="20" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="16">
+        <StackPanel>
+            <TextBlock x:Name="HeadingText" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" MaxWidth="440" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            <TextBlock x:Name="DescriptionText" Margin="0,5,0,0" Foreground="{DynamicResource AppMutedTextBrush}" MaxWidth="440" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
 
-            <UniformGrid x:Name="PalettePanel" Grid.Row="1" Columns="4" Margin="-5,18,-5,4">
-                <Button Content="默认" Tag="#FFFFFF" Background="#FFFFFF" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="蓝色" Tag="#DCEBFF" Background="#DCEBFF" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="紫色" Tag="#EDE2FF" Background="#EDE2FF" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="绿色" Tag="#DDF4E5" Background="#DDF4E5" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="橙色" Tag="#FFEAD4" Background="#FFEAD4" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="粉色" Tag="#FFE0EA" Background="#FFE0EA" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="黄色" Tag="#FFF4C2" Background="#FFF4C2" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
-                <Button Content="灰色" Tag="#E7EBF0" Background="#E7EBF0" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+            <!-- 浅色卡片调色盘 -->
+            <TextBlock Text="浅色卡片" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,16,0,4" />
+            <UniformGrid x:Name="PalettePanel" Columns="4" Margin="-5,0,-5,0">
+                <Button Content="默认" Tag="#E9EEF5" Background="#E9EEF5" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#F0EBE3" Background="#F0EBE3" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#E6F0EA" Background="#E6F0EA" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#EFEAF4" Background="#EFEAF4" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#F4EAEA" Background="#F4EAEA" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#F2F0E6" Background="#F2F0E6" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#E8EDF3" Background="#E8EDF3" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#FFFFFF" Background="#FFFFFF" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
             </UniformGrid>
 
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                <Button Content="取消" IsCancel="True" Style="{StaticResource DialogButton}" />
-                <Button x:Name="ConfirmButton" Content="应用" IsDefault="True" Click="ConfirmButton_Click" Style="{StaticResource DialogButton}" Background="#1F3E62" Foreground="White" BorderThickness="0" />
+            <!-- 深色卡片调色盘：配白字（文字自动适配） -->
+            <TextBlock Text="深色卡片" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,12,0,4" />
+            <UniformGrid x:Name="DarkPalettePanel" Columns="4" Margin="-5,0,-5,0">
+                <Button Tag="#202733" Background="#202733" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#273140" Background="#273140" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#1B2330" Background="#1B2330" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#314155" Background="#314155" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#3B2F4A" Background="#3B2F4A" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#2F4438" Background="#2F4438" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#4A3728" Background="#4A3728" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+                <Button Tag="#3A2E33" Background="#3A2E33" Style="{StaticResource ColorSwatchButton}" Click="ColorButton_Click" />
+            </UniformGrid>
+
+            <!-- 文字颜色（仅文件夹卡显示；自动=亮底黑字、暗底白字） -->
+            <StackPanel x:Name="TextColorSection">
+                <TextBlock Text="文字颜色（自动：亮底黑字、暗底白字）" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,12,0,4" />
+                <UniformGrid x:Name="TextColorPanel" Columns="5" Margin="-5,0,-5,0">
+                    <Button Content="Aa" Tag="AUTO" Style="{StaticResource TextColorButtonStyle}"
+                            Foreground="{DynamicResource AppMutedTextBrush}" Click="TextColorButton_Click" />
+                    <Button Content="Aa" Tag="#18212F" Style="{StaticResource TextColorButtonStyle}"
+                            Foreground="#18212F" Background="#E8EDF3" Click="TextColorButton_Click" />
+                    <Button Content="Aa" Tag="#FFFFFF" Style="{StaticResource TextColorButtonStyle}"
+                            Foreground="#FFFFFF" Background="#273140" Click="TextColorButton_Click" />
+                    <Button Content="Aa" Tag="#253142" Style="{StaticResource TextColorButtonStyle}"
+                            Foreground="#253142" Background="#F0EBE3" Click="TextColorButton_Click" />
+                    <Button Content="Aa" Tag="#B42318" Style="{StaticResource TextColorButtonStyle}"
+                            Foreground="#B42318" Background="#F4EAEA" Click="TextColorButton_Click" />
+                </UniformGrid>
             </StackPanel>
-        </Grid>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button Content="取消" IsCancel="True" Style="{StaticResource DialogButton}" />
+                <Button x:Name="ConfirmButton" Content="应用" IsDefault="True" Click="ConfirmButton_Click" Style="{StaticResource DialogButton}" Background="{DynamicResource AppInkBrush}" Foreground="White" BorderThickness="0" />
+            </StackPanel>
+        </StackPanel>
     </Border>
 </Window>

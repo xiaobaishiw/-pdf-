@@ -140,6 +140,13 @@ public sealed class HomeViewModel : ObservableObject
         RefreshLibrary();
     }
 
+    public string CreateChildFolderAndReturn(string? parentPath, string name)
+    {
+        var newFolderPath = _libraryService.CreateFolder(parentPath, name);
+        RefreshLibrary();
+        return newFolderPath;
+    }
+
     public void RenameFolder(FolderCardItem folder, string newName)
     {
         ArgumentNullException.ThrowIfNull(folder);
@@ -167,12 +174,39 @@ public sealed class HomeViewModel : ObservableObject
         return _libraryService.GetMoveTargets(folder.FilePath);
     }
 
-    public void MoveFolder(FolderCardItem folder, FolderMoveTargetItem target)
+    public string GetCurrentBreadcrumb()
+    {
+        if (Breadcrumbs.Count == 0)
+        {
+            return "根目录";
+        }
+
+        return string.Join(" / ", Breadcrumbs.Select(b => b.Title));
+    }
+
+    /// <summary>设置文件夹卡片文字色；null/空 = 回到按背景亮度自动适配（亮底黑字）。</summary>
+    public void SetFolderTextColor(FolderCardItem folder, string? colorHex)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        _libraryService.SetFolderTextColor(folder.FilePath, colorHex);
+        RefreshLibrary();
+    }
+
+    public void MoveFolder(FolderCardItem folder, FolderMoveTargetItem target, bool navigateToTarget = false)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(target);
         _libraryService.MoveFolder(folder.FilePath, target.FolderPath);
-        RefreshLibrary();
+        
+        if (navigateToTarget && !target.IsRoot)
+        {
+            // 导航到目标文件夹
+            NavigateToFolder(target.FolderPath);
+        }
+        else
+        {
+            RefreshLibrary();
+        }
     }
 
     public void DeleteEmptyFolder(FolderCardItem folder)
@@ -203,13 +237,23 @@ public sealed class HomeViewModel : ObservableObject
         return renamedPath;
     }
 
-    public string MoveDocument(DocumentCardItem document, FolderMoveTargetItem target)
+    public string MoveDocument(DocumentCardItem document, FolderMoveTargetItem target, bool navigateToTarget = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(target);
         var movedPath = _libraryService.MoveDocument(document.FilePath, target.FolderPath);
         _recentDocumentsService.ReplaceDocumentPath(document.FilePath, movedPath, Path.GetFileNameWithoutExtension(movedPath));
-        RefreshLibrary();
+        
+        if (navigateToTarget && !target.IsRoot)
+        {
+            // 导航到目标文件夹
+            NavigateToFolder(target.FolderPath);
+        }
+        else
+        {
+            RefreshLibrary();
+        }
+        
         return movedPath;
     }
 
@@ -233,6 +277,13 @@ public sealed class HomeViewModel : ObservableObject
         RefreshLibrary();
         return importedPath;
     }
+
+    /// <summary>
+    /// 把文档复制到文件库根目录，但不刷新界面。保存遇到只读位置时会在后台线程调用，
+    /// 由调用方在 UI 线程刷新文件库。
+    /// </summary>
+    public string ImportDocumentToLibraryRoot(string sourcePath)
+        => _libraryService.ImportDocument(sourcePath, targetFolderPath: null);
 
     public void RefreshLibrary()
     {

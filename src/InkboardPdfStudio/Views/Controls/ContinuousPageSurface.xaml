@@ -4,23 +4,7 @@
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
              x:Name="Root">
     <UserControl.Resources>
-        <Style x:Key="ContinuousCommentAnnotationCardStyle" TargetType="Border">
-            <Setter Property="Width" Value="220" />
-            <Setter Property="MinHeight" Value="128" />
-            <Setter Property="Padding" Value="12" />
-            <Setter Property="CornerRadius" Value="16" />
-            <Setter Property="Background" Value="{Binding FillBrush}" />
-            <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
-            <Setter Property="BorderThickness" Value="{Binding BorderThickness}" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter Property="Background" Value="{Binding FillBrush}" />
-                    <Setter Property="BorderBrush" Value="{Binding BorderBrush}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <Style x:Key="ContinuousShapeAnnotationCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{Binding FillBrush}" />
             <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
@@ -64,10 +48,27 @@
             <Setter Property="IsHitTestVisible" Value="True" />
         </Style>
 
+        <Style x:Key="ContinuousLassoSelectionBoxStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="#0C2563EB" />
+            <Setter Property="Stroke" Value="#173B8F" />
+            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+
+        <Style x:Key="ContinuousLassoSelectionBoxAccentStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="Transparent" />
+            <Setter Property="Stroke" Value="#60A5FA" />
+            <Setter Property="StrokeThickness" Value="1" />
+            <Setter Property="StrokeDashArray" Value="5,3" />
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+
     </UserControl.Resources>
 
     <Border Background="White"
-            BorderBrush="#E6EAF0"
+            BorderBrush="{DynamicResource PageFrameBrush}"
             BorderThickness="3"
             CornerRadius="12"
             Padding="0"
@@ -87,6 +88,8 @@
               PreviewStylusDown="SurfaceRoot_PreviewStylusDown"
               PreviewStylusMove="SurfaceRoot_PreviewStylusMove"
               PreviewStylusUp="SurfaceRoot_PreviewStylusUp"
+              LostMouseCapture="SurfaceRoot_LostMouseCapture"
+              LostTouchCapture="SurfaceRoot_LostTouchCapture"
               MouseEnter="SurfaceRoot_MouseEnter"
               MouseMove="SurfaceRoot_MouseMove"
               MouseLeave="SurfaceRoot_MouseLeave">
@@ -99,11 +102,6 @@
                 <Image.Style>
                     <Style TargetType="Image">
                         <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsInteractiveScaling}" Value="True">
-                                <Setter Property="RenderOptions.BitmapScalingMode" Value="LowQuality" />
-                            </DataTrigger>
-                        </Style.Triggers>
                     </Style>
                 </Image.Style>
             </Image>
@@ -111,12 +109,16 @@
             <controls:HandwritingLayer x:Name="ContinuousHandwritingSurface"
                                        SelectedTool="{Binding EditorViewModel.SelectedTool, ElementName=Root}"
                                        IsRecognitionModeEnabled="{Binding EditorViewModel.IsRecognitionModeEnabled, ElementName=Root}"
-                                       IsLinePredictionEnabled="{Binding EditorViewModel.ActiveToolSettings.LinePredictionEnabled, ElementName=Root}"
+                                       HoldToShapeEnabled="{Binding EditorViewModel.HoldToShapeEnabled, ElementName=Root}"
+                                       HoldToShapeDwellMilliseconds="{Binding EditorViewModel.HoldToShapeDwellMilliseconds, ElementName=Root}"
                                        IsPenTipHighlightEnabled="{Binding EditorViewModel.IsPenTipHighlightEnabled, ElementName=Root}"
                                        IsTemporaryEraserActive="{Binding EditorViewModel.IsTemporaryEraserActive, ElementName=Root}"
                                        IsTemporarySelectionActive="{Binding EditorViewModel.IsTemporarySelectionActive, ElementName=Root}"
+                                       IsTemporaryLassoActive="{Binding EditorViewModel.IsTemporaryLassoActive, ElementName=Root}"
                                        CurrentDrawingAttributes="{Binding EditorViewModel.CurrentDrawingAttributes, ElementName=Root}"
                                        EraserHitDiameter="{Binding EditorViewModel.EraserHitDiameter, ElementName=Root}"
+                                       TipHighlightMode="{Binding EditorViewModel.PenTipHighlightMode, ElementName=Root}"
+                                       TipHighlightMinimumSize="{Binding EditorViewModel.PenTipMinimumSize, ElementName=Root}"
                                        Strokes="{Binding InkStrokes}"
                                        Width="{Binding LayoutWidth}"
                                        Height="{Binding LayoutHeight}"
@@ -224,8 +226,13 @@
                                         </Style>
                                     </Border.Style>
                                     <Image Source="{Binding Image}"
-                                           Stretch="Uniform"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                           Stretch="Fill">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
                                 </Border>
                                 <Border x:Name="ResizeTL" Width="24" Height="24"
                                         Background="#4A90D9" CornerRadius="4"
@@ -236,7 +243,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -251,7 +258,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -266,7 +273,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -281,7 +288,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -296,7 +303,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -311,7 +318,7 @@
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Visibility" Value="Visible" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -331,13 +338,18 @@
                         Height="28"
                         Visibility="Collapsed"
                         IsHitTestVisible="False"
-                        Background="#DCEBFF"
-                        BorderBrush="#2563EB"
-                        BorderThickness="1"
-                        CornerRadius="14">
-                    <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#2563EB" FontWeight="Bold" />
+                         Background="Transparent"
+                         BorderBrush="Transparent"
+                         BorderThickness="0">
+                     <Grid Width="24" Height="24">
+                         <Path Fill="{Binding EditorViewModel.ActiveToolSettings.CommentFillBrush, ElementName=Root}" Stroke="{Binding EditorViewModel.ActiveToolSettings.CommentMarkerBrush, ElementName=Root}" StrokeThickness="1.2" StrokeLineJoin="Round"
+                               Data="M5,3.5 H19 C20.66,3.5 22,4.84 22,6.5 V14 C22,15.66 20.66,17 19,17 H11 L6.5,20.5 V17 H5 C3.34,17 2,15.66 2,14 V6.5 C2,4.84 3.34,3.5 5,3.5 Z" />
+                         <Ellipse Width="2.4" Height="2.4" Fill="{Binding EditorViewModel.ActiveToolSettings.CommentMarkerBrush, ElementName=Root}" Margin="6.4,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                         <Ellipse Width="2.4" Height="2.4" Fill="{Binding EditorViewModel.ActiveToolSettings.CommentMarkerBrush, ElementName=Root}" Margin="10.8,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                         <Ellipse Width="2.4" Height="2.4" Fill="{Binding EditorViewModel.ActiveToolSettings.CommentMarkerBrush, ElementName=Root}" Margin="15.2,9.2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                     </Grid>
                 </Border>
-                <ItemsControl ItemsSource="{Binding CommentAnnotations}">
+                <ItemsControl x:Name="CommentAnnotations" ItemsSource="{Binding CommentAnnotations}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <Canvas />
@@ -351,18 +363,83 @@
                     </ItemsControl.ItemContainerStyle>
                     <ItemsControl.ItemTemplate>
                          <DataTemplate>
-                            <Button Tag="CommentAnnotationRoot"
-                                    Width="28"
-                                    Height="28"
+                                <Button Tag="CommentAnnotationRoot"
+                                    Width="{Binding DisplayMarkerSize}"
+                                    Height="{Binding DisplayMarkerSize}"
                                     Padding="0"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Command="{Binding EditorViewModel.OpenCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}">
-                                <Border Width="24" Height="24" Background="#2563EB" CornerRadius="12">
-                                    <TextBlock Text="•••" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" />
-                                </Border>
-                            </Button>
+                                        Command="{Binding EditorViewModel.OpenCommentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        ToolTipService.IsEnabled="{Binding ShowHoverPreview}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Placement="MousePoint"
+                                                     Opened="CommentContextMenu_Opened"
+                                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="打开批注"
+                                                      Tag="OpenComment"
+                                                      Command="{Binding DataContext.OpenCommentCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="编辑批注"
+                                                      Tag="EditComment"
+                                                      Command="{Binding DataContext.OpenInlineCommentSettingsCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="复制批注文本"
+                                                      Tag="CopyComment"
+                                                      Command="{Binding DataContext.CopyCommentTextCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}"
+                                                      IsEnabled="{Binding IsTextComment}" />
+                                            <Separator />
+                                            <MenuItem Header="批注设置"
+                                                      Tag="CommentSettings"
+                                                      Command="{Binding DataContext.OpenCommentSettingsCommand, Source={x:Reference Root}}" />
+                                            <MenuItem Header="删除批注"
+                                                      Tag="DeleteComment"
+                                                      Foreground="#B42318"
+                                                      Command="{Binding DataContext.RequestDeleteCommentCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding}" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                    <Button.ToolTip>
+                                        <ToolTip IsHitTestVisible="False" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <Border Width="{Binding DisplayCardWidth}"
+                                                    MinHeight="{Binding DisplayCardMinHeight}"
+                                                    Padding="{Binding CardPaddingThickness}"
+                                                    Background="{Binding FillBrush}"
+                                                    BorderBrush="{Binding BorderBrush}"
+                                                    BorderThickness="{Binding BorderThickness}"
+                                                    CornerRadius="{Binding CardCornerRadiusValue}">
+                                                <TextBlock Text="{Binding Text}"
+                                                           FontSize="{Binding DisplayFontSize}"
+                                                           Foreground="{Binding TextBrush}"
+                                                           TextWrapping="Wrap" />
+                                            </Border>
+                                        </ToolTip>
+                                    </Button.ToolTip>
+                                    <Viewbox Stretch="Fill">
+                                        <Grid Width="24" Height="24">
+                                            <Border Margin="1,1,3,4"
+                                                    Padding="{Binding MarkerPaddingThickness}"
+                                                    Background="{Binding MarkerBrush}"
+                                                    BorderBrush="{Binding BorderBrush}"
+                                                    BorderThickness="{Binding BorderThickness}"
+                                                    CornerRadius="{Binding MarkerCornerRadiusValue}">
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center">
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                    <Ellipse Width="{Binding DisplayMarkerDotSize}" Height="{Binding DisplayMarkerDotSize}" Fill="{Binding TextBrush}" Margin="1,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Path Fill="{Binding MarkerBrush}"
+                                                  Stroke="{Binding BorderBrush}"
+                                                  StrokeThickness="{Binding BorderThickness}"
+                                                  StrokeLineJoin="Round"
+                                                  Data="M15,17.5 H20 L16.2,21.3 Z" />
+                                        </Grid>
+                                    </Viewbox>
+                                </Button>
                          </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -372,6 +449,10 @@
                     ClipToBounds="True"
                     IsHitTestVisible="False"
                     Panel.ZIndex="25">
+                <Rectangle x:Name="LassoSelectionBox"
+                           Style="{StaticResource ContinuousLassoSelectionBoxStyle}" />
+                <Rectangle x:Name="LassoSelectionBoxAccent"
+                           Style="{StaticResource ContinuousLassoSelectionBoxAccentStyle}" />
                 <Border x:Name="LassoResizeHandleTopLeft"
                         Style="{StaticResource ContinuousLassoResizeHandleStyle}"
                         Cursor="SizeNWSE" />
@@ -407,6 +488,19 @@
                 <Polyline x:Name="LassoDraft"
                           Style="{StaticResource ContinuousLassoDraftStyle}" />
             </Canvas>
+
+            <!-- Inline comment editor, kept inside the page surface so it never turns into
+                 an oversized top-level window. -->
+            <Grid x:Name="CommentInlineSettingsLayer"
+                  Panel.ZIndex="40"
+                  Visibility="Collapsed">
+                <Border Background="Transparent"
+                        MouseLeftButtonDown="CommentInlineSettingsBackdrop_MouseLeftButtonDown" />
+                <controls:CommentInlineSettingsPopover x:Name="CommentInlineSettingsControl"
+                                                       HorizontalAlignment="Left"
+                                                       VerticalAlignment="Top"
+                                                       Focusable="True" />
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

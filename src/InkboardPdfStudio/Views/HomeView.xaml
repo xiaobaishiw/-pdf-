@@ -69,6 +69,7 @@
         <Style x:Key="FolderContextMenu" TargetType="ContextMenu">
             <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Padding" Value="4" />
         </Style>
@@ -343,8 +344,8 @@
 
                 <Border Margin="0,0,0,14"
                         Padding="14,11"
-                        Background="#FFF7E8"
-                        BorderBrush="#F1D28F"
+                         Background="{DynamicResource AppDangerSurfaceBrush}"
+                         BorderBrush="{DynamicResource AppBorderStrongBrush}"
                         BorderThickness="1"
                         CornerRadius="10"
                         motion:UiMotion.AnimateWhenVisible="True"
@@ -356,7 +357,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding LibraryErrorMessage}"
-                                   Foreground="#7A4D00"
+                                    Foreground="{DynamicResource AppDangerBrush}"
                                    TextWrapping="Wrap"
                                    VerticalAlignment="Center" />
                         <Button Grid.Column="1"
@@ -427,8 +428,8 @@
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <TextBlock Text="📁" FontSize="28" />
-                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Row="2" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{DynamicResource AppMutedTextBrush}" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding EffectiveTextColorHex}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="{Binding ItemCountLabel}" ToolTip="{Binding ItemCountLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.75" MaxWidth="170" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
                                 </Button>
                                 <Button Content="⋯"
@@ -444,7 +445,7 @@
                                             <MenuItem Header="新建子文件夹" Click="CreateChildFolderMenuItem_Click" />
                                             <MenuItem Header="重命名" Click="RenameFolderMenuItem_Click" />
                                             <MenuItem Header="移动到…" Click="MoveFolderMenuItem_Click" />
-                                            <MenuItem Header="卡片背景色…" Click="FolderCardColorMenuItem_Click" />
+                                            <MenuItem Header="卡片颜色…" Click="FolderCardColorMenuItem_Click" />
                                             <Separator />
                                             <MenuItem Header="在资源管理器中显示" Click="RevealFolderMenuItem_Click" />
                                             <MenuItem Header="删除空文件夹" Click="DeleteFolderMenuItem_Click" />
@@ -473,11 +474,11 @@
                                         CommandParameter="{Binding FilePath}">
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                        <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="#C9D8EC" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
+                                         <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left">
                                             <TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         </Border>
-                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Row="2" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{DynamicResource AppMutedTextBrush}" HorizontalAlignment="Right" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                        <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding EffectiveTextColorHex}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Row="2" Text="{Binding OpenedLabel}" ToolTip="{Binding OpenedLabel}" Foreground="{Binding EffectiveTextColorHex}" Opacity="0.75" HorizontalAlignment="Right" MaxWidth="120" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                     </Grid>
                                 </Button>
                                 <Button Content="&#x22EF;"
@@ -491,7 +492,7 @@
                                         <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
                                                      Style="{StaticResource FolderContextMenu}">
                                             <MenuItem Header="&#x6253;&#x5f00;" Click="OpenDocumentMenuItem_Click" />
-                                            <MenuItem Header="卡片背景色…" Click="DocumentCardColorMenuItem_Click" />
+                                            <MenuItem Header="卡片颜色…" Click="DocumentCardColorMenuItem_Click" />
                                             <MenuItem Header="&#x91cd;&#x547d;&#x540d;" Click="RenameDocumentMenuItem_Click" />
                                             <MenuItem Header="&#x79fb;&#x52a8;&#x5230;" Click="MoveDocumentMenuItem_Click" />
                                             <Separator />
@@ -573,7 +574,7 @@
         </ScrollViewer>
 
         <Grid Grid.RowSpan="2"
-              Background="#660F1724"
+               Background="{DynamicResource AppOverlayBrush}"
               motion:UiMotion.AnimateWhenVisible="True"
               Visibility="Collapsed">
             <Border Width="900"
@@ -658,7 +659,7 @@
                                     <Button Width="264" Height="192" Margin="0,0,16,16" Padding="18" Style="{StaticResource HomeCardButton}" Command="{Binding DataContext.OpenEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding FilePath}">
                                         <Grid>
                                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                            <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="#C9D8EC" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" /></Border>
+                                             <Border Background="{DynamicResource AppSoftBlueBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="9,4" HorizontalAlignment="Left"><TextBlock Text="{Binding Badge}" ToolTip="{Binding Badge}" Foreground="{DynamicResource AppInkBrush}" FontWeight="SemiBold" FontSize="11" MaxWidth="92" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" /></Border>
                                             <TextBlock Grid.Row="1" Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
                                             <Grid Grid.Row="2" Margin="0,14,0,0">
                                                 <TextBlock Text="{Binding FilePath}"

@@ -92,12 +92,15 @@ public partial class LayerEditorOverlay : UserControl
             return;
         }
 
+        var strokes = HandwritingStrokeCollectionConverter.Convert(LayerInkCanvas.Strokes, 1);
         var page = new HandwritingPageState(
             1,
-            Array.Empty<HandwritingStroke>(),
-            680,
-            470,
-            HandwritingInkCodec.Encode(LayerInkCanvas.Strokes));
+            strokes,
+            Layer.CanvasWidth,
+            Layer.CanvasHeight,
+            HandwritingInkCodec.Encode(LayerInkCanvas.Strokes),
+            LayerInkCanvas.Strokes.Count,
+            LayerInkCanvas.Strokes.Sum(stroke => stroke.StylusPoints.Count));
         var content = Layer.Content with
         {
             Pages = new[] { page },

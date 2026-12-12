@@ -4,8 +4,10 @@ using System.Windows.Ink;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkboardPdfStudio.Editor.Core;
+using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Models;
 using InkboardPdfStudio.Services.Documents;
+using InkboardPdfStudio.Services.Input;
 using InkboardPdfStudio.Tests;
 using InkboardPdfStudio.ViewModels;
 
@@ -20,11 +22,13 @@ public static class EditorViewModelTests
         SelectTool_ShouldDriveTouchPanningState();
         DrawingAttributes_ShouldUseRoundHighlighterTipsAndSyncStylusEraserSize();
         TemporarySelection_ShouldOverrideInputOnlyUntilReleased();
+        TemporaryLasso_ShouldOverrideInputOnlyUntilReleased();
         RibbonTabSelection_ShouldDefaultToStart();
         RibbonTabSelection_ShouldChangeWhenSelected();
         ToggleFullscreen_ShouldExposeTriggerState();
         EscapeCommand_ShouldCloseSettingsAndExitFullscreen();
         ToggleThumbnailSidebar_ShouldHideAndRestoreSidebar();
+        LayerSidebar_ShouldReplaceClosedThumbnailSidebar();
         MoveToolbar_ShouldUpdateDockState();
         ToolbarDockState_ShouldBePubliclySettable();
         Constructor_ShouldExposeEmptyStateUntilInitialized();
@@ -39,9 +43,114 @@ public static class EditorViewModelTests
         SelectTextAsync_ShouldReanchorHighlightsWhenPageScaleChanges();
         HasTextAtAsync_ShouldProbeTheNativeTextLayerWithoutChangingSelectionState();
         CommentPlacement_ShouldCreateOnlyAfterClickAndCancelPendingBubbleOnClose();
+        CommentZoom_ShouldKeepTheBubbleOnItsAnchorPoint();
+        CommentZoom_ShouldRefreshBubblesOnPagesThatAreNotCurrent();
+        CommentMarkerSize_ShouldDriveTheInteractionBounds();
+        InlineCommentSettings_ShouldCloseOtherCommentLayers();
+        LassoSelection_ShouldSelectObjectsIntersectingTheBoundary();
+        CommentSettings_ShouldApplyToNewAndExistingComments();
+        CommentBoundaryRadius_ShouldGateNeighbourPlacement();
+        CommentPresets_ShouldSaveApplyAndDelete();
+        WhiteboardThemeMapping_ShouldFlipLightBackgroundInDarkMode();
+        EmbeddedWhiteboard_ShouldUseTheMainWorkspaceAndRestoreThePdfState();
+        MultipleEmbeddedLayers_ShouldKeepEachLayerContentIsolated();
+        CreatingAnotherLayerInsideAChildLayer_ShouldBeRefused();
+        LayerRenaming_ShouldIsolateTargetAndNormalizeName();
         RestoreHandwritingDocumentState_ShouldReplaceLayersInsteadOfAccumulatingThem();
        DeleteCurrentPage_ShouldUseTransactionalPdfAndEditableStateRollback();
         DocumentKindSpecificCommands_ShouldStayIsolated();
+        PdfDocuments_ShouldDefaultToContinuousPageMode();
+        PenButtonBindings_ShouldDriveTheEditorActionLookup();
+        HoldToShapeSettings_ShouldDefaultOffAndPersist();
+        ToolThickness_ShouldClampAndPersist();
+    }
+
+    private static void HoldToShapeSettings_ShouldDefaultOffAndPersist()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"hold-to-shape-{Guid.NewGuid():N}.json");
+        try
+        {
+            var first = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            TestAssert.True(!first.HoldToShapeEnabled, "停顿成形 must default to off.");
+            TestAssert.Equal(450, first.HoldToShapeDwellMilliseconds);
+
+            first.HoldToShapeEnabled = true;
+            first.HoldToShapeDwellMilliseconds = 1_000;
+            TestAssert.True(first.HoldToShapeEnabled);
+            TestAssert.Equal(900, first.HoldToShapeDwellMilliseconds);
+
+            var second = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            TestAssert.True(second.HoldToShapeEnabled);
+            TestAssert.Equal(900, second.HoldToShapeDwellMilliseconds);
+
+            second.HoldToShapeDwellMilliseconds = 200;
+            TestAssert.Equal(250, second.HoldToShapeDwellMilliseconds);
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    private static void ToolThickness_ShouldClampAndPersist()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tool-thickness-{Guid.NewGuid():N}.json");
+        try
+        {
+            var first = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            first.SelectTool(EditorToolKind.Pen);
+            var settings = first.ActiveToolSettings!;
+            settings.Thickness = 99;
+            TestAssert.Equal(24d, settings.Thickness);
+            settings.Thickness = 0.01;
+            TestAssert.Equal(0.5d, settings.Thickness);
+            settings.Thickness = 7.25;
+
+            var second = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            second.SelectTool(EditorToolKind.Pen);
+            TestAssert.Equal(7.25d, second.ActiveToolSettings!.Thickness);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private static void PenButtonBindings_ShouldDriveTheEditorActionLookup()
+    {
+        var viewModel = CreateViewModel();
+        var key = PenButtonMapping.BuildStylusButtonKey(Guid.NewGuid(), "Barrel Button 2");
+
+        TestAssert.Equal(
+            PenButtonAction.SelectionGesture,
+            viewModel.ResolvePenButtonAction(key, "Barrel Button 2"),
+            "An unmapped pen button must keep the historical default action.");
+        TestAssert.True(!viewModel.IsPenButtonExplicitlyDisabled(key));
+
+        viewModel.ObservePenButtonInput(key, "Barrel Button 2");
+        // 行身份已统一到物理槽位（pen:side2），同一物理按键的各通道原始键只作别名。
+        var button = viewModel.PenSettings.Buttons.Single(candidate =>
+            candidate.Key == PenButtonMapping.GetCanonicalButtonId(key, "Barrel Button 2"));
+        TestAssert.True(button.IsDetected, "A reported pen button must appear in the settings list.");
+        TestAssert.Equal("笔侧键 2（上）", button.FriendlyName);
+
+        button.Action = PenButtonAction.Undo;
+        TestAssert.Equal(PenButtonAction.Undo, viewModel.ResolvePenButtonAction(key, "Barrel Button 2"));
+        TestAssert.True(viewModel.IsPenButtonCustomized(key));
+
+        button.Action = PenButtonAction.None;
+        TestAssert.True(
+            viewModel.IsPenButtonExplicitlyDisabled(key),
+            "Choosing 无操作 must be recorded so the input layer can swallow the button.");
+
+        viewModel.OpenPenSettings();
+        TestAssert.True(viewModel.IsPenSettingsOpen, "The pen settings panel must open from the settings popover entry.");
+        TestAssert.True(!viewModel.IsSettingsOpen, "Opening the pen settings must close the tool settings popover.");
+        viewModel.ClosePenSettings();
+        TestAssert.True(!viewModel.IsPenSettingsOpen);
     }
 
     private static void ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool()
@@ -123,7 +232,6 @@ public static class EditorViewModelTests
 
         viewModel.SelectTool(EditorToolKind.Pen);
         viewModel.ActiveToolSettings!.Thickness = 7;
-        viewModel.ActiveToolSettings.TemporaryEraserSyncsTipSize = false;
 
         TestAssert.Equal(7d, viewModel.GetTemporaryEraserHitDiameter() ?? 0);
 
@@ -153,6 +261,25 @@ public static class EditorViewModelTests
         viewModel.EndTemporarySelection();
 
         TestAssert.True(!viewModel.IsTemporarySelectionActive);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.InputTool);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.DisplayedTool);
+    }
+
+    private static void TemporaryLasso_ShouldOverrideInputOnlyUntilReleased()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.SelectTool(EditorToolKind.Pen);
+
+        viewModel.BeginTemporaryLasso();
+
+        TestAssert.True(viewModel.IsTemporaryLassoActive);
+        TestAssert.Equal(EditorToolKind.Pen, viewModel.SelectedTool);
+        TestAssert.Equal(EditorToolKind.Lasso, viewModel.InputTool);
+        TestAssert.Equal(EditorToolKind.Lasso, viewModel.DisplayedTool);
+
+        viewModel.EndTemporaryLasso();
+
+        TestAssert.True(!viewModel.IsTemporaryLassoActive);
         TestAssert.Equal(EditorToolKind.Pen, viewModel.InputTool);
         TestAssert.Equal(EditorToolKind.Pen, viewModel.DisplayedTool);
     }
@@ -209,6 +336,480 @@ public static class EditorViewModelTests
         viewModel.CreateTextComment();
         TestAssert.True(ReferenceEquals(opened, viewModel.ActiveComment));
         TestAssert.True(viewModel.IsCommentEditorOpen);
+    }
+
+    private static void CommentZoom_ShouldKeepTheBubbleOnItsAnchorPoint()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var comment = viewModel.AddCommentAnnotation(new Point(60, 60));
+        TestAssert.True(comment is not null);
+
+        var scaleBefore = viewModel.PageScale;
+        viewModel.ZoomInCommand.Execute(null);
+        var scaleAfter = viewModel.PageScale;
+        TestAssert.True(scaleAfter > scaleBefore, "Zooming in should increase the page scale.");
+
+        var ratio = scaleAfter / scaleBefore;
+        AssertClose(60 * ratio, comment!.X + (comment.DisplayMarkerSize / 2), "The bubble should stay centered on its anchor point.");
+        AssertClose(60 * ratio, comment.Y + (comment.DisplayMarkerSize / 2), "The bubble should stay centered on its anchor point.");
+        AssertClose(
+            CommentAnnotationViewModel.DefaultMarkerSize * scaleAfter,
+            comment.DisplayMarkerSize,
+            "The bubble is document sized and should grow with the page scale.");
+    }
+
+    private static void CommentZoom_ShouldRefreshBubblesOnPagesThatAreNotCurrent()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.SelectPage(2);
+        var comment = viewModel.AddCommentAnnotation(new Point(60, 60));
+        TestAssert.True(comment is not null);
+        viewModel.SelectPage(1);
+
+        var scaleBefore = viewModel.PageScale;
+        viewModel.ZoomInCommand.Execute(null);
+        var scaleAfter = viewModel.PageScale;
+        TestAssert.True(scaleAfter > scaleBefore, "Zooming in should increase the page scale.");
+
+        // Continuous page mode renders every page at once, so a page that is not current
+        // must still follow the shared display scale.
+        var ratio = scaleAfter / scaleBefore;
+        AssertClose(60 * ratio, comment!.X + (comment.DisplayMarkerSize / 2), "Off-screen page bubbles should follow the zoom.");
+        AssertClose(60 * ratio, comment.Y + (comment.DisplayMarkerSize / 2), "Off-screen page bubbles should follow the zoom.");
+    }
+
+    private static void CommentMarkerSize_ShouldDriveTheInteractionBounds()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var comment = viewModel.AddCommentAnnotation(new Point(60, 60));
+        TestAssert.True(comment is not null);
+        comment!.MarkerSize = 56;
+        comment.IsSelected = true;
+
+        var bounds = viewModel.GetSelectedAnnotationBounds();
+        AssertClose(60 - (comment.DisplayMarkerSize / 2), bounds.X, "The interaction box should follow the bubble size.");
+        AssertClose(comment.DisplayMarkerSize, bounds.Width, "The interaction box should follow the bubble size.");
+        TestAssert.True(
+            viewModel.IsAnnotationAt(new Point(60 + (comment.DisplayMarkerSize / 2) - 2, 60)),
+            "Hit testing should follow the bubble size instead of a fixed marker size.");
+    }
+
+    private static void CommentSettings_ShouldApplyToNewAndExistingComments()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.SelectTool(EditorToolKind.Comment);
+        var settings = viewModel.ActiveToolSettings!;
+        settings.CommentBorderColor = Color.FromRgb(217, 164, 65);
+        settings.CommentFillColor = Color.FromRgb(255, 249, 232);
+        settings.CommentBorderThickness = 3;
+        settings.CommentCardWidth = 480;
+        settings.CommentCardMinHeight = 180;
+        settings.CommentCardPadding = 18;
+        settings.CommentCardCornerRadius = 8;
+        settings.CommentFontSize = 16;
+        settings.CommentShowHoverPreview = false;
+
+        var comment = viewModel.AddCommentAnnotation(new Point(80, 80));
+
+        TestAssert.True(comment is not null);
+        TestAssert.Equal(settings.Color, comment!.MarkerColor);
+        TestAssert.Equal(settings.CommentBorderColor, comment.BorderColor);
+        TestAssert.Equal(settings.CommentFillColor, comment.FillColor);
+        TestAssert.Equal(settings.CommentBorderThickness, comment.BorderThickness);
+        TestAssert.Equal(settings.CommentCardWidth, comment.CardWidth);
+        TestAssert.Equal(settings.CommentCardMinHeight, comment.CardMinHeight);
+        TestAssert.Equal(settings.CommentCardPadding, comment.CardPadding);
+        TestAssert.Equal(settings.CommentCardCornerRadius, comment.CardCornerRadius);
+        TestAssert.Equal(settings.CommentFontSize, comment.FontSize);
+        TestAssert.True(!comment.ShowHoverPreview);
+        TestAssert.True(!viewModel.IsCommentHoverPreviewEnabled);
+
+        settings.CommentFillColor = Color.FromRgb(238, 247, 244);
+        settings.CommentCardWidth = 520;
+
+        TestAssert.Equal(settings.CommentFillColor, comment.FillColor);
+        TestAssert.Equal(settings.CommentCardWidth, comment.CardWidth);
+
+        viewModel.ResetCommentSettingsCommand.Execute(null);
+        TestAssert.Equal(Color.FromRgb(247, 250, 252), settings.CommentFillColor);
+        TestAssert.Equal(390d, settings.CommentCardWidth);
+        TestAssert.True(settings.CommentShowHoverPreview);
+    }
+
+    private static void CommentBoundaryRadius_ShouldGateNeighbourPlacement()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+        viewModel.SelectTool(EditorToolKind.Comment);
+
+        var settings = viewModel.ActiveToolSettings!;
+        settings.CommentMarkerSize = 28;
+        settings.CommentBoundaryRadius = 30;
+
+        var first = viewModel.AddCommentAnnotation(new Point(40, 40));
+        TestAssert.True(first is not null);
+        AssertClose(30, first!.BoundaryRadius, "A new comment should inherit the default boundary radius.");
+
+        // 避让区半径 = (图标尺寸/2 + 避让半径) * PageScale，这里取区内的点。
+        var scale = viewModel.PageScale;
+        var near = new Point(40, 40 + ((14 + 30) * scale * 0.5));
+        TestAssert.True(
+            viewModel.AddCommentAnnotation(near) is null,
+            "半径范围内必须拒绝第二条注释。");
+
+        first.BoundaryRadius = 0;
+        var second = viewModel.AddCommentAnnotation(near);
+        TestAssert.True(second is not null, "把半径调小后，同一位置应可放置。");
+        AssertClose(30, second!.BoundaryRadius, "新注释仍应继承工具默认避让半径。");
+
+        second.BoundaryRadius = 0;
+        first.BoundaryRadius = 30;
+        var far = new Point(40, 40 + ((14 + 30) * scale * 1.3));
+        TestAssert.True(viewModel.AddCommentAnnotation(far) is not null, "半径范围外应可放置第二条注释。");
+    }
+
+    private static void CommentPresets_ShouldSaveApplyAndDelete()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"comment-presets-{Guid.NewGuid():N}.json");
+        try
+        {
+            var viewModel = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+            viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+            viewModel.SelectTool(EditorToolKind.Comment);
+
+            var comment = viewModel.AddCommentAnnotation(new Point(40, 40));
+            TestAssert.True(comment is not null);
+            comment!.MarkerSize = 48;
+            comment.BoundaryRadius = 90;
+            comment.MarkerColor = Color.FromRgb(10, 20, 30);
+            comment.IsSelected = true;
+
+            viewModel.CommentPresetName = "会议红";
+            viewModel.SaveCommentPreset();
+            TestAssert.Equal(1, viewModel.CommentPresets.Count);
+            TestAssert.True(viewModel.SelectedCommentPreset is not null);
+
+            comment.MarkerSize = 20;
+            comment.BoundaryRadius = 5;
+            comment.MarkerColor = Color.FromRgb(1, 1, 1);
+
+            viewModel.ApplyPresetToCurrentComment = true;
+            viewModel.ApplyCommentPreset();
+            AssertClose(48, comment.MarkerSize, "应用预设应恢复图标尺寸。");
+            AssertClose(90, comment.BoundaryRadius, "应用预设应恢复避让半径。");
+            TestAssert.Equal((byte)10, comment.MarkerColor.R);
+            TestAssert.Equal((byte)20, comment.MarkerColor.G);
+            TestAssert.Equal((byte)30, comment.MarkerColor.B);
+
+            var defaults = viewModel.ActiveToolSettings!;
+            AssertClose(48, defaults.CommentMarkerSize, "应用预设应写入新注释默认图标尺寸。");
+            AssertClose(90, defaults.CommentBoundaryRadius, "应用预设应写入新注释默认避让半径。");
+            TestAssert.Equal((byte)10, defaults.Red);
+            TestAssert.Equal((byte)20, defaults.Green);
+            TestAssert.Equal((byte)30, defaults.Blue);
+
+            // 不勾选“同时应用到当前批注”时只更新默认。
+            comment.MarkerSize = 20;
+            viewModel.ApplyPresetToCurrentComment = false;
+            viewModel.ApplyCommentPreset();
+            AssertClose(20, comment.MarkerSize, "未勾选时预设不应改动当前批注。");
+            AssertClose(48, defaults.CommentMarkerSize, "预设仍应写入新注释默认。");
+
+            // 同名覆盖而不是追加：以当前批注设定（此刻图标尺寸为 20）覆盖旧预设。
+            viewModel.CommentPresetName = "会议红";
+            viewModel.SaveCommentPreset();
+            TestAssert.Equal(1, viewModel.CommentPresets.Count);
+            AssertClose(20, viewModel.CommentPresets[0].MarkerSize, "同名保存应以当前设定覆盖旧预设。");
+
+            // 工具默认与预设列表持久化往返。
+            var reloaded = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            TestAssert.Equal(1, reloaded.CommentPresets.Count);
+            AssertClose(20, reloaded.CommentPresets[0].MarkerSize, "预设图标尺寸应随设置持久化。");
+            AssertClose(90, reloaded.CommentPresets[0].BoundaryRadius, "预设避让半径应随设置持久化。");
+            reloaded.SelectTool(EditorToolKind.Comment);
+            AssertClose(48, reloaded.ActiveToolSettings!.CommentMarkerSize, "工具默认图标尺寸应随设置持久化。");
+            AssertClose(90, reloaded.ActiveToolSettings.CommentBoundaryRadius, "工具默认避让半径应随设置持久化。");
+
+            reloaded.SelectedCommentPreset = reloaded.CommentPresets[0];
+            reloaded.DeleteCommentPreset();
+            TestAssert.Equal(0, reloaded.CommentPresets.Count);
+            TestAssert.True(reloaded.SelectedCommentPreset is null);
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    private static void WhiteboardThemeMapping_ShouldFlipLightBackgroundInDarkMode()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+
+        try
+        {
+            ThemeDisplayColor.IsDarkOverride = true;
+
+            // 产品策略：颜色翻转只作用于白板文档。示例文档是 PDF——白纸页保持
+            // 文档本色，背景不翻黑、黑色字迹不翻白（翻白会在白纸上“消失”）。
+            TestAssert.Equal("#FFF9FAFC", viewModel.EffectiveWhiteboardBackgroundColor, "PDF 场景不得翻转白板背景。");
+            TestAssert.True(!viewModel.IsWhiteboardDarkSurface, "PDF 不是可翻转的深色书写表面。");
+
+            // 白板文档：默认背景 #F9FAFC（浅色）：暗色下显示为纯黑，且判定为深色表面。
+            var directory = Path.Combine(Path.GetTempPath(), $"inkboard-theme-{Guid.NewGuid():N}");
+            var path = Path.Combine(directory, "canvas.inkboard");
+            try
+            {
+                new WhiteboardDocumentService().Create(path);
+                viewModel.OpenDocument(path);
+                TestAssert.Equal("#FF000000", viewModel.EffectiveWhiteboardBackgroundColor, "暗色下浅色白板背景应显示纯黑。");
+                TestAssert.True(viewModel.IsWhiteboardDarkSurface, "翻黑后的白板应判定为深色表面（黑色字迹翻白的开关）。");
+
+                // 存储值不动（显示层翻转）。
+                TestAssert.Equal("#F9FAFC", viewModel.WhiteboardBackgroundColor, "存储的背景色不能被主题改动。");
+
+                ThemeDisplayColor.IsDarkOverride = false;
+                TestAssert.Equal("#FFF9FAFC", viewModel.EffectiveWhiteboardBackgroundColor, "浅色主题下背景恢复原色。");
+                TestAssert.True(!viewModel.IsWhiteboardDarkSurface, "浅色白板不是深色表面。");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+        }
+        finally
+        {
+            ThemeDisplayColor.IsDarkOverride = null;
+        }
+    }
+
+    private static void InlineCommentSettings_ShouldCloseOtherCommentLayers()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var comment = viewModel.AddCommentAnnotation(new Point(80, 80));
+        TestAssert.True(comment is not null);
+
+        viewModel.CreateTextComment();
+        TestAssert.True(viewModel.IsCommentEditorOpen);
+
+        viewModel.OpenInlineCommentSettings(comment);
+
+        TestAssert.True(viewModel.IsInlineCommentSettingsOpen);
+        TestAssert.True(!viewModel.IsCommentActionOpen);
+        TestAssert.True(!viewModel.IsCommentEditorOpen);
+        TestAssert.True(!viewModel.IsCommentSettingsOpen);
+        TestAssert.True(!viewModel.IsSettingsOpen);
+        TestAssert.True(!viewModel.IsDeleteConfirmationOpen);
+
+        viewModel.CloseInlineCommentSettings();
+
+        TestAssert.True(!viewModel.IsInlineCommentSettingsOpen);
+        TestAssert.True(viewModel.ActiveComment is null);
+
+        comment!.CardWidth = double.NaN;
+        comment.FontSize = double.PositiveInfinity;
+        TestAssert.Equal(390d, comment.CardWidth);
+        TestAssert.Equal(14d, comment.FontSize);
+    }
+
+    private static void LassoSelection_ShouldSelectObjectsIntersectingTheBoundary()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var shape = viewModel.AddShapeAnnotation(new Rect(40, 40, 30, 30));
+        TestAssert.True(shape is not null);
+
+        var selectedCount = viewModel.ApplyLassoSelection(new[]
+        {
+            new Point(30, 50),
+            new Point(45, 50),
+            new Point(45, 65),
+            new Point(30, 65),
+        });
+
+        TestAssert.Equal(1, selectedCount);
+        TestAssert.True(shape!.IsSelected);
+    }
+
+    private static void EmbeddedWhiteboard_ShouldUseTheMainWorkspaceAndRestoreThePdfState()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+        var originalPage = viewModel.CurrentPageNumber;
+
+        var comment = viewModel.AddCommentAnnotation(new Point(90, 90));
+        TestAssert.True(comment is not null);
+        viewModel.LayerNameDraft = "嵌入白板";
+        viewModel.LayerCreationCanvasWidth = 1_200;
+        viewModel.LayerCreationCanvasHeight = 900;
+        viewModel.CreateLayerCommand.Execute(null);
+
+        TestAssert.True(viewModel.IsEmbeddedWhiteboardDocument);
+        TestAssert.True(viewModel.IsWhiteboardDocument);
+        TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+        TestAssert.Equal(1_200d, viewModel.WhiteboardCanvasWidth);
+        TestAssert.Equal(900d, viewModel.WhiteboardCanvasHeight);
+
+        var previewBeforeEdit = viewModel.DocumentLayers[0].PreviewImage;
+        viewModel.MarkCurrentPageInkEdited();
+        // 预览不再逐笔刷新（避免大图层每笔做全量缩略图），
+        // 退出/切换图层时提交并重建。
+        TestAssert.True(viewModel.DocumentLayers[0].PreviewImage is not null);
+
+        viewModel.SetWhiteboardViewport(1.75, 620, 410, markDirty: false);
+        viewModel.CloseLayerEditor();
+        TestAssert.True(!ReferenceEquals(previewBeforeEdit, viewModel.DocumentLayers[0].PreviewImage));
+
+        TestAssert.True(!viewModel.IsEmbeddedWhiteboardDocument);
+        TestAssert.True(viewModel.IsPdfDocument);
+        TestAssert.Equal(originalPage, viewModel.CurrentPageNumber);
+        TestAssert.Equal(1.75d, viewModel.DocumentLayers[0].ViewportZoom);
+        TestAssert.Equal(620d, viewModel.DocumentLayers[0].ViewportOffsetX);
+        TestAssert.Equal(410d, viewModel.DocumentLayers[0].ViewportOffsetY);
+        TestAssert.True(string.Equals(comment?.LayerId, viewModel.DocumentLayers[0].Id, StringComparison.Ordinal));
+    }
+
+    private static void MultipleEmbeddedLayers_ShouldKeepEachLayerContentIsolated()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.AddCommentAnnotation(new Point(90, 90));
+        viewModel.LayerNameDraft = "图层一";
+        viewModel.CreateLayerCommand.Execute(null);
+        var firstLayer = viewModel.DocumentLayers[0];
+        viewModel.CloseLayerEditor();
+
+        viewModel.AddCommentAnnotation(new Point(300, 300));
+        viewModel.LayerNameDraft = "图层二";
+        viewModel.CreateLayerCommand.Execute(null);
+        var secondLayer = viewModel.DocumentLayers[1];
+        viewModel.CloseLayerEditor();
+        TestAssert.True(ReferenceEquals(firstLayer, viewModel.DocumentLayers[0]));
+        TestAssert.True(ReferenceEquals(secondLayer, viewModel.DocumentLayers[1]));
+
+        viewModel.OpenLayer(firstLayer);
+        TestAssert.Equal(0, viewModel.CurrentPageCommentAnnotations.Count);
+        var firstLayerComment = viewModel.AddCommentAnnotation(new Point(150, 150));
+        TestAssert.True(firstLayerComment is not null);
+        viewModel.CreateTextComment();
+        viewModel.ActiveComment!.Text = "图层一内容";
+        viewModel.CloseLayerEditor();
+
+        viewModel.OpenLayer(secondLayer);
+        TestAssert.Equal(0, viewModel.CurrentPageCommentAnnotations.Count);
+        var secondLayerComment = viewModel.AddCommentAnnotation(new Point(450, 450));
+        TestAssert.True(secondLayerComment is not null);
+        viewModel.CreateTextComment();
+        viewModel.ActiveComment!.Text = "图层二内容";
+        viewModel.CloseLayerEditor();
+
+        TestAssert.Equal(1, firstLayer.Content.Comments?.Count ?? 0);
+        TestAssert.Equal("图层一内容", firstLayer.Content.Comments![0].Text);
+        TestAssert.Equal(1, secondLayer.Content.Comments?.Count ?? 0);
+        TestAssert.Equal("图层二内容", secondLayer.Content.Comments![0].Text);
+    }
+    private static void CreatingAnotherLayerInsideAChildLayer_ShouldBeRefused()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.AddCommentAnnotation(new Point(90, 90));
+        viewModel.LayerNameDraft = "外层一";
+        viewModel.CreateLayerCommand.Execute(null);
+        var firstLayer = viewModel.DocumentLayers[0];
+
+        var firstLayerComment = viewModel.AddCommentAnnotation(new Point(150, 150));
+        TestAssert.True(firstLayerComment is not null);
+        viewModel.CreateTextComment();
+        viewModel.ActiveComment!.Text = "外层一内容";
+
+        // Whiteboard comments cannot be nested inside a child layer: the request is refused
+        // and the layer being edited keeps its own content.
+        viewModel.AddCommentAnnotation(new Point(450, 450));
+        viewModel.LayerNameDraft = "外层二";
+        viewModel.CreateLayerCommand.Execute(null);
+
+        TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+        TestAssert.True(!viewModel.IsLayerNameOpen, "The layer name step must not open inside a child layer.");
+        TestAssert.True(!viewModel.CanCreateCommentLayer, "A child layer must not offer whiteboard comments.");
+        TestAssert.True(firstLayer.IsActive, "The layer being edited stays active when nesting is refused.");
+
+        viewModel.CancelCommentAction();
+        TestAssert.True(viewModel.IsEmbeddedWhiteboardDocument, "Cancelling the bubble must keep the child layer open.");
+        TestAssert.Equal(1, viewModel.CurrentPageCommentAnnotations.Count);
+        TestAssert.Equal("外层一内容", viewModel.CurrentPageCommentAnnotations[0].Text);
+        viewModel.CloseLayerEditor();
+
+        TestAssert.Equal(1, firstLayer.Content.Comments?.Count ?? 0);
+        TestAssert.Equal("外层一内容", firstLayer.Content.Comments![0].Text);
+    }
+
+    private static void LayerRenaming_ShouldIsolateTargetAndNormalizeName()
+    {
+        var viewModel = CreateViewModel();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.AddCommentAnnotation(new Point(90, 90));
+        viewModel.LayerNameDraft = "图层一";
+        viewModel.CreateLayerCommand.Execute(null);
+        var firstLayer = viewModel.DocumentLayers[0];
+        viewModel.CloseLayerEditor();
+
+        viewModel.AddCommentAnnotation(new Point(300, 300));
+        viewModel.LayerNameDraft = "图层二";
+        viewModel.CreateLayerCommand.Execute(null);
+        var secondLayer = viewModel.DocumentLayers[1];
+        viewModel.CloseLayerEditor();
+
+        viewModel.BeginRenameLayerCommand.Execute(firstLayer);
+
+        TestAssert.True(firstLayer.IsRenaming);
+        TestAssert.True(!secondLayer.IsRenaming);
+
+        firstLayer.Name = "  新名称  ";
+        viewModel.CommitRenameLayerCommand.Execute(firstLayer);
+
+        TestAssert.Equal("新名称", firstLayer.Name);
+        TestAssert.True(!firstLayer.IsRenaming);
+        TestAssert.True(!secondLayer.IsRenaming);
+        TestAssert.True(viewModel.HasUnsavedChanges);
+
+        viewModel.BeginRenameLayerCommand.Execute(secondLayer);
+        secondLayer.Name = "   ";
+        viewModel.CommitRenameLayerCommand.Execute(secondLayer);
+
+        TestAssert.Equal("未命名图层", secondLayer.Name);
+        TestAssert.True(!secondLayer.IsRenaming);
     }
 
     private static void RestoreHandwritingDocumentState_ShouldReplaceLayersInsteadOfAccumulatingThem()
@@ -290,6 +891,25 @@ public static class EditorViewModelTests
 
         viewModel.ToggleThumbnailSidebar();
         TestAssert.True(viewModel.IsThumbnailSidebarVisible);
+    }
+
+    private static void LayerSidebar_ShouldReplaceClosedThumbnailSidebar()
+    {
+        var viewModel = CreateViewModel();
+
+        TestAssert.True(!viewModel.IsLayerSidebarVisible);
+
+        viewModel.ToggleThumbnailSidebar();
+
+        TestAssert.True(!viewModel.IsThumbnailSidebarVisible);
+        TestAssert.True(viewModel.IsLayerSidebarVisible);
+        TestAssert.True(viewModel.IsLayerSidebarReplacementActive);
+
+        viewModel.CloseLayerPanel();
+
+        TestAssert.True(viewModel.IsThumbnailSidebarVisible);
+        TestAssert.True(!viewModel.IsLayerSidebarVisible);
+        TestAssert.True(!viewModel.IsLayerSidebarReplacementActive);
     }
 
     private static void MoveToolbar_ShouldUpdateDockState()
@@ -572,6 +1192,18 @@ public static class EditorViewModelTests
         TestAssert.Equal(0, viewModel.SelectedTextHighlights.Count);
     }
 
+    private static void PdfDocuments_ShouldDefaultToContinuousPageMode()
+    {
+        var viewModel = CreateViewModel();
+        TestAssert.True(
+            viewModel.IsContinuousPageMode,
+            "PDF documents should start in continuous page mode.");
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        TestAssert.True(viewModel.IsContinuousPageMode);
+        TestAssert.Equal(4, viewModel.ContinuousPages.Count);
+    }
+
     private static void DocumentKindSpecificCommands_ShouldStayIsolated()
     {
         var pdfViewModel = CreateViewModel();
@@ -633,8 +1265,25 @@ public static class EditorViewModelTests
         }
     }
 
+    private static void AssertClose(double expected, double actual, string message)
+        => TestAssert.True(
+            Math.Abs(expected - actual) < 0.0001,
+            $"{message} Expected {expected}, got {actual}.");
+
     private static EditorViewModel CreateViewModel()
         => new(new StubPdfDocumentService(), new StubPdfFileDialogService(null), new StubPdfThumbnailService(), new StubPdfPageImageService());
+
+    private static EditorViewModel CreateViewModelWithToolSettingsStore(IToolSettingsStore store)
+        => new(
+            new StubPdfDocumentService(),
+            new StubPdfFileDialogService(null),
+            new StubPdfThumbnailService(),
+            new StubPdfPageImageService(),
+            new StubPdfTextSelectionService(PdfTextSelectionResult.Empty),
+            new WindowsOfflineOcrService(),
+            new StubClipboardService(),
+            new PdfHandwritingPersistenceService(),
+            toolSettingsStore: store);
 
     private sealed class StubPdfDocumentService : IPdfDocumentService
     {

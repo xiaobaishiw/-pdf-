@@ -41,43 +41,40 @@ public partial class AddPageOverlay : UserControl
     private async void BtnCurrentPage_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || Editor is not { HasDocument: true } editor) return;
-        var documentPath = editor.DocumentPath;
         var currentPage = editor.CurrentPageNumber;
+        // 保存可能把文档重定位到文档库副本，插页时再读取当前路径。
         await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.CopyPage(documentPath, currentPage, currentPage));
+            () => editor.PageOperationService.CopyPage(editor.DocumentPath, currentPage, currentPage));
     }
 
     private async void BtnBlankPage_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || Editor is not { HasDocument: true } editor) return;
-        var documentPath = editor.DocumentPath;
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
         await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertBlankPage(documentPath, currentPage, pageWidth, pageHeight));
+            () => editor.PageOperationService.InsertBlankPage(editor.DocumentPath, currentPage, pageWidth, pageHeight));
     }
 
     private async void BtnNarrowRuled_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || Editor is not { HasDocument: true } editor) return;
-        var documentPath = editor.DocumentPath;
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
         await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertLinedPage(documentPath, currentPage, pageWidth, pageHeight, 30));
+            () => editor.PageOperationService.InsertLinedPage(editor.DocumentPath, currentPage, pageWidth, pageHeight, 30));
     }
 
     private async void BtnWideRuled_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy || Editor is not { HasDocument: true } editor) return;
-        var documentPath = editor.DocumentPath;
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
         await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertLinedPage(documentPath, currentPage, pageWidth, pageHeight, 50));
+            () => editor.PageOperationService.InsertLinedPage(editor.DocumentPath, currentPage, pageWidth, pageHeight, 50));
     }
 
     private async void BtnFromFile_Click(object sender, RoutedEventArgs e)
@@ -92,10 +89,9 @@ public partial class AddPageOverlay : UserControl
 
         if (dialog.ShowDialog() != true) return;
 
-        var documentPath = editor.DocumentPath;
         var currentPage = editor.CurrentPageNumber;
         await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertPageFromImage(documentPath, currentPage, dialog.FileName));
+            () => editor.PageOperationService.InsertPageFromImage(editor.DocumentPath, currentPage, dialog.FileName));
     }
 
     private async System.Threading.Tasks.Task InsertAndReload(
@@ -107,7 +103,7 @@ public partial class AddPageOverlay : UserControl
 
         _isBusy = true;
         SetBusyState(true);
-        var documentPath = editor.DocumentPath;
+        var documentPath = string.Empty;
         string? backupPath = null;
         HandwritingDocumentState? originalState = null;
         var mutationStarted = false;
@@ -115,6 +111,8 @@ public partial class AddPageOverlay : UserControl
         try
         {
             editor.SaveDocument();
+            // 保存可能把文档重定位到文档库副本，备份和后续写入都要用保存后的路径。
+            documentPath = editor.DocumentPath;
             originalState = editor.CaptureCurrentHandwritingDocumentState();
             backupPath = CreateBackupPath(documentPath);
             File.Copy(documentPath, backupPath, overwrite: false);

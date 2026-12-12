@@ -67,6 +67,20 @@ public partial class FloatingToolbar : UserControl
             typeof(FloatingToolbar),
             new PropertyMetadata(null));
 
+    public static readonly DependencyProperty InputAnchorPointProperty =
+        DependencyProperty.Register(
+            nameof(InputAnchorPoint),
+            typeof(Point?),
+            typeof(FloatingToolbar),
+            new PropertyMetadata(null, OnLayoutPropertyChanged));
+
+    public static readonly DependencyProperty HasInputAnchorProperty =
+        DependencyProperty.Register(
+            nameof(HasInputAnchor),
+            typeof(bool),
+            typeof(FloatingToolbar),
+            new PropertyMetadata(false, OnLayoutPropertyChanged));
+
     public static readonly DependencyProperty IsCompactDensityProperty =
         DependencyProperty.Register(
             nameof(IsCompactDensity),
@@ -141,6 +155,18 @@ public partial class FloatingToolbar : UserControl
     {
         get => (ICommand?)GetValue(OnOpenSettingsProperty);
         set => SetValue(OnOpenSettingsProperty, value);
+    }
+
+    public Point? InputAnchorPoint
+    {
+        get => (Point?)GetValue(InputAnchorPointProperty);
+        set => SetValue(InputAnchorPointProperty, value);
+    }
+
+    public bool HasInputAnchor
+    {
+        get => (bool)GetValue(HasInputAnchorProperty);
+        set => SetValue(HasInputAnchorProperty, value);
     }
 
     public bool IsCompactDensity
@@ -302,19 +328,46 @@ public partial class FloatingToolbar : UserControl
             _isUpdatingDockState = false;
         }
 
-        if (SettingsPopup is not null)
+        UpdateSettingsPopupPlacement();
+
+    }
+
+    private void UpdateSettingsPopupPlacement()
+    {
+        if (SettingsPopup is null)
         {
-            SettingsPopup.Placement = DockState.Edge switch
-            {
-                ToolbarDockEdge.Left => PlacementMode.Right,
-                ToolbarDockEdge.Right => PlacementMode.Left,
-                ToolbarDockEdge.Top => PlacementMode.Bottom,
-                _ => PlacementMode.Top,
-            };
-            SettingsPopup.HorizontalOffset = DockState.Edge is ToolbarDockEdge.Left ? 10 : DockState.Edge is ToolbarDockEdge.Right ? -10 : 0;
-            SettingsPopup.VerticalOffset = DockState.Edge is ToolbarDockEdge.Top ? 10 : DockState.Edge is ToolbarDockEdge.Bottom ? -10 : 0;
+            return;
         }
 
+        var host = _layoutHost ?? ResolveLayoutHost();
+        if (HasInputAnchor && InputAnchorPoint is Point anchor && host is not null)
+        {
+            // anchor 是物理屏幕坐标；换算为宿主局部 DIP，避免多显示器/高 DPI 偏移。
+            var local = host.PointFromScreen(anchor);
+            if (host.ActualWidth > 40 && host.ActualHeight > 40)
+            {
+                local = new Point(
+                    Math.Clamp(local.X, 0, host.ActualWidth - 40),
+                    Math.Clamp(local.Y, 0, host.ActualHeight - 40));
+            }
+
+            SettingsPopup.PlacementTarget = host;
+            SettingsPopup.Placement = PlacementMode.RelativePoint;
+            SettingsPopup.HorizontalOffset = local.X + 18;
+            SettingsPopup.VerticalOffset = local.Y + 18;
+            return;
+        }
+
+        SettingsPopup.PlacementTarget = Chrome;
+        SettingsPopup.Placement = DockState.Edge switch
+        {
+            ToolbarDockEdge.Left => PlacementMode.Right,
+            ToolbarDockEdge.Right => PlacementMode.Left,
+            ToolbarDockEdge.Top => PlacementMode.Bottom,
+            _ => PlacementMode.Top,
+        };
+        SettingsPopup.HorizontalOffset = DockState.Edge is ToolbarDockEdge.Left ? 10 : DockState.Edge is ToolbarDockEdge.Right ? -10 : 0;
+        SettingsPopup.VerticalOffset = DockState.Edge is ToolbarDockEdge.Top ? 10 : DockState.Edge is ToolbarDockEdge.Bottom ? -10 : 0;
     }
 
     private void UpdateViewportCaps(FrameworkElement host)

@@ -4,6 +4,7 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Reflection;
 using InkboardPdfStudio.Editor.Core;
 using InkboardPdfStudio.Editor.Ink;
 using InkboardPdfStudio.Models;
@@ -21,10 +22,16 @@ public static class EditorViewModelHandwritingTests
         InkStrokes_ShouldKeepBaseCoordinatesWhenPageScaleChanges();
         SaveAndMergeCommands_ShouldInvokeThePersistenceService();
         SaveDocument_ShouldPersistInkStrokesInBasePageCoordinates();
-        SaveDocument_ShouldCommitPendingInkBeforeSerialization();
+        SaveDocument_ShouldPreservePressureStrokePointCount();
+        SaveDocument_ShouldRelocateToAWritableCopyWhenTheOriginalPathIsDenied();
+        SaveDocument_ShouldNotRelocateOnAnUnrelatedIoFailure();
+        SaveDocumentAsync_ShouldRelocateToAWritableCopyWhenTheOriginalPathIsDenied();
+        SaveDocument_ShouldClearTheReadOnlyAttributeAndStayInPlace();
+        SerializedInkRestore_ShouldKeepNativeDrawingAttributes();
         CommentAnnotations_ShouldStayOnTheirPageAndBeSavedWithTheDocumentState();
         ShapeAnnotations_ShouldStayOnTheirPageAndBeSavedWithTheDocumentState();
         LassoSelection_ShouldSelectAnnotationsInsideTheLoop();
+        LassoSelection_ShouldSelectCommentWhenLoopOnlyTouchesBubbleEdge();
         DirectSelection_ShouldSelectToggleAndMoveAnnotations();
         SelectAllAnnotations_ShouldSelectEveryAnnotationOnTheCurrentPage();
         LassoMove_ShouldMoveSelectedAnnotationsInBaseCoordinates();
@@ -33,13 +40,18 @@ public static class EditorViewModelHandwritingTests
         TryCloseDocument_ShouldCancelWhenThePromptRequestsIt();
         WhiteboardCanvas_ShouldGrowFromContentAndClampBlankPanning();
         WhiteboardExpansionRestrictions_ShouldApplyPerDirectionAndUpdateLive();
+        WhiteboardBackgroundOrigin_ShouldFollowEdgeExpansionAndPersist();
         WhiteboardShapeCreation_ShouldUseWorldCoordinatesWithoutExpandingCanvas();
+        WhiteboardComments_ShouldCreateTextAndLayerAnnotationsInWorldCoordinates();
+        EmbeddedLayers_ShouldPersistIndependentInkAndComments();
+        NestedLayerComments_ShouldBeForbiddenInsideAChildLayer();
         WhiteboardRecovery_ShouldRestoreUnsavedInkAndClearAfterSave();
-        WhiteboardRecovery_ShouldCommitPendingInkFromCleanDocument();
         WhiteboardClose_ShouldPromptAndDiscardRecoveryAfterClosing();
-        WhiteboardClose_ShouldCommitAndSavePendingInkBeforeDirtyCheck();
         WhiteboardReopen_ShouldPreserveExactViewportAndSkipScreenInitialization();
         WhiteboardClose_ShouldPersistViewportWithoutContentChanges();
+        WhiteboardCommentBubbles_ShouldBeDocumentSizedAndFollowTheZoom();
+        UnifiedHistory_ShouldUndoAndRedoShapeAndCommentEdits();
+        UnifiedHistory_ShouldKeepContinuousPageCollectionsBoundDuringRestore();
     }
 
     private static void SelectPage_ShouldSwitchTheCurrentHandwritingStrokeCollection()
@@ -61,6 +73,47 @@ public static class EditorViewModelHandwritingTests
         TestAssert.True(!ReferenceEquals(firstPageStrokes, secondPageStrokes));
         TestAssert.True(firstPageStrokes is StrokeCollection);
         TestAssert.True(secondPageStrokes is StrokeCollection);
+    }
+
+    private static void UnifiedHistory_ShouldUndoAndRedoShapeAndCommentEdits()
+    {
+        var viewModel = TestEditorViewModelFactory.Create();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var shape = viewModel.AddShapeAnnotation(new Rect(80, 90, 120, 70));
+        TestAssert.True(shape is not null);
+        TestAssert.True(viewModel.CanUndo);
+        TestAssert.True(viewModel.Undo());
+        TestAssert.Equal(0, viewModel.CurrentPageShapeAnnotations.Count);
+        TestAssert.True(viewModel.Redo());
+        TestAssert.Equal(1, viewModel.CurrentPageShapeAnnotations.Count);
+
+        var comment = viewModel.AddCommentAnnotation(new Point(260, 180));
+        TestAssert.True(comment is not null);
+        comment!.Text = "撤回测试";
+        TestAssert.True(viewModel.Undo());
+        TestAssert.Equal(string.Empty, viewModel.CurrentPageCommentAnnotations[0].Text);
+        TestAssert.True(viewModel.Redo());
+        TestAssert.Equal("撤回测试", viewModel.CurrentPageCommentAnnotations[0].Text);
+    }
+
+    private static void UnifiedHistory_ShouldKeepContinuousPageCollectionsBoundDuringRestore()
+    {
+        var viewModel = TestEditorViewModelFactory.Create();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+        viewModel.SetPageDisplayMode(PageDisplayMode.Continuous);
+
+        var firstPage = viewModel.ContinuousPages[0];
+        viewModel.AddShapeAnnotation(new Rect(120, 130, 80, 60));
+        TestAssert.Equal(1, firstPage.ShapeAnnotations.Count);
+
+        TestAssert.True(viewModel.Undo());
+        TestAssert.Equal(0, firstPage.ShapeAnnotations.Count);
+
+        TestAssert.True(viewModel.Redo());
+        TestAssert.Equal(1, firstPage.ShapeAnnotations.Count);
     }
 
     private static void InkStrokes_ShouldKeepBaseCoordinatesWhenPageScaleChanges()
@@ -150,13 +203,184 @@ public static class EditorViewModelHandwritingTests
         TestAssert.True(Math.Abs(4d - savedStroke.Thickness) < 0.001);
     }
 
-    private static void SaveDocument_ShouldCommitPendingInkBeforeSerialization()
+    private static void SaveDocument_ShouldPreservePressureStrokePointCount()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"inkboard-pending-save-{Guid.NewGuid():N}.inkboard");
-        var whiteboardService = new WhiteboardDocumentService();
+        var persistenceService = new StubHandwritingPersistenceService();
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(),
+            new PdfFileDialogService(),
+            new PdfThumbnailService(),
+            new ScalingPdfPageImageService(),
+            new PdfTextSelectionService(),
+            new WindowsOfflineOcrService(),
+            new ClipboardService(),
+            persistenceService);
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var sourcePoints = new StylusPointCollection
+        {
+            new StylusPoint(100, 120, 0.08f),
+            new StylusPoint(101, 121, 0.22f),
+            new StylusPoint(102, 121.5, 0.48f),
+            new StylusPoint(103, 122.5, 0.91f),
+            new StylusPoint(104.5, 124, 0.35f),
+            new StylusPoint(106, 126, 0.77f),
+        };
+        var stroke = new Stroke(sourcePoints);
+        stroke.DrawingAttributes.Color = Colors.DarkBlue;
+        stroke.DrawingAttributes.Width = 4;
+        stroke.DrawingAttributes.Height = 4;
+        viewModel.CurrentPageInkStrokes.Add(stroke);
+
+        viewModel.SaveDocument();
+
+        var savedPage = persistenceService.CapturedState?.Pages.Single()
+            ?? throw new InvalidOperationException("Expected the pressure stroke to be saved.");
+        var savedStroke = savedPage.Strokes.Single();
+        TestAssert.Equal(sourcePoints.Count, savedStroke.Points.Count);
+        TestAssert.Equal(sourcePoints.Count, savedPage.SerializedInkPointCount);
+        TestAssert.Equal(1, savedPage.SerializedInkStrokeCount);
+        for (var index = 0; index < sourcePoints.Count; index++)
+        {
+            TestAssert.True(Math.Abs(sourcePoints[index].PressureFactor - savedStroke.Points[index].Pressure) < 0.001);
+        }
+    }
+
+    private static void SaveDocument_ShouldRelocateToAWritableCopyWhenTheOriginalPathIsDenied()
+    {
+        var persistenceService = new StubHandwritingPersistenceService
+        {
+            NextSaveFailure = new UnauthorizedAccessException("Access to the path is denied."),
+        };
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(),
+            new PdfFileDialogService(),
+            new PdfThumbnailService(),
+            new PdfPageImageService(),
+            new PdfTextSelectionService(),
+            new WindowsOfflineOcrService(),
+            new ClipboardService(),
+            persistenceService);
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var originalPath = viewModel.DocumentPath;
+        var relocatedPath = Path.Combine(Path.GetTempPath(), $"relocated-{Guid.NewGuid():N}.pdf");
+        string? notifiedPreviousPath = null;
+        string? notifiedCurrentPath = null;
+        var relocateCalls = 0;
+        viewModel.InaccessibleDocumentRelocator = path =>
+        {
+            relocateCalls++;
+            TestAssert.Equal(originalPath, path);
+            return relocatedPath;
+        };
+        viewModel.DocumentRelocatedCallback = (previousPath, currentPath) =>
+        {
+            notifiedPreviousPath = previousPath;
+            notifiedCurrentPath = currentPath;
+        };
+
+        viewModel.SaveDocument();
+
+        TestAssert.Equal(1, relocateCalls);
+        TestAssert.Equal(2, persistenceService.SavedPaths.Count);
+        TestAssert.Equal(originalPath, persistenceService.SavedPaths[0]);
+        TestAssert.Equal(relocatedPath, persistenceService.SavedPaths[1]);
+        TestAssert.Equal(relocatedPath, viewModel.DocumentPath);
+        TestAssert.Equal(Path.GetFileNameWithoutExtension(relocatedPath), viewModel.DocumentTitle);
+        TestAssert.Equal(originalPath, notifiedPreviousPath);
+        TestAssert.Equal(relocatedPath, notifiedCurrentPath);
+        TestAssert.True(!viewModel.HasUnsavedChanges);
+    }
+
+    private static void SaveDocument_ShouldNotRelocateOnAnUnrelatedIoFailure()
+    {
+        var persistenceService = new StubHandwritingPersistenceService
+        {
+            NextSaveFailure = new IOException("The disk is full.", unchecked((int)0x80070070)),
+        };
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(),
+            new PdfFileDialogService(),
+            new PdfThumbnailService(),
+            new PdfPageImageService(),
+            new PdfTextSelectionService(),
+            new WindowsOfflineOcrService(),
+            new ClipboardService(),
+            persistenceService);
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var relocateCalls = 0;
+        viewModel.InaccessibleDocumentRelocator = _ =>
+        {
+            relocateCalls++;
+            return Path.Combine(Path.GetTempPath(), $"relocated-{Guid.NewGuid():N}.pdf");
+        };
+
+        var thrown = false;
         try
         {
-            whiteboardService.Create(path);
+            viewModel.SaveDocument();
+        }
+        catch (IOException)
+        {
+            thrown = true;
+        }
+
+        TestAssert.True(thrown, "A disk-full failure must still surface to the caller.");
+        TestAssert.Equal(0, relocateCalls);
+        TestAssert.Equal(1, persistenceService.SavedPaths.Count);
+    }
+
+    private static void SaveDocumentAsync_ShouldRelocateToAWritableCopyWhenTheOriginalPathIsDenied()
+    {
+        var persistenceService = new StubHandwritingPersistenceService
+        {
+            NextSaveFailure = new UnauthorizedAccessException("Access to the path is denied."),
+        };
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(),
+            new PdfFileDialogService(),
+            new PdfThumbnailService(),
+            new PdfPageImageService(),
+            new PdfTextSelectionService(),
+            new WindowsOfflineOcrService(),
+            new ClipboardService(),
+            persistenceService);
+
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        var originalPath = viewModel.DocumentPath;
+        var relocatedPath = Path.Combine(Path.GetTempPath(), $"relocated-{Guid.NewGuid():N}.pdf");
+        string? notifiedCurrentPath = null;
+        viewModel.InaccessibleDocumentRelocator = _ => relocatedPath;
+        viewModel.DocumentRelocatedCallback = (_, currentPath) => notifiedCurrentPath = currentPath;
+
+        viewModel.SaveDocumentAsync().GetAwaiter().GetResult();
+
+        TestAssert.Equal(2, persistenceService.SavedPaths.Count);
+        TestAssert.Equal(originalPath, persistenceService.SavedPaths[0]);
+        TestAssert.Equal(relocatedPath, persistenceService.SavedPaths[1]);
+        TestAssert.Equal(relocatedPath, viewModel.DocumentPath);
+        TestAssert.Equal(relocatedPath, notifiedCurrentPath);
+    }
+
+    private static void SaveDocument_ShouldClearTheReadOnlyAttributeAndStayInPlace()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"inkboard-readonly-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            new PdfDocumentCreationService().Create(path, new PdfCreationOptions(320, 240, "#FFFFFF", 24));
+            File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+
+            var persistenceService = new PdfHandwritingPersistenceService();
             var viewModel = new EditorViewModel(
                 new PdfDocumentService(),
                 new PdfFileDialogService(),
@@ -165,32 +389,90 @@ public static class EditorViewModelHandwritingTests
                 new PdfTextSelectionService(),
                 new WindowsOfflineOcrService(),
                 new ClipboardService(),
-                new StubHandwritingPersistenceService(),
-                whiteboardDocumentService: whiteboardService);
-            viewModel.OpenDocument(path);
+                persistenceService);
 
-            var callbackCalled = false;
-            viewModel.PendingInkCommitProvider = () =>
+            viewModel.OpenDocument(path);
+            viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+            viewModel.CurrentPageInkStrokes.Add(CreateStroke(20, 30, 40, 60, 4.0));
+
+            var relocateCalls = 0;
+            viewModel.InaccessibleDocumentRelocator = _ =>
             {
-                callbackCalled = true;
-                viewModel.CurrentPageInkStrokes.Add(CreateStroke(8, 12, 64, 24, 3.0));
-                return true;
+                relocateCalls++;
+                return Path.Combine(Path.GetTempPath(), $"relocated-{Guid.NewGuid():N}.pdf");
             };
 
             viewModel.SaveDocument();
 
-            var restored = whiteboardService.Load(path);
-            TestAssert.True(callbackCalled, "SaveDocument should commit an in-progress prediction before serializing.");
-            TestAssert.Equal(1, restored.Content.Pages[0].Strokes.Count);
-            TestAssert.True(!viewModel.HasUnsavedChanges);
+            TestAssert.Equal(0, relocateCalls);
+            TestAssert.Equal(path, viewModel.DocumentPath);
+            TestAssert.True(
+                (File.GetAttributes(path) & FileAttributes.ReadOnly) == 0,
+                "Saving must clear the read-only attribute so the document can stay in place.");
+            var saved = persistenceService.LoadEditableState(path);
+            TestAssert.Equal(1, saved.Pages.Single().Strokes.Count);
         }
         finally
         {
             if (File.Exists(path))
             {
+                File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
                 File.Delete(path);
             }
         }
+    }
+
+    private static void SerializedInkRestore_ShouldKeepNativeDrawingAttributes()
+    {
+        var attributes = new DrawingAttributes
+        {
+            Color = Color.FromArgb(128, 250, 204, 21),
+            Width = 18,
+            Height = 6,
+            FitToCurve = false,
+            IsHighlighter = true,
+            StylusTip = StylusTip.Rectangle,
+            StylusTipTransform = new Matrix(0.8, 0.15, -0.1, 1.1, 0, 0),
+            IgnorePressure = false,
+        };
+        var source = new StrokeCollection
+        {
+            new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(20, 30, 0.12f),
+                new StylusPoint(35, 46, 0.86f),
+            })
+            {
+                DrawingAttributes = attributes,
+            },
+        };
+        var page = new HandwritingPageState(
+            1,
+            HandwritingStrokeCollectionConverter.Convert(source, 1),
+            680,
+            470,
+            HandwritingInkCodec.Encode(source),
+            source.Count,
+            source.Sum(stroke => stroke.StylusPoints.Count));
+
+        var createMethod = typeof(EditorViewModel).GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+            .Single(method => method.Name == "CreateStrokeCollection" &&
+                              method.GetParameters().Length == 1 &&
+                              method.GetParameters()[0].ParameterType == typeof(HandwritingPageState))
+            ?? throw new InvalidOperationException("CreateStrokeCollection was not found.");
+        var restored = (StrokeCollection?)createMethod.Invoke(null, new object?[] { page })
+            ?? throw new InvalidOperationException("Serialized ink was not restored.");
+        var restoredAttributes = restored[0].DrawingAttributes;
+
+        TestAssert.Equal(attributes.Width, restoredAttributes.Width);
+        TestAssert.Equal(attributes.Height, restoredAttributes.Height);
+        TestAssert.Equal(attributes.FitToCurve, restoredAttributes.FitToCurve);
+        TestAssert.Equal(attributes.IsHighlighter, restoredAttributes.IsHighlighter);
+        TestAssert.Equal(attributes.StylusTip, restoredAttributes.StylusTip);
+        TestAssert.Equal(attributes.StylusTipTransform.M11, restoredAttributes.StylusTipTransform.M11);
+        TestAssert.Equal(attributes.StylusTipTransform.M12, restoredAttributes.StylusTipTransform.M12);
+        TestAssert.Equal(attributes.StylusTipTransform.M21, restoredAttributes.StylusTipTransform.M21);
+        TestAssert.Equal(attributes.StylusTipTransform.M22, restoredAttributes.StylusTipTransform.M22);
     }
 
     private static void CommentAnnotations_ShouldStayOnTheirPageAndBeSavedWithTheDocumentState()
@@ -312,6 +594,29 @@ public static class EditorViewModelHandwritingTests
         TestAssert.True(viewModel.CurrentPageShapeAnnotations[0].IsSelected);
     }
 
+    private static void LassoSelection_ShouldSelectCommentWhenLoopOnlyTouchesBubbleEdge()
+    {
+        var viewModel = TestEditorViewModelFactory.Create();
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.SelectTool(EditorToolKind.Comment);
+        var comment = viewModel.AddCommentAnnotation(new Point(120, 84), "Edge selection")!;
+
+        viewModel.SelectTool(EditorToolKind.Lasso);
+        var selectedCount = viewModel.ApplyLassoSelection(
+            new[]
+            {
+                new Point(comment.X + 20, comment.Y - 6),
+                new Point(comment.X + 44, comment.Y - 6),
+                new Point(comment.X + 44, comment.Y + 34),
+                new Point(comment.X + 20, comment.Y + 34),
+            });
+
+        TestAssert.Equal(1, selectedCount);
+        TestAssert.True(comment.IsSelected);
+    }
+
     private static void LassoMove_ShouldMoveSelectedAnnotationsInBaseCoordinates()
     {
         var viewModel = new EditorViewModel(
@@ -360,8 +665,10 @@ public static class EditorViewModelHandwritingTests
         viewModel.ZoomIn();
         viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
 
-        TestAssert.True(Math.Abs((comment.BaseX * viewModel.PageScale) - comment.X) < 0.001);
-        TestAssert.True(Math.Abs((comment.BaseY * viewModel.PageScale) - comment.Y) < 0.001);
+        // Comment bubbles are anchored by their center and keep a constant screen size,
+        // so the rendered top-left corner is offset by half the marker.
+        TestAssert.True(Math.Abs((comment.BaseX * viewModel.PageScale) - (comment.X + (comment.DisplayMarkerSize / 2))) < 0.001);
+        TestAssert.True(Math.Abs((comment.BaseY * viewModel.PageScale) - (comment.Y + (comment.DisplayMarkerSize / 2))) < 0.001);
         TestAssert.True(Math.Abs((shape.BaseX * viewModel.PageScale) - shape.X) < 0.001);
         TestAssert.True(Math.Abs((shape.BaseY * viewModel.PageScale) - shape.Y) < 0.001);
     }
@@ -536,8 +843,15 @@ public static class EditorViewModelHandwritingTests
             var constrained = viewModel.ConstrainWhiteboardViewportCenter(new Point(100_000, 100_000), new Size(1_000, 700));
 
             TestAssert.True(viewModel.WhiteboardCanvasWidth > initialWidth);
-            TestAssert.True(constrained.X <= viewModel.WhiteboardCanvasWidth - 500 + 0.001);
-            TestAssert.True(constrained.Y <= viewModel.WhiteboardCanvasHeight - 350 + 0.001);
+            // 空白平移依旧被钳制在画布附近（不允许跑进无限空白），但允许视口悬出
+            // 画布一个视口范围：这是贴边缩放锚定必需的余量（ConstrainWhiteboardViewportCenter
+            // 的 slack）。若钳回画布内，贴边缩放结束后的视口会被强行拉回、内容表现为
+            // 突然整体移位——即“缩放到阈值后内容移位”的来源。
+            TestAssert.True(constrained.X < 10_000);
+            TestAssert.True(constrained.X <= viewModel.WhiteboardCanvasWidth - 500 + 1_000 + 0.001);
+            TestAssert.True(constrained.X >= 500 - 1_000 - 0.001);
+            TestAssert.True(constrained.Y <= viewModel.WhiteboardCanvasHeight - 350 + 700 + 0.001);
+            TestAssert.True(constrained.Y >= 350 - 700 - 0.001);
         }
         finally
         {
@@ -649,6 +963,91 @@ public static class EditorViewModelHandwritingTests
         }
     }
 
+    private static void WhiteboardBackgroundOrigin_ShouldFollowEdgeExpansionAndPersist()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-background-origin-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "background-origin.inkboard");
+        try
+        {
+            var whiteboardService = new WhiteboardDocumentService();
+            var recoveryService = new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService);
+            whiteboardService.Create(path);
+            var viewModel = CreateWhiteboardViewModel(whiteboardService, recoveryService);
+            viewModel.OpenDocument(path);
+            viewModel.InitializeWhiteboardCanvasForViewport(new Size(1_000, 700));
+
+            TestAssert.Equal(0d, viewModel.WhiteboardBackgroundOriginX);
+            TestAssert.Equal(0d, viewModel.WhiteboardBackgroundOriginY);
+
+            viewModel.GrowWhiteboardToBoundsIfNeeded(new Rect(20, 260, 80, 60));
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, viewModel.WhiteboardBackgroundOriginX);
+            TestAssert.Equal(0d, viewModel.WhiteboardBackgroundOriginY);
+
+            viewModel.GrowWhiteboardToBoundsIfNeeded(new Rect(260, 20, 60, 80));
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, viewModel.WhiteboardBackgroundOriginX);
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, viewModel.WhiteboardBackgroundOriginY);
+
+            viewModel.SaveDocument();
+            var persisted = whiteboardService.Load(path);
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, persisted.BackgroundOriginX);
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, persisted.BackgroundOriginY);
+
+            var reopened = CreateWhiteboardViewModel(whiteboardService, recoveryService);
+            reopened.OpenDocument(path);
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, reopened.WhiteboardBackgroundOriginX);
+            TestAssert.Equal(WhiteboardDocument.ExtensionChunk, reopened.WhiteboardBackgroundOriginY);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    private static void WhiteboardComments_ShouldCreateTextAndLayerAnnotationsInWorldCoordinates()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-comment-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "comment.inkboard");
+        try
+        {
+            var whiteboardService = new WhiteboardDocumentService();
+            whiteboardService.Create(path);
+            var viewModel = CreateWhiteboardViewModel(
+                whiteboardService,
+                new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService));
+            viewModel.OpenDocument(path);
+            viewModel.InitializeWhiteboardCanvasForViewport(new Size(1_000, 700));
+            viewModel.SelectTool(EditorToolKind.Comment);
+
+            var textComment = viewModel.AddCommentAnnotation(new Point(320, 220));
+            TestAssert.True(textComment is not null);
+            viewModel.CreateTextCommentCommand.Execute(null);
+            TestAssert.True(viewModel.IsCommentEditorOpen);
+            viewModel.CloseCommentEditor();
+
+            var layerComment = viewModel.AddCommentAnnotation(new Point(720, 460));
+            TestAssert.True(layerComment is not null);
+            viewModel.LayerNameDraft = "白板子图层";
+            viewModel.CreateLayerCommand.Execute(null);
+
+            TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+            TestAssert.True(viewModel.IsEmbeddedWhiteboardDocument);
+            TestAssert.Equal(viewModel.DocumentLayers[0].Id, layerComment!.LayerId);
+
+            viewModel.SaveDocument();
+            var savedDocument = whiteboardService.Load(path);
+            if (savedDocument is null) throw new InvalidOperationException("Saved whiteboard document could not be reloaded.");
+            if (savedDocument.Content.Layers is null) throw new InvalidOperationException("Saved whiteboard layers could not be reloaded.");
+            TestAssert.Equal(1, savedDocument.Content.Layers.Count);
+            viewModel.CloseLayerEditor();
+            TestAssert.True(viewModel.IsWhiteboardDocument);
+            TestAssert.True(!viewModel.IsEmbeddedWhiteboardDocument);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
     private static void WhiteboardRecovery_ShouldRestoreUnsavedInkAndClearAfterSave()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"inkboard-reopen-{Guid.NewGuid():N}");
@@ -681,39 +1080,6 @@ public static class EditorViewModelHandwritingTests
         }
     }
 
-    private static void WhiteboardRecovery_ShouldCommitPendingInkFromCleanDocument()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-pending-recovery-{Guid.NewGuid():N}");
-        var path = Path.Combine(directory, "pending-recovery.inkboard");
-        try
-        {
-            var whiteboardService = new WhiteboardDocumentService();
-            var recoveryService = new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService);
-            whiteboardService.Create(path);
-            var viewModel = CreateWhiteboardViewModel(whiteboardService, recoveryService);
-            viewModel.OpenDocument(path);
-            var pendingInk = true;
-            viewModel.PendingInkCommitProvider = () =>
-            {
-                if (!pendingInk) return false;
-                pendingInk = false;
-                viewModel.CurrentPageInkStrokes.Add(CreateStroke(18, 24, 132, 96, 3));
-                return true;
-            };
-
-            viewModel.SaveRecoverySnapshotNow();
-            File.SetLastWriteTimeUtc(recoveryService.GetRecoveryPath(path), DateTime.UtcNow.AddSeconds(1));
-            var recovered = recoveryService.LoadNewerThanSource(path);
-
-            TestAssert.True(recovered is not null);
-            TestAssert.Equal(1, recovered!.Content.Pages[0].Strokes.Count);
-        }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
-    }
-
     private static void WhiteboardClose_ShouldPromptAndDiscardRecoveryAfterClosing()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"inkboard-close-{Guid.NewGuid():N}");
@@ -736,42 +1102,6 @@ public static class EditorViewModelHandwritingTests
             TestAssert.True(prompt.WasCalled);
             TestAssert.True(recoveryService.LoadNewerThanSource(path) is not null);
             viewModel.RecordCurrentDocumentClosed();
-            TestAssert.True(recoveryService.LoadNewerThanSource(path) is null);
-        }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
-    }
-
-    private static void WhiteboardClose_ShouldCommitAndSavePendingInkBeforeDirtyCheck()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-pending-close-{Guid.NewGuid():N}");
-        var path = Path.Combine(directory, "pending-close.inkboard");
-        try
-        {
-            var whiteboardService = new WhiteboardDocumentService();
-            var recoveryService = new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService);
-            whiteboardService.Create(path);
-            var viewModel = CreateWhiteboardViewModel(whiteboardService, recoveryService);
-            viewModel.OpenDocument(path);
-            var pendingInk = true;
-            viewModel.PendingInkCommitProvider = () =>
-            {
-                if (!pendingInk) return false;
-                pendingInk = false;
-                viewModel.CurrentPageInkStrokes.Add(CreateStroke(22, 28, 180, 112, 4));
-                return true;
-            };
-            var prompt = new StubUnsavedChangesPromptService(UnsavedChangesDecision.Save);
-
-            var canClose = viewModel.TryCloseDocument(prompt);
-            var persisted = whiteboardService.Load(path);
-
-            TestAssert.True(canClose);
-            TestAssert.True(prompt.WasCalled, "Pending ink must make a clean document dirty before close decides whether to prompt.");
-            TestAssert.Equal(1, persisted.Content.Pages[0].Strokes.Count);
-            TestAssert.True(!viewModel.HasUnsavedChanges);
             TestAssert.True(recoveryService.LoadNewerThanSource(path) is null);
         }
         finally
@@ -850,6 +1180,99 @@ public static class EditorViewModelHandwritingTests
         }
     }
 
+    private static void NestedLayerComments_ShouldBeForbiddenInsideAChildLayer()
+    {
+        var persistence = new StubHandwritingPersistenceService();
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(), new PdfFileDialogService(), new PdfThumbnailService(),
+            new PdfPageImageService(), new PdfTextSelectionService(), new WindowsOfflineOcrService(),
+            new ClipboardService(), persistence);
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.AddCommentAnnotation(new Point(80, 80));
+        viewModel.LayerNameDraft = "外层图层";
+        viewModel.CreateLayerCommand.Execute(null);
+
+        TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+        TestAssert.True(viewModel.IsEmbeddedWhiteboardDocument, "Creating a layer comment should open the child layer.");
+        TestAssert.True(
+            !viewModel.CanCreateCommentLayer,
+            "A child layer must not offer the whiteboard comment type, otherwise layers would nest.");
+
+        // Inside the child layer a new bubble may only become a plain text comment.
+        var pending = viewModel.AddCommentAnnotation(new Point(220, 220));
+        TestAssert.True(pending is not null);
+        viewModel.LayerNameDraft = "嵌套图层";
+        viewModel.CreateLayerCommand.Execute(null);
+        TestAssert.Equal(1, viewModel.DocumentLayers.Count);
+        TestAssert.True(!viewModel.IsLayerNameOpen, "The layer name step must not open inside a child layer.");
+
+        viewModel.BeginCreateLayer();
+        TestAssert.True(!viewModel.IsLayerNameOpen, "BeginCreateLayer must be ignored inside a child layer.");
+
+        // Leaving the child layer restores the whiteboard comment option.
+        viewModel.CloseLayerEditor();
+        TestAssert.True(!viewModel.IsEmbeddedWhiteboardDocument);
+        TestAssert.True(viewModel.CanCreateCommentLayer, "Leaving the child layer restores whiteboard comments.");
+
+        viewModel.AddCommentAnnotation(new Point(360, 360));
+        viewModel.LayerNameDraft = "第二个图层";
+        viewModel.CreateLayerCommand.Execute(null);
+        TestAssert.Equal(2, viewModel.DocumentLayers.Count);
+    }
+
+    private static void EmbeddedLayers_ShouldPersistIndependentInkAndComments()
+    {
+        var persistence = new StubHandwritingPersistenceService();
+        var viewModel = new EditorViewModel(
+            new PdfDocumentService(), new PdfFileDialogService(), new PdfThumbnailService(),
+            new PdfPageImageService(), new PdfTextSelectionService(), new WindowsOfflineOcrService(),
+            new ClipboardService(), persistence);
+        viewModel.EnsureInitialDocumentLoadedAsync().GetAwaiter().GetResult();
+        viewModel.EnsureCurrentPagePreviewLoadedAsync().GetAwaiter().GetResult();
+
+        viewModel.AddCommentAnnotation(new Point(80, 80));
+        viewModel.LayerNameDraft = "保存图层一";
+        viewModel.CreateLayerCommand.Execute(null);
+        var firstLayer = viewModel.DocumentLayers[0];
+        viewModel.CloseLayerEditor();
+
+        viewModel.AddCommentAnnotation(new Point(360, 360));
+        viewModel.LayerNameDraft = "保存图层二";
+        viewModel.CreateLayerCommand.Execute(null);
+        var secondLayer = viewModel.DocumentLayers[1];
+        viewModel.CloseLayerEditor();
+
+        viewModel.OpenLayer(firstLayer);
+        viewModel.CurrentPageInkStrokes.Add(CreateStroke(12, 18, 44, 52, 3));
+        viewModel.AddCommentAnnotation(new Point(120, 120));
+        viewModel.CreateTextComment();
+        viewModel.ActiveComment!.Text = "第一层内容";
+        viewModel.CloseLayerEditor();
+        TestAssert.Equal(1, firstLayer.Content.Pages.Count);
+        TestAssert.Equal(1, firstLayer.Content.Pages[0].Strokes.Count);
+
+        viewModel.OpenLayer(secondLayer);
+        viewModel.CurrentPageInkStrokes.Add(CreateStroke(72, 78, 104, 112, 5));
+        viewModel.AddCommentAnnotation(new Point(420, 420));
+        viewModel.CreateTextComment();
+        viewModel.ActiveComment!.Text = "第二层内容";
+        viewModel.CloseLayerEditor();
+
+        viewModel.SaveDocument();
+
+        var savedLayers = persistence.CapturedState?.Layers;
+        TestAssert.True(savedLayers is not null);
+        TestAssert.Equal(2, savedLayers!.Count);
+        TestAssert.Equal(1, savedLayers[0].Content.Pages[0].Strokes.Count);
+        TestAssert.Equal(1, savedLayers[1].Content.Pages[0].Strokes.Count);
+        TestAssert.True(Math.Abs(12d - savedLayers[0].Content.Pages[0].Strokes[0].Points[0].X) < 0.001);
+        TestAssert.True(Math.Abs(72d - savedLayers[1].Content.Pages[0].Strokes[0].Points[0].X) < 0.001);
+        TestAssert.Equal("第一层内容", savedLayers[0].Content.Comments![0].Text);
+        TestAssert.Equal("第二层内容", savedLayers[1].Content.Comments![0].Text);
+    }
+
     private static EditorViewModel CreateWhiteboardViewModel(
         IWhiteboardDocumentService whiteboardService,
         IWhiteboardRecoveryService recoveryService)
@@ -860,17 +1283,86 @@ public static class EditorViewModelHandwritingTests
             whiteboardDocumentService: whiteboardService,
             whiteboardRecoveryService: recoveryService);
 
+    private static void WhiteboardCommentBubbles_ShouldBeDocumentSizedAndFollowTheZoom()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"inkboard-comment-size-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "comments.inkboard");
+        try
+        {
+            var whiteboardService = new WhiteboardDocumentService();
+            var recoveryService = new WhiteboardRecoveryService(Path.Combine(directory, "recovery"), whiteboardService);
+            whiteboardService.Create(path);
+
+            var viewModel = CreateWhiteboardViewModel(whiteboardService, recoveryService);
+            viewModel.OpenDocument(path);
+
+            var comment = viewModel.AddCommentAnnotation(new Point(470, 157));
+            TestAssert.True(comment is not null, "The whiteboard should accept a comment bubble.");
+            var markerSize = comment!.MarkerSize;
+
+            // The bubble is document sized, so it keeps its world size and grows on screen
+            // together with the rest of the whiteboard content.
+            viewModel.SetWhiteboardViewport(3.38, 512, 128, markDirty: false);
+            AssertCommentMarkerDocumentSize(comment, markerSize, 1.0);
+
+            viewModel.SetWhiteboardViewport(0.5, 512, 128, markDirty: false);
+            AssertCommentMarkerDocumentSize(comment, markerSize, 1.0);
+
+            viewModel.SetWhiteboardViewport(3.38, 512, 128, markDirty: false);
+            viewModel.SaveDocument();
+
+            // Reopening a document that stored the zoomed viewport must keep the same
+            // document sized bubble, which then renders zoom times larger on screen.
+            var reopened = CreateWhiteboardViewModel(whiteboardService, recoveryService);
+            reopened.OpenDocument(path);
+            TestAssert.True(
+                Math.Abs(reopened.WhiteboardZoom - 3.38) < 0.01,
+                $"The saved whiteboard zoom should be restored, got {reopened.WhiteboardZoom:0.###}.");
+
+            var restored = reopened.CurrentPageCommentAnnotations.FirstOrDefault();
+            TestAssert.True(restored is not null, "The saved comment bubble should be restored.");
+            AssertCommentMarkerDocumentSize(restored!, restored!.MarkerSize, 1.0);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
+    private static void AssertCommentMarkerDocumentSize(
+        CommentAnnotationViewModel comment,
+        double markerSize,
+        double expectedDisplayScale)
+    {
+        TestAssert.True(
+            Math.Abs(comment.DisplayMarkerSize - (markerSize * expectedDisplayScale)) < 0.01,
+            $"A whiteboard bubble should keep its document size {markerSize:0.##}, " +
+            $"but its display size is {comment.DisplayMarkerSize:0.###}.");
+    }
+
     private sealed class StubHandwritingPersistenceService : IHandwritingPersistenceService
     {
         public bool SaveCalled { get; private set; }
         public bool MergeCalled { get; private set; }
         public HandwritingDocumentState? CapturedState { get; private set; }
+        public Exception? NextSaveFailure { get; set; }
+        public List<string> SavedPaths { get; } = new();
 
         public HandwritingDocumentState LoadEditableState(string pdfPath)
             => new(pdfPath, Array.Empty<HandwritingPageState>());
 
         public void SaveEditableState(string pdfPath, HandwritingDocumentState state)
         {
+            SavedPaths.Add(pdfPath);
+            if (NextSaveFailure is { } failure)
+            {
+                NextSaveFailure = null;
+                throw failure;
+            }
+
             SaveCalled = true;
             CapturedState = state;
         }

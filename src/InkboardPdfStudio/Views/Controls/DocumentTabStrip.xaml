@@ -24,17 +24,17 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter TargetName="TabHitArea" Property="Background" Value="#B9DBFF" />
+                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
                             </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="TabHitArea" Property="Background" Value="#EAF4FF" />
+                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                             </Trigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding IsActive}" Value="True" />
                                     <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="True" />
                                 </MultiDataTrigger.Conditions>
-                                <Setter TargetName="TabHitArea" Property="Background" Value="#A9D1FF" />
+                                 <Setter TargetName="TabHitArea" Property="Background" Value="{DynamicResource AppInfoBorderBrush}" />
                             </MultiDataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -63,11 +63,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EDEFF4" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#DDE3EB" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -99,12 +99,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EEF4FF" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#DCEAFE" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#6A9CFF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -174,12 +174,12 @@
                                         <Button.ToolTip>
                                             <ToolTip Placement="Mouse"
                                                      HasDropShadow="True"
-                                                     Background="#F7FBFF"
-                                                     BorderBrush="#9CC8FF"
+                                                      Background="{DynamicResource AppTooltipSurfaceBrush}"
+                                                      BorderBrush="{DynamicResource AppTooltipBorderBrush}"
                                                      BorderThickness="1"
                                                      Padding="8,5">
                                                 <TextBlock Text="{Binding DisplayTitle}"
-                                                           Foreground="#1F2937"
+                                                            Foreground="{DynamicResource AppTextBrush}"
                                                            FontSize="12"
                                                            TextWrapping="NoWrap"
                                                            MaxWidth="480" />

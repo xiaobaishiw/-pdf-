@@ -118,4 +118,41 @@ public partial class ToolSettingsPopover : UserControl
             e.Handled = true;
         }
     }
+
+    private void CommentColorPresetButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not EditorToolSettingsViewModel settings ||
+            sender is not FrameworkElement element ||
+            element.Tag is not string colorText)
+        {
+            return;
+        }
+
+        try
+        {
+            var color = (Color)ColorConverter.ConvertFromString(colorText)!;
+            if (element.Tag is string tag && tag.StartsWith("#", StringComparison.Ordinal))
+            {
+                var borderColors = new[] { "#B8C7DB", "#D9A441", "#D96B6B" };
+                var textColors = new[] { "#253142", "#3F5B8C", "#8A4B23" };
+                if (borderColors.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                {
+                    settings.CommentBorderColor = color;
+                }
+                else if (textColors.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                {
+                    settings.CommentTextColor = color;
+                }
+                else
+                {
+                    settings.CommentFillColor = color;
+                }
+            }
+
+            e.Handled = true;
+        }
+        catch (FormatException)
+        {
+        }
+    }
 }

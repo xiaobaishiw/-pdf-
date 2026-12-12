@@ -5,4 +5,6 @@ public sealed record HandwritingPageState(
     IReadOnlyList<HandwritingStroke> Strokes,
     double LayoutWidth = 0,
     double LayoutHeight = 0,
-    string? SerializedInk = null);
+    string? SerializedInk = null,
+    int SerializedInkStrokeCount = 0,
+    int SerializedInkPointCount = 0);

@@ -24,6 +24,93 @@ public partial class MainWindow : System.Windows.Window
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste, HandlePasteExecuted, HandlePasteCanExecute));
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         PreviewKeyUp += MainWindow_PreviewKeyUp;
+        // 系统笔触反馈会在落笔点绘制短暂的笔尖动画，与自绘笔尖高亮叠加。
+        SourceInitialized += (_, _) => PenFeedbackSettings.DisablePenVisualFeedback(this);
+
+        // 任意界面拖入 PDF / 白板文件都直接打开：挂在窗口级 Preview 通道并穿透
+        // 已处理的内部拖拽（如页面管理缩略图排序），只接管文件拖放。
+        AllowDrop = true;
+        AddHandler(System.Windows.DragDrop.PreviewDragOverEvent, new DragEventHandler(HandleExternalFileDragOver), handledEventsToo: true);
+        AddHandler(System.Windows.DragDrop.PreviewDropEvent, new DragEventHandler(HandleExternalFileDrop), handledEventsToo: true);
+    }
+
+    /// <summary>
+    /// 打开外部文档（文件关联启动、单实例转发、拖拽）。按原路径直接打开，
+    /// 并把主窗口前置到前台。
+    /// </summary>
+    public void OpenExternalFiles(IReadOnlyList<string> paths, bool activate)
+    {
+        var supported = Infrastructure.SingleInstanceActivation.GetSupportedDocumentPaths(paths);
+        if (supported.Count == 0 || DataContext is not ViewModels.MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        if (activate)
+        {
+            BringToForeground();
+        }
+
+        _ = viewModel.OpenExternalFilesAsync(supported);
+    }
+
+    private void BringToForeground()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Show();
+        Activate();
+        // 从其它进程激活时 Activate 不一定抢到前台，Topmost 翻转是标准兜底。
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private static IReadOnlyList<string> GetDroppedDocumentFiles(System.Windows.IDataObject data)
+    {
+        if (!data.GetDataPresent(System.Windows.DataFormats.FileDrop) ||
+            data.GetData(System.Windows.DataFormats.FileDrop) is not string[] files)
+        {
+            return Array.Empty<string>();
+        }
+
+        return Infrastructure.SingleInstanceActivation.GetSupportedDocumentPaths(files);
+    }
+
+    private void HandleExternalFileDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        // 文件拖放只区分“支持/不支持”：支持的给出复制光标，其余明确显示禁止，
+        // 而不是把事件留给下层元素猜测。
+        e.Effects = GetDroppedDocumentFiles(e.Data).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void HandleExternalFileDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        var files = GetDroppedDocumentFiles(e.Data);
+        if (files.Count == 0)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        OpenExternalFiles(files, activate: false);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -127,7 +214,7 @@ public partial class MainWindow : System.Windows.Window
     {
         if (DataContext is ViewModels.MainWindowViewModel viewModel)
         {
-            viewModel.SaveActiveDocument();
+            viewModel.SaveActiveDocumentCommand.Execute(null);
         }
 
         e.Handled = true;
@@ -135,7 +222,8 @@ public partial class MainWindow : System.Windows.Window
 
     private void HandleSaveCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        e.CanExecute = DataContext is ViewModels.MainWindowViewModel viewModel && viewModel.ActiveTab?.Editor.HasDocument == true;
+        e.CanExecute = DataContext is ViewModels.MainWindowViewModel viewModel &&
+                       viewModel.SaveActiveDocumentCommand.CanExecute(null);
         e.Handled = true;
     }
 
@@ -151,8 +239,10 @@ public partial class MainWindow : System.Windows.Window
 
     private void HandleCopyCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
+        // 复制不只是文本：有文档即可复制（字迹/图片/当前页，见 CopySelectedContent）。
+        // 若继续要求“选中文本”，没有文本选区时 Ctrl+C 整条命令被禁用、永远不执行。
         e.CanExecute = DataContext is ViewModels.MainWindowViewModel viewModel &&
-                       !string.IsNullOrWhiteSpace(viewModel.ActiveTab?.Editor.SelectedText);
+                       viewModel.ActiveTab?.Editor.HasDocument == true;
         e.Handled = true;
     }
 

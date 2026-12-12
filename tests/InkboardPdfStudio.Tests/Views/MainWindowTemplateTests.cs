@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Xml.Linq;
 
 namespace InkboardPdfStudio.Tests.Views;
@@ -10,6 +11,7 @@ public static class MainWindowTemplateTests
         MainWindow_ShouldHostTheDocumentTabStrip();
         MainWindow_ShouldKeepTheCurrentViewHost();
         MainWindow_ShouldAnimateViewTransitions();
+        MainWindow_ShouldKeepTheThemeToggleOutOfTheTabStrip();
         MainWindow_ShouldExposeTheCoreKeyboardShortcuts();
         MainWindow_ShouldRouteFallbackShortcutsThroughTheActiveEditor();
         MainWindow_ShouldKeepToolShortcutsInTheEditorLayer();
@@ -68,6 +70,47 @@ public static class MainWindowTemplateTests
             document.Descendants(ns + "ContentControl").Any(element =>
                 ((string?)element.Attribute("Content") ?? string.Empty).Contains("CurrentViewModel", StringComparison.Ordinal)),
             "The main window should still route the active home or editor view through CurrentViewModel.");
+    }
+
+    private static void MainWindow_ShouldKeepTheThemeToggleOutOfTheTabStrip()
+    {
+        var document = LoadMainWindowDocument();
+        var ns = document.Root?.Name.Namespace ?? XNamespace.None;
+
+        var tabStrip = document.Descendants()
+            .Single(element => element.Name.LocalName == "DocumentTabStrip");
+        TestAssert.Equal(
+            "0",
+            (string?)tabStrip.Attribute("Grid.Column") ?? string.Empty,
+            "The tab strip should own its own column so the theme toggle can no longer cover it.");
+
+        var themeButton = document.Descendants(ns + "Button")
+            .Single(button => (string?)button.Attribute("AutomationProperties.Name") == "切换界面主题");
+
+        TestAssert.True(
+            (string?)themeButton.Attribute("Grid.Row") is null,
+            "The theme toggle should be nested inside the tab-bar grid instead of floating above row 0.");
+
+        var themeHost = themeButton.Parent;
+        TestAssert.Equal(
+            "1",
+            (string?)themeHost?.Attribute("Grid.Column") ?? string.Empty,
+            "The theme toggle should sit in its own column beside the tab strip.");
+
+        TestAssert.True(
+            themeHost?.Elements(ns + "Border").Any(border =>
+                ((string?)border.Attribute("Background") ?? string.Empty).Contains("AppChromeBrush", StringComparison.Ordinal)) == true,
+            "The theme toggle column should continue the chrome bar so the tab strip keeps a seamless underline.");
+
+        TestAssert.True(
+            !themeButton.Descendants(ns + "TextBlock").Any(text =>
+                ((string?)text.Attribute("Text") ?? string.Empty).Contains("ThemeModeLabel", StringComparison.Ordinal)),
+            "The theme toggle should stay icon-only so it stops blocking the tab strip; the mode name lives in the tooltip.");
+
+        var width = (string?)themeButton.Attribute("Width") ?? string.Empty;
+        TestAssert.True(
+            double.TryParse(width, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedWidth) && parsedWidth <= 48,
+            "The theme toggle should be a compact icon button.");
     }
 
     private static void MainWindow_ShouldAnimateViewTransitions()
@@ -138,8 +181,10 @@ public static class MainWindowTemplateTests
         TestAssert.True(HasBinding("Escape", string.Empty, "EscapeCommand"), "Esc should close overlays or exit fullscreen.");
         TestAssert.True(HasBinding("F9", string.Empty, "ToggleThumbnailSidebarCommand"), "F9 should toggle the thumbnail sidebar.");
         TestAssert.True(HasBinding("OemComma", "Ctrl", "OpenSettingsCommand"), "Ctrl+, should open the settings popover.");
+        TestAssert.True(HasBinding("C", "Alt", "OpenCommentSettingsCommand"), "Alt+C should open the comment settings popover.");
         TestAssert.True(HasBinding("T", "Control+Alt", "ToggleToolbarOrientationCommand"), "Ctrl+Alt+T should switch the floating toolbar orientation.");
         TestAssert.True(HasBinding("R", "Control+Alt", "ToggleRecognitionModeCommand"), "Ctrl+Alt+R should toggle recognition mode.");
+        TestAssert.True(HasBinding("L", "Control+Shift", "CycleThemeModeCommand"), "Ctrl+Shift+L should cycle the application theme mode.");
     }
 
     public static void MainWindow_ShouldRouteFallbackShortcutsThroughTheActiveEditor()

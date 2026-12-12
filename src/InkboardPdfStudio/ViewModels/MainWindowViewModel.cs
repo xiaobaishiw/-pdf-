@@ -28,6 +28,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly SemaphoreSlim _openDocumentGate = new(1, 1);
     private readonly Dictionary<string, string> _documentPathAliases = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(DocumentTabViewModel Tab, string Path)> _pendingSessionTabs = new();
+    // 会话恢复时只加载当前标签页；其余标签在这里登记路径，用户第一次切换过去时才读取文档。
+    private readonly Dictionary<DocumentTabViewModel, string> _lazyTabLoads = new();
 
     public MainWindowViewModel()
         : this(new RecentDocumentsService())
@@ -61,6 +63,10 @@ public sealed class MainWindowViewModel : ObservableObject
         _pdfDocumentCreationService = new PdfDocumentCreationService();
         DocumentTabs = new ObservableCollection<DocumentTabViewModel>();
 
+        // 微信/QQ 接收目录、只读介质等位置无法写回原文件：保存时改为写入文档库副本。
+        _editorPrototype.InaccessibleDocumentRelocator = RelocateInaccessibleDocument;
+        _editorPrototype.DocumentRelocatedCallback = HandleDocumentRelocated;
+
         OpenEditorCommand = new AsyncRelayCommand(
             parameter => RunDocumentOperationAsync(() => OpenEditorCommandExecuteAsync(parameter)),
             CanStartDocumentOperation,
@@ -87,11 +93,16 @@ public sealed class MainWindowViewModel : ObservableObject
         NextTabCommand = new RelayCommand(_ => SelectNextTab());
         PreviousTabCommand = new RelayCommand(_ => SelectPreviousTab());
         ActivateTabCommand = new RelayCommand(ActivateTabByIndex);
-        SaveActiveDocumentCommand = new RelayCommand(SaveActiveDocument, () => ActiveTab?.Editor.HasDocument == true);
-        CopyActiveSelectionCommand = new RelayCommand(CopyActiveSelection, () => !string.IsNullOrWhiteSpace(ActiveTab?.Editor.SelectedText));
+        SaveActiveDocumentCommand = new AsyncRelayCommand(
+            SaveActiveDocumentAsync,
+            () => ActiveTab?.Editor.HasDocument == true && ActiveTab.Editor.IsSaving != true,
+            HandleSaveFailure);
+        CopyActiveSelectionCommand = new RelayCommand(CopyActiveSelection, () => ActiveTab?.Editor.HasDocument == true);
         PasteImageCommand = new RelayCommand(
             PasteImage,
             CanPasteImage);
+        CycleThemeModeCommand = new RelayCommand(() => ThemeManager.Shared.CycleMode());
+        ThemeManager.Shared.ThemeChanged += ThemeManagerOnThemeChanged;
         _currentViewModel = Home;
 
         DocumentTabs.CollectionChanged += DocumentTabs_CollectionChanged;
@@ -169,9 +180,14 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand NextTabCommand { get; }
     public RelayCommand PreviousTabCommand { get; }
     public RelayCommand ActivateTabCommand { get; }
-    public RelayCommand SaveActiveDocumentCommand { get; }
+    public AsyncRelayCommand SaveActiveDocumentCommand { get; }
     public RelayCommand CopyActiveSelectionCommand { get; }
     public RelayCommand PasteImageCommand { get; }
+    public RelayCommand CycleThemeModeCommand { get; }
+
+    public string ThemeModeLabel => ThemeManager.Shared.ModeLabel;
+    public string ThemeToggleGlyph => ThemeManager.Shared.ToggleGlyph;
+    public string ThemeToggleToolTip => FormattableString.Invariant($"界面主题：{ThemeModeLabel}（点击或 Ctrl+Shift+L 切换）");
 
     public object CurrentViewModel
     {
@@ -238,14 +254,72 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
-    public void CopyActiveSelection()
+    private void ThemeManagerOnThemeChanged(object? sender, EventArgs e)
     {
-        if (ActiveTab?.Editor is null || string.IsNullOrWhiteSpace(ActiveTab.Editor.SelectedText))
+        RaisePropertyChanged(nameof(ThemeModeLabel));
+        RaisePropertyChanged(nameof(ThemeToggleGlyph));
+        RaisePropertyChanged(nameof(ThemeToggleToolTip));
+    }
+
+    private async Task SaveActiveDocumentAsync()
+    {
+        var tab = ActiveTab;
+        if (tab?.Editor.HasDocument != true)
         {
             return;
         }
 
-        ActiveTab.Editor.CopySelectedText();
+        await tab.Editor.SaveDocumentAsync().ConfigureAwait(true);
+        RefreshCommandStates();
+        RaisePropertyChanged(nameof(WindowTitle));
+    }
+
+    private static void HandleSaveFailure(Exception exception)
+    {
+        MessageBox.Show(
+            FormattableString.Invariant($"无法保存当前文件。\n\n{exception.Message}"),
+            "保存失败",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+    }
+
+    /// <summary>保存目标不可写时由编辑器在后台线程调用：只复制文件，不触碰文件库 UI。</summary>
+    private string RelocateInaccessibleDocument(string sourcePath)
+        => Home.ImportDocumentToLibraryRoot(sourcePath);
+
+    /// <summary>保存已改写到文档库副本：刷新标签页路径、会话和文件库，并告知用户。</summary>
+    private void HandleDocumentRelocated(string previousPath, string currentPath)
+    {
+        RegisterDocumentPathAlias(previousPath, currentPath);
+        Home.RefreshLibrary();
+        PersistSession();
+        RaisePropertyChanged(nameof(WindowTitle));
+
+        MessageBox.Show(
+            FormattableString.Invariant(
+                $"原文件当前无法写入（可能位于微信/QQ 接收目录、只读介质，或被其他程序占用）。\n\n已将编辑内容另存为文档库副本：\n{currentPath}\n\n后续保存会写入这个副本，原文件内容保持不变。"),
+            "已另存副本",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    public void CopyActiveSelection()
+    {
+        if (ActiveTab?.Editor is null)
+        {
+            return;
+        }
+
+        // 优先复制选中文本；否则交给内容剪贴板（字迹 → 图片 → 当前整页）。
+        if (!string.IsNullOrWhiteSpace(ActiveTab.Editor.SelectedText))
+        {
+            ActiveTab.Editor.CopySelectedText();
+        }
+        else
+        {
+            ActiveTab.Editor.CopySelectedContent();
+        }
+
         RefreshCommandStates();
     }
 
@@ -253,9 +327,10 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         try
         {
-            if (ActiveTab?.Editor.HasDocument == true && Clipboard.ContainsImage())
+            // 内容剪贴板（字迹/图片/整页）优先，为空再回退系统剪贴板图片。
+            if (ActiveTab?.Editor.HasDocument == true)
             {
-                ActiveTab.Editor.InsertImageFromClipboard();
+                ActiveTab.Editor.PasteContentClipboard();
             }
         }
         catch (Exception exception)
@@ -463,6 +538,24 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 外部文件激活入口（文件关联启动、单实例转发、窗口拖拽）。按原路径直接打开，
+    /// 不复制进文档库，保存时写回用户拖入/双击的那个文件。
+    /// </summary>
+    public async Task OpenExternalFilesAsync(IReadOnlyList<string> paths)
+    {
+        var supported = Infrastructure.SingleInstanceActivation.GetSupportedDocumentPaths(paths);
+        if (supported.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var path in supported)
+        {
+            await OpenDocumentAsync(path).ConfigureAwait(true);
+        }
+    }
+
     private async Task OpenImportedDocumentAsync(string sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath))
@@ -572,6 +665,7 @@ public sealed class MainWindowViewModel : ObservableObject
             {
                 tab.IsLoading = false;
                 DocumentTabs.Remove(tab);
+                _lazyTabLoads.Remove(tab);
                 tab.Dispose();
             }
 
@@ -619,6 +713,7 @@ public sealed class MainWindowViewModel : ObservableObject
             }
 
             DocumentTabs.Remove(duplicateTab);
+            _lazyTabLoads.Remove(duplicateTab);
             duplicateTab.Dispose();
         }
 
@@ -670,6 +765,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     $"Collapsed duplicate document tab: path={tab.FilePath}; " +
                     $"duplicateEditor={isDuplicateEditor}; duplicatePath={isDuplicatePath}");
                 DocumentTabs.Remove(tab);
+                _lazyTabLoads.Remove(tab);
                 tab.Dispose();
             }
 
@@ -702,6 +798,7 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         var index = DocumentTabs.IndexOf(tab);
+        _lazyTabLoads.Remove(tab);
         tab.Editor.RecordCurrentDocumentClosed();
 
         if (ReferenceEquals(ActiveTab, tab))
@@ -718,6 +815,7 @@ public sealed class MainWindowViewModel : ObservableObject
             if (nextTab is not null)
             {
                 ActiveTab = nextTab;
+                BeginLazyTabLoad(nextTab);
             }
         }
 
@@ -783,6 +881,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
         ActiveTab = tab;
         CurrentViewModel = tab.Editor;
+        BeginLazyTabLoad(tab);
         PersistSession();
     }
 
@@ -938,6 +1037,7 @@ public sealed class MainWindowViewModel : ObservableObject
         ActiveTab = tab;
         CurrentViewModel = tab.Editor;
         RefreshCommandStates();
+        BeginLazyTabLoad(tab);
 
         if (persistSession)
         {
@@ -1105,46 +1205,29 @@ public sealed class MainWindowViewModel : ObservableObject
     private async Task RestorePreparedSessionAsync()
     {
         var initiallyActiveTab = ActiveTab;
-        var restoreOrder = _pendingSessionTabs
-            .OrderByDescending(entry => ReferenceEquals(entry.Tab, initiallyActiveTab))
-            .ToArray();
+        var restoreEntries = _pendingSessionTabs.ToArray();
 
         try
         {
-            foreach (var (tab, documentPath) in restoreOrder)
+            // 只完整加载启动时要显示的标签页；其余标签保留占位（标题/路径已就绪），
+            // 用户第一次切换过去时才真正读取文档。上次打开的全部文档不再在启动时
+            // 一次性载入内存。
+            foreach (var (tab, documentPath) in restoreEntries)
             {
                 if (!DocumentTabs.Contains(tab))
                 {
                     continue;
                 }
 
-                try
+                if (ReferenceEquals(tab, initiallyActiveTab))
                 {
-                    await tab.Editor.OpenDocumentDeferredAsync(documentPath, deferEditableState: true, deferThumbnailRefresh: true);
-                    if (DocumentTabs.Contains(tab))
-                    {
-                        tab.IsLoaded = true;
-                    }
+                    await LoadRestoredTabAsync(tab, documentPath);
+                    continue;
                 }
-                catch (Exception exception)
-                {
-                    if (ReferenceEquals(ActiveTab, tab))
-                    {
-                        ActiveTab = null;
-                        CurrentViewModel = Home;
-                    }
 
-                    DocumentTabs.Remove(tab);
-                    tab.Dispose();
-                    DebugLog.WriteException(FormattableString.Invariant($"Restoring document session failed for {documentPath}"), exception);
-                }
-                finally
-                {
-                    if (DocumentTabs.Contains(tab))
-                    {
-                        tab.IsLoading = false;
-                    }
-                }
+                _lazyTabLoads[tab] = documentPath;
+                tab.IsLoaded = false;
+                tab.IsLoading = false;
             }
 
             if (ActiveTab is null || !DocumentTabs.Contains(ActiveTab))
@@ -1160,6 +1243,8 @@ public sealed class MainWindowViewModel : ObservableObject
                 }
             }
 
+            DebugLog.Write(
+                $"Session restore: active='{initiallyActiveTab?.Title}', lazy tabs={_lazyTabLoads.Count}");
             PersistSession();
         }
         finally
@@ -1167,6 +1252,56 @@ public sealed class MainWindowViewModel : ObservableObject
             _pendingSessionTabs.Clear();
             IsRestoringSession = false;
         }
+    }
+
+    /// <summary>加载一个会话恢复的标签页；失败时移除标签并回退到首页。</summary>
+    private async Task LoadRestoredTabAsync(DocumentTabViewModel tab, string documentPath)
+    {
+        try
+        {
+            await tab.Editor.OpenDocumentDeferredAsync(documentPath, deferEditableState: true, deferThumbnailRefresh: true);
+            if (!DocumentTabs.Contains(tab))
+            {
+                // 加载期间标签已被关闭：把刚载入的文档收尾，避免占着内存。
+                tab.Editor.TryCloseDocument(_promptService);
+                return;
+            }
+
+            tab.IsLoaded = true;
+        }
+        catch (Exception exception)
+        {
+            if (ReferenceEquals(ActiveTab, tab))
+            {
+                ActiveTab = null;
+                CurrentViewModel = Home;
+            }
+
+            DocumentTabs.Remove(tab);
+            _lazyTabLoads.Remove(tab);
+            tab.Dispose();
+            DebugLog.WriteException(FormattableString.Invariant($"Restoring document session failed for {documentPath}"), exception);
+        }
+        finally
+        {
+            if (DocumentTabs.Contains(tab))
+            {
+                tab.IsLoading = false;
+            }
+        }
+    }
+
+    /// <summary>激活或切换到尚未加载的会话标签页时，按需读取文档。</summary>
+    private void BeginLazyTabLoad(DocumentTabViewModel tab)
+    {
+        if (!_lazyTabLoads.Remove(tab, out var documentPath))
+        {
+            return;
+        }
+
+        tab.IsLoading = true;
+        DebugLog.Write($"Lazy tab load started: {tab.Title} ({documentPath})");
+        _ = LoadRestoredTabAsync(tab, documentPath);
     }
 
     private void PersistSession()

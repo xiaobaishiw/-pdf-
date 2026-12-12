@@ -19,7 +19,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <Grid>
                             <Border x:Name="HoverTint"
-                                    Background="White"
+                                    Background="{DynamicResource AppHoverBrush}"
                                     CornerRadius="15"
                                     IsHitTestVisible="False"
                                     Opacity="0" />
@@ -29,10 +29,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#DEE5EE" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Chrome" Property="Opacity" Value="0.5" />
@@ -88,7 +88,7 @@
                             SnapsToDevicePixels="True">
                         <Grid>
                             <Border x:Name="HoverTint"
-                                    Background="White"
+                                    Background="{DynamicResource AppHoverBrush}"
                                     CornerRadius="12"
                                     IsHitTestVisible="False"
                                     Opacity="0" />
@@ -98,17 +98,17 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#F4F6FA" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#C9D3DE" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource AppInkBrush}" />
-                            <Setter TargetName="Chrome" Property="BorderBrush" Value="#AFCBEF" />
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                             <Setter TargetName="Chrome" Property="BorderThickness" Value="4" />
                             <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSoftBlueBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#EEF2F7" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                         </Trigger>
                         <EventTrigger RoutedEvent="Mouse.MouseEnter">
                             <BeginStoryboard>
@@ -150,7 +150,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <Grid>
                             <Border x:Name="HoverTint"
-                                    Background="White"
+                                    Background="{DynamicResource AppHoverBrush}"
                                     CornerRadius="12"
                                     IsHitTestVisible="False"
                                     Opacity="0" />
@@ -160,10 +160,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#F4F6FA" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                         </Trigger>
                         <EventTrigger RoutedEvent="Mouse.MouseEnter">
                             <BeginStoryboard>
@@ -240,7 +240,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <Grid>
                             <Border x:Name="HoverTint"
-                                    Background="White"
+                                    Background="{DynamicResource AppHoverBrush}"
                                     CornerRadius="12"
                                     IsHitTestVisible="False"
                                     Opacity="0" />
@@ -250,10 +250,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#F4F6FA" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Chrome" Property="Background" Value="#E7ECF3" />
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                         </Trigger>
                         <EventTrigger RoutedEvent="Mouse.MouseEnter">
                             <BeginStoryboard>
@@ -269,6 +269,61 @@
                                 </Storyboard>
                             </BeginStoryboard>
                         </EventTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===== 全局右键菜单（暗色/亮色自适应，替换系统模板）=====
+         系统 MenuItem 模板在深色菜单底上会渲染出系统色块（选项行首的白色区域），
+         这里用主题 token 完整替换模板：深浅模式下背景/文字/高亮全部随主题。 -->
+    <Style TargetType="{x:Type ContextMenu}">
+        <Setter Property="Background" Value="{DynamicResource AppSurfaceElevatedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style TargetType="{x:Type MenuItem}">
+        <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6"
+                            Padding="12,8" SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter Grid.Column="0" ContentSource="Header"
+                                              VerticalAlignment="Center"
+                                              TextElement.Foreground="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <Path x:Name="Arrow" Grid.Column="1" Margin="14,0,0,0"
+                                  Data="M0,0 L4,4 L0,8"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"
+                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSubmenuOpen" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppPressedBrush}" />
+                        </Trigger>
+                        <Trigger Property="HasItems" Value="True">
+                            <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

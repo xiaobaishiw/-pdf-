@@ -5,18 +5,18 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             Padding="24"
-            Background="White"
-            BorderBrush="#D8E0EA"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
+            BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="1"
             CornerRadius="12">
         <StackPanel>
             <TextBlock Text="命名图层"
                        FontSize="18"
                        FontWeight="SemiBold"
-                       Foreground="#182230" />
+                       Foreground="{DynamicResource AppTextBrush}" />
             <TextBlock Text="图层名称会显示在图层缩略图下方。"
                        Margin="0,7,0,14"
-                       Foreground="#657386" />
+                       Foreground="{DynamicResource AppMutedTextBrush}" />
             <TextBox Text="{Binding LayerNameDraft, UpdateSourceTrigger=PropertyChanged}"
                      Padding="9,7"
                      MinWidth="240" />
@@ -28,7 +28,7 @@
                 <Button Command="{Binding CreateLayerCommand}"
                         Content="创建图层"
                         Padding="12,7"
-                        Background="#2563EB"
+                        Background="{DynamicResource AppInkBrush}"
                         Foreground="White" />
             </StackPanel>
         </StackPanel>

@@ -4,7 +4,9 @@
              xmlns:core="clr-namespace:InkboardPdfStudio.Editor.Core"
              xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
              xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
-             xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels">
+             xmlns:vm="clr-namespace:InkboardPdfStudio.ViewModels"
+             HorizontalAlignment="Left"
+             VerticalAlignment="Top">
     <UserControl.Resources>
         <Style x:Key="ConnectedToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource FloatingToolbarButton}">
             <Setter Property="Width" Value="44" />
@@ -28,32 +30,32 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EEF4FB" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="#E3EDF9" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppPressedBrush}" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedMain">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="8,0,0,8" />
                                 <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,0,3.4" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedMainVertical">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="8,8,0,0" />
                                 <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,3.4,3.4,0" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedSettings">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="0,8,8,0" />
                                 <Setter TargetName="Chrome" Property="BorderThickness" Value="0,3.4,3.4,3.4" />
                             </Trigger>
                             <Trigger Property="Tag" Value="SelectedSettingsVertical">
-                                <Setter TargetName="Chrome" Property="Background" Value="#EAF3FF" />
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#8EB8FF" />
+                                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppInfoBorderBrush}" />
                                 <Setter TargetName="Chrome" Property="CornerRadius" Value="0,0,8,8" />
                                 <Setter TargetName="Chrome" Property="BorderThickness" Value="3.4,0,3.4,3.4" />
                             </Trigger>
@@ -172,7 +174,7 @@
                                         </Style>
                                     </StackPanel.Style>
                                     <Border Margin="4,4,4,4"
-                                            Background="#D8E0EA">
+                                             Background="{DynamicResource AppBorderBrush}">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                             <Setter Property="Width" Value="1" />
@@ -278,7 +280,6 @@
                 <Popup x:Name="SettingsPopup"
                        IsOpen="{Binding IsSettingsOpen, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
                        Placement="Right"
-                       PlacementTarget="{Binding ElementName=Chrome}"
                        AllowsTransparency="True"
                        PopupAnimation="Fade"
                        StaysOpen="False">

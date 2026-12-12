@@ -1,0 +1,190 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.CommentInlineSettingsPopover"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root"
+             Focusable="True"
+             Loaded="Popover_Loaded"
+             PreviewMouseDown="Popover_PreviewMouseDown"
+             PreviewKeyDown="Popover_PreviewKeyDown">
+    <Border x:Name="Card"
+            MinWidth="0"
+            MaxWidth="420"
+            Padding="16"
+             Background="{DynamicResource AppSurfaceElevatedBrush}"
+             BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="1.5"
+            CornerRadius="14"
+            SnapsToDevicePixels="True">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,12">
+                    <Button DockPanel.Dock="Right"
+                            Command="{Binding CloseInlineCommentSettingsCommand}"
+                            Content="×"
+                            Width="28"
+                            Height="28"
+                            Padding="0"
+                            FontSize="18"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            ToolTip="关闭" />
+                    <StackPanel>
+                        <TextBlock Text="编辑批注" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+                        <TextBlock Text="直接修改当前气泡，内容与样式会自动保存。" Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
+                    </StackPanel>
+                </DockPanel>
+
+                <Border Padding="10"
+                         Background="{DynamicResource AppSoftSurfaceBrush}"
+                         BorderBrush="{DynamicResource AppBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                    <StackPanel>
+                         <TextBlock Text="批注文本 / 图层标签" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+                        <TextBox x:Name="CommentTextEditor"
+                                 Text="{Binding ActiveComment.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 MinHeight="78"
+                                 MaxHeight="180"
+                                 Margin="0,7,0,0"
+                                 Padding="9,7"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 ToolTip="支持多行批注文本" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="标记颜色" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" Margin="0,0,0,6" />
+                <WrapPanel>
+                    <Button Tag="Marker:#2563EB" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#2563EB" ToolTip="蓝色" />
+                    <Button Tag="Marker:#DC2626" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#DC2626" ToolTip="红色" />
+                    <Button Tag="Marker:#059669" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#059669" ToolTip="绿色" />
+                    <Button Tag="Marker:#D97706" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#D97706" ToolTip="橙色" />
+                    <Button Tag="Marker:#7C3AED" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#7C3AED" ToolTip="紫色" />
+                </WrapPanel>
+
+                <TextBlock Text="卡片颜色" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" Margin="0,8,0,6" />
+                <WrapPanel>
+                    <Button Tag="Border:#B8C7DB" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#B8C7DB" ToolTip="雾蓝边框" />
+                    <Button Tag="Border:#D9A441" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#D9A441" ToolTip="暖金边框" />
+                    <Button Tag="Fill:#F7FAFC" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#F7FAFC" ToolTip="雾白底色" />
+                    <Button Tag="Fill:#FFF9E8" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#FFF9E8" ToolTip="暖米底色" />
+                    <Button Tag="Fill:#EEF7F4" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#EEF7F4" ToolTip="浅绿底色" />
+                    <Button Tag="Text:#253142" Click="ColorPresetButton_OnClick" Width="34" Height="28" Margin="0,0,6,6" Background="#253142" ToolTip="深色文字" />
+                </WrapPanel>
+
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="图标尺寸" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="0,8,6,3" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="图标边框粗细" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="6,8,0,3" />
+                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding ActiveComment.MarkerSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,7" Padding="7,4" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ActiveComment.BorderThickness, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="6,0,0,7" Padding="7,4" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="图标圆角" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="0,3,6,3" />
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="图标内边距" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="6,3,0,3" />
+                    <TextBox Grid.Row="3" Grid.Column="0" Text="{Binding ActiveComment.MarkerCornerRadius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,7" Padding="7,4" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ActiveComment.MarkerPadding, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="6,0,0,7" Padding="7,4" />
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="卡片宽度" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="0,3,6,3" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Text="最小高度" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="6,3,0,3" />
+                    <TextBox Grid.Row="5" Grid.Column="0" Text="{Binding ActiveComment.CardWidth, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,7" Padding="7,4" />
+                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding ActiveComment.CardMinHeight, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="6,0,0,7" Padding="7,4" />
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="卡片内边距" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="0,3,6,3" />
+                    <TextBlock Grid.Row="6" Grid.Column="1" Text="卡片圆角" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="6,3,0,3" />
+                    <TextBox Grid.Row="7" Grid.Column="0" Text="{Binding ActiveComment.CardPadding, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,7" Padding="7,4" />
+                    <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding ActiveComment.CardCornerRadius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="6,0,0,7" Padding="7,4" />
+                    <TextBlock Grid.Row="8" Grid.Column="0" Text="字号" Foreground="{DynamicResource AppMutedTextBrush}" FontSize="11" Margin="0,3,6,3" />
+                    <TextBox Grid.Row="9" Grid.Column="0" Text="{Binding ActiveComment.FontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" Padding="7,4" />
+                </Grid>
+
+                <TextBlock Text="图标大小" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" Margin="0,10,0,4" />
+                <Slider Minimum="4"
+                        Maximum="128"
+                        TickFrequency="4"
+                        IsSnapToTickEnabled="True"
+                        Value="{Binding ActiveComment.MarkerSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Margin="0,0,0,2" />
+                <TextBlock Text="避让半径（该范围内不可放第二条注释）" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" Margin="0,8,0,4" />
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="86" /></Grid.ColumnDefinitions>
+                    <Slider Grid.Column="0"
+                            Minimum="0"
+                            Maximum="250"
+                            TickFrequency="10"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding ActiveComment.BoundaryRadius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Margin="0,0,8,0" />
+                    <TextBox Grid.Column="1"
+                             Text="{Binding ActiveComment.BoundaryRadius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="7,4" />
+                </Grid>
+
+                <TextBlock Text="预设（一键保存/复用全部注释设定）" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" Margin="0,12,0,6" />
+                <ComboBox ItemsSource="{Binding CommentPresets}"
+                          SelectedItem="{Binding SelectedCommentPreset, Mode=TwoWay}"
+                          DisplayMemberPath="Name"
+                          Padding="8,6" />
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0"
+                             Text="{Binding CommentPresetName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="7,4"
+                             Margin="0,0,8,0" />
+                    <Button Grid.Column="1"
+                            Command="{Binding SaveCommentPresetCommand}"
+                            Content="保存为预设"
+                            Padding="10,5" />
+                </Grid>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            Command="{Binding ApplyCommentPresetCommand}"
+                            Content="应用预设"
+                            Padding="9,5"
+                            Margin="0,0,6,0" />
+                    <Button Grid.Column="1"
+                            Command="{Binding DeleteCommentPresetCommand}"
+                            Content="删除"
+                            Padding="9,5"
+                            Margin="0,0,6,0"
+                            Foreground="{DynamicResource AppDangerBrush}" />
+                    <CheckBox Grid.Column="2"
+                              Content="同时应用到当前批注"
+                              IsChecked="{Binding ApplyPresetToCurrentComment, Mode=TwoWay}"
+                              VerticalAlignment="Center"
+                              Foreground="{DynamicResource AppTextBrush}" />
+                </Grid>
+
+                <CheckBox Content="鼠标悬停时显示批注预览"
+                          IsChecked="{Binding ActiveComment.ShowHoverPreview, Mode=TwoWay}"
+                          Foreground="{DynamicResource AppTextBrush}"
+                          Margin="0,4,0,10" />
+                <StackPanel Orientation="Horizontal">
+                    <Button Command="{Binding RequestDeleteCommentCommand}"
+                            CommandParameter="{Binding ActiveComment}"
+                            Content="删除"
+                            Foreground="{DynamicResource AppDangerBrush}"
+                            Padding="9,5"
+                            Margin="0,0,8,0" />
+                    <Button Command="{Binding CloseInlineCommentSettingsCommand}"
+                            Content="完成"
+                            Padding="12,5"
+                            Background="{DynamicResource AppInkBrush}"
+                            Foreground="White"
+                            FontWeight="SemiBold" />
+                    <TextBlock Text="自动保存并支持撤销"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               FontSize="11"
+                               Margin="10,0,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

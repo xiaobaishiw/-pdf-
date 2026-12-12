@@ -79,6 +79,9 @@ public sealed class ContinuousPageItemViewModel : ObservableObject
         set => SetProperty(ref _isInteractiveScaling, value);
     }
 
+    /// <summary>当前 PageImage 生成时所用的渲染分辨率；null 表示尚无位图。</summary>
+    public double? RenderedScale { get; set; }
+
     public double DisplayWidth => LayoutWidth * DisplayScale;
     public double DisplayHeight => LayoutHeight * DisplayScale;
 

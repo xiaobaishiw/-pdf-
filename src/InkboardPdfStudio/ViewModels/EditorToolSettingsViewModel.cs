@@ -10,9 +10,23 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     private double _thickness;
     private double _opacity;
     private bool _smoothLines;
-    private bool _linePredictionEnabled;
     private bool _penTipHighlightEnabled;
-    private bool _temporaryEraserSyncsTipSize;
+    private TipHighlightMode _tipHighlightMode = TipHighlightMode.Ring;
+    private double _penTipMinimumSize = 10.0;
+    private Color _commentBorderColor = Color.FromRgb(184, 199, 219);
+    private Color _commentFillColor = Color.FromRgb(247, 250, 252);
+    private Color _commentTextColor = Color.FromRgb(37, 49, 66);
+    private double _commentBorderThickness = 1.5;
+    private double _commentCardWidth = 390;
+    private double _commentCardMinHeight = 150;
+    private double _commentCardPadding = 22;
+    private double _commentCardCornerRadius = 16;
+    private double _commentFontSize = 14;
+    private bool _commentShowHoverPreview = true;
+    private double _commentMarkerSize = 28;
+    private double _commentMarkerCornerRadius = 6;
+    private double _commentMarkerPadding = 3;
+    private double _commentBoundaryRadius = 22;
     private bool _isCustomColorPickerOpen;
     private byte _red;
     private byte _green;
@@ -24,9 +38,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
         double thickness,
         double opacity,
         bool smoothLines,
-        bool linePredictionEnabled = false,
-        bool penTipHighlightEnabled = false,
-        bool temporaryEraserSyncsTipSize = false)
+        bool penTipHighlightEnabled = false)
     {
         Tool = tool;
         _red = color.R;
@@ -35,9 +47,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
         _thickness = thickness;
         _opacity = opacity;
         _smoothLines = smoothLines;
-        _linePredictionEnabled = linePredictionEnabled;
         _penTipHighlightEnabled = penTipHighlightEnabled;
-        _temporaryEraserSyncsTipSize = temporaryEraserSyncsTipSize;
     }
 
     public EditorToolKind Tool { get; }
@@ -45,12 +55,15 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     public bool HasColor => Tool is EditorToolKind.Pen or EditorToolKind.Highlighter
         or EditorToolKind.Shape or EditorToolKind.Comment;
 
-    public bool HasThickness => Tool is not EditorToolKind.Select and not EditorToolKind.Lasso;
+    public bool HasThickness => Tool is not EditorToolKind.Select and not EditorToolKind.Lasso and not EditorToolKind.Comment;
 
-    public bool HasOpacity => HasColor;
+    public bool HasOpacity => HasColor && Tool != EditorToolKind.Comment;
 
-    public bool HasLinePrediction => Tool is EditorToolKind.Pen
-        or EditorToolKind.Highlighter;
+    public bool HasLineSmoothing => Tool is EditorToolKind.Pen or EditorToolKind.Highlighter or EditorToolKind.Shape;
+
+    public bool HasCommentSettings => Tool == EditorToolKind.Comment;
+
+    public bool HasHoldToShape => Tool == EditorToolKind.Pen;
 
     public double Thickness
     {
@@ -61,7 +74,14 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
     public double Opacity
     {
         get => _opacity;
-        set => SetProperty(ref _opacity, Math.Clamp(value, 0.05, 1.0));
+        set
+        {
+            if (SetProperty(ref _opacity, Math.Clamp(value, 0.05, 1.0)))
+            {
+                RaisePropertyChanged(nameof(Color));
+                RaisePropertyChanged(nameof(CommentMarkerBrush));
+            }
+        }
     }
 
     public bool SmoothLines
@@ -70,22 +90,190 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
         set => SetProperty(ref _smoothLines, value);
     }
 
-    public bool LinePredictionEnabled
-    {
-        get => _linePredictionEnabled;
-        set => SetProperty(ref _linePredictionEnabled, value);
-    }
-
     public bool PenTipHighlightEnabled
     {
         get => _penTipHighlightEnabled;
         set => SetProperty(ref _penTipHighlightEnabled, value);
     }
 
-    public bool TemporaryEraserSyncsTipSize
+    public TipHighlightMode TipHighlightMode
     {
-        get => _temporaryEraserSyncsTipSize;
-        set => SetProperty(ref _temporaryEraserSyncsTipSize, value);
+        get => _tipHighlightMode;
+        set
+        {
+            if (SetProperty(ref _tipHighlightMode, value))
+            {
+                RaisePropertyChanged(nameof(IsTipHighlightRingMode));
+                RaisePropertyChanged(nameof(IsTipHighlightTipMode));
+            }
+        }
+    }
+
+    public bool IsTipHighlightRingMode
+    {
+        get => _tipHighlightMode == TipHighlightMode.Ring;
+        set
+        {
+            if (value)
+            {
+                TipHighlightMode = TipHighlightMode.Ring;
+            }
+        }
+    }
+
+    public bool IsTipHighlightTipMode
+    {
+        get => _tipHighlightMode == TipHighlightMode.Tip;
+        set
+        {
+            if (value)
+            {
+                TipHighlightMode = TipHighlightMode.Tip;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 笔尖模式下的最小显示尺寸（屏幕像素）：笔迹再细，指示点也不会小于该值，
+    /// 保证极细的笔也能看清笔尖位置。
+    /// </summary>
+    public double PenTipMinimumSize
+    {
+        get => _penTipMinimumSize;
+        set => SetProperty(ref _penTipMinimumSize, Math.Clamp(value, 4, 48));
+    }
+
+    public Color CommentBorderColor
+    {
+        get => _commentBorderColor;
+        set
+        {
+            if (SetProperty(ref _commentBorderColor, value))
+            {
+                RaisePropertyChanged(nameof(CommentBorderBrush));
+            }
+        }
+    }
+
+    public Color CommentFillColor
+    {
+        get => _commentFillColor;
+        set
+        {
+            if (SetProperty(ref _commentFillColor, value))
+            {
+                RaisePropertyChanged(nameof(CommentFillBrush));
+            }
+        }
+    }
+
+    public Color CommentTextColor
+    {
+        get => _commentTextColor;
+        set
+        {
+            if (SetProperty(ref _commentTextColor, value))
+            {
+                RaisePropertyChanged(nameof(CommentTextBrush));
+            }
+        }
+    }
+
+    public double CommentBorderThickness
+    {
+        get => _commentBorderThickness;
+        set => SetProperty(ref _commentBorderThickness, Math.Clamp(value, 0.5, 8));
+    }
+
+    public double CommentCardWidth
+    {
+        get => _commentCardWidth;
+        set => SetProperty(ref _commentCardWidth, Math.Clamp(value, 280, 680));
+    }
+
+    public double CommentCardMinHeight
+    {
+        get => _commentCardMinHeight;
+        set => SetProperty(ref _commentCardMinHeight, Math.Clamp(value, 100, 420));
+    }
+
+    public double CommentCardPadding
+    {
+        get => _commentCardPadding;
+        set => SetProperty(ref _commentCardPadding, Math.Clamp(value, 8, 40));
+    }
+
+    public double CommentCardCornerRadius
+    {
+        get => _commentCardCornerRadius;
+        set => SetProperty(ref _commentCardCornerRadius, Math.Clamp(value, 0, 32));
+    }
+
+    public double CommentFontSize
+    {
+        get => _commentFontSize;
+        set => SetProperty(ref _commentFontSize, Math.Clamp(value, 10, 24));
+    }
+
+    public bool CommentShowHoverPreview
+    {
+        get => _commentShowHoverPreview;
+        set => SetProperty(ref _commentShowHoverPreview, value);
+    }
+
+    public double CommentMarkerSize
+    {
+        get => _commentMarkerSize;
+        set => SetProperty(ref _commentMarkerSize, Math.Clamp(value, 4, 128));
+    }
+
+    public double CommentMarkerCornerRadius
+    {
+        get => _commentMarkerCornerRadius;
+        set => SetProperty(ref _commentMarkerCornerRadius, Math.Clamp(value, 0, 12));
+    }
+
+    public double CommentMarkerPadding
+    {
+        get => _commentMarkerPadding;
+        set => SetProperty(ref _commentMarkerPadding, Math.Clamp(value, 0, 8));
+    }
+
+    /// <summary>新注释默认避让半径（文档单位）。</summary>
+    public double CommentBoundaryRadius
+    {
+        get => _commentBoundaryRadius;
+        set => SetProperty(ref _commentBoundaryRadius, Math.Clamp(value, 0, 250));
+    }
+
+    public SolidColorBrush CommentBorderBrush => new(CommentBorderColor);
+
+    public SolidColorBrush CommentFillBrush => new(CommentFillColor);
+
+    public SolidColorBrush CommentMarkerBrush => new(Color);
+
+    public SolidColorBrush CommentTextBrush => new(CommentTextColor);
+
+    public void ResetCommentSettings()
+    {
+        Red = 37;
+        Green = 99;
+        Blue = 235;
+        Opacity = 1;
+        CommentBorderColor = Color.FromRgb(184, 199, 219);
+        CommentFillColor = Color.FromRgb(247, 250, 252);
+        CommentTextColor = Color.FromRgb(37, 49, 66);
+        CommentBorderThickness = 1.5;
+        CommentCardWidth = 390;
+        CommentCardMinHeight = 150;
+        CommentCardPadding = 22;
+        CommentCardCornerRadius = 16;
+        CommentFontSize = 14;
+        CommentShowHoverPreview = true;
+        CommentMarkerSize = 28;
+        CommentMarkerCornerRadius = 6;
+        CommentMarkerPadding = 3;
+        CommentBoundaryRadius = 22;
     }
 
     public bool IsCustomColorPickerOpen
@@ -103,6 +291,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
             {
                 RaisePropertyChanged(nameof(Color));
                 RaisePropertyChanged(nameof(RgbText));
+                RaisePropertyChanged(nameof(CommentMarkerBrush));
             }
         }
     }
@@ -116,6 +305,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
             {
                 RaisePropertyChanged(nameof(Color));
                 RaisePropertyChanged(nameof(RgbText));
+                RaisePropertyChanged(nameof(CommentMarkerBrush));
             }
         }
     }
@@ -129,6 +319,7 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
             {
                 RaisePropertyChanged(nameof(Color));
                 RaisePropertyChanged(nameof(RgbText));
+                RaisePropertyChanged(nameof(CommentMarkerBrush));
             }
         }
     }

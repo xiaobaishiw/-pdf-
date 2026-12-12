@@ -22,14 +22,109 @@ public static class HandwritingLayerTemplateTests
         HandwritingLayer_ShouldScaleSelectedStrokesAroundDisplayCenter();
         HandwritingLayer_ShouldEraseWholeStrokesInsteadOfPointRanges();
         HandwritingLayer_ShouldExposeUndoAndRedoMethods();
-        HandwritingLayer_ShouldExposeLivePredictionPreviewAndCommitPath();
-        HandwritingLayer_ShouldPreferNativeInputForPredictionEnabledWriting();
-        HandwritingLayer_ShouldPreserveStylusPressureInPredictionAndRendering();
-        HandwritingLayer_ShouldCommitTheDisplayedCornerGeometryExactly();
-        HandwritingLayer_ShouldCreateExactCorneredWpfStrokes();
+        HandwritingLayer_ShouldNeverPaintPredictionInkOverTheCanvas();
+        HandwritingLayer_ShouldKeepNativeInkAsTheOnlyLivePath();
         HandwritingLayer_ShouldExposePenTipHighlightOverlayAndState();
         HandwritingLayer_ShouldAllowAnExternalStylusEraserDiameter();
         HandwritingLayer_ShouldBindAndApplyTheEraserDiameter();
+        HandwritingLayer_ShouldKeepStylusMoveHotPathLightweight();
+        HandwritingLayer_ShouldKeepPressureEnabledForNativeInk();
+        TipHighlight_MustNotBeStolenOrHiddenByMouseSideEffects();
+    }
+
+    /// <summary>
+    /// 真实回归：放大时（LayoutTransform 伪 MouseLeave）与鼠标↔笔切换时
+    /// 笔尖高亮丢失，只能移出再移回工作区恢复；平移画布时环漂移。
+    /// 修复契约（结构化）：环的位置/显隐只由每帧同步器写入——事件路径不再
+    /// 显隐/写位置（双写竞争与伪离开从根上消失），指针解析笔优先、鼠标自愈，
+    /// 可见性按坐标边界判定，随内容坐标每帧重取自动补偿平移缩放。
+    /// </summary>
+    private static void TipHighlight_MustNotBeStolenOrHiddenByMouseSideEffects()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
+        var source = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        // 事件侧不再持有显隐权：伪 MouseLeave/StylusLeave 的隐藏窗口在结构上不存在。
+        TestAssert.True(
+            !source.Contains("InkSurface_MouseLeave", StringComparison.Ordinal) &&
+            !source.Contains("InkSurface_MouseEnter", StringComparison.Ordinal) &&
+            !source.Contains("InkSurface_StylusLeave", StringComparison.Ordinal),
+            "Event handlers must not own ring visibility any more (pseudo MouseLeave was the loss source).");
+
+        // 每帧同步器是唯一位置/显隐写入者：渲染帧内解析指针并直接更新几何。
+        TestAssert.True(
+            source.Contains("private void TipHighlightFrame_Rendering", StringComparison.Ordinal),
+            "A per-frame synchronizer must own ring position and visibility.");
+        var frame = ExtractMethod(source, "private void TipHighlightFrame_Rendering");
+        TestAssert.True(
+            frame.Contains("TryGetTipHighlightPoint", StringComparison.Ordinal) &&
+            frame.Contains("ShowTipHighlight(point)", StringComparison.Ordinal) &&
+            frame.Contains("HideTipHighlight(", StringComparison.Ordinal),
+            "The frame synchronizer must restore the ring when the pointer is over the surface and hide it when not.");
+
+        // 指针仲裁：笔在范围内优先，否则鼠标；两侧都每帧取点，鼠标同样有自愈。
+        var resolver = ExtractMethod(source, "private bool TryGetTipHighlightPoint");
+        TestAssert.True(
+            resolver.Contains("Stylus.CurrentStylusDevice is { InRange: true }", StringComparison.Ordinal) &&
+            resolver.Contains("pen.GetPosition(InkSurface)", StringComparison.Ordinal) &&
+            resolver.Contains("InkSurface.IsMouseOver", StringComparison.Ordinal) &&
+            resolver.Contains("Mouse.GetPosition(InkSurface)", StringComparison.Ordinal),
+            "Pointer resolution must prefer the pen but self-heal for the mouse too.");
+
+        // 可见性按坐标边界判定（替代 DirectlyOver 命中），平移/缩放/虚拟化回收均稳。
+        TestAssert.True(
+            source.Contains("private bool IsPointInsideTipHighlightSurface", StringComparison.Ordinal),
+            "Surface membership must be decided by coordinates so scrolling/recycling cannot misplace the ring.");
+
+        // 输入事件路径不得再写位置（双写竞争＝掉帧感的根源）。
+        var mouseMove = ExtractMethod(source, "private void InkSurface_PreviewMouseMove");
+        TestAssert.True(
+            !mouseMove.Contains("ShowTipHighlight", StringComparison.Ordinal),
+            "Move events must not write ring position; the frame synchronizer is the only writer.");
+        var inAirMove = ExtractMethod(source, "private void HandwritingLayer_PreviewStylusInAirMove");
+        TestAssert.True(
+            !inAirMove.Contains("ShowTipHighlight", StringComparison.Ordinal) &&
+            !inAirMove.Contains("HideTipHighlight()", StringComparison.Ordinal),
+            "Hover moves must neither write position nor hide the ring.");
+
+        TestAssert.True(
+            source.Contains("StartTipHighlightWatchdog();", StringComparison.Ordinal) &&
+            source.Contains("StopTipHighlightWatchdog();", StringComparison.Ordinal),
+            "The frame synchronizer must be tied to the load lifecycle.");
+
+        // 橡皮切换（笔快捷键/鼠标右键）与停顿成形期间高亮必须持续追踪，不得隐藏。
+        var canShowStart = source.IndexOf("private bool CanShowTipHighlight()", StringComparison.Ordinal);
+        TestAssert.True(canShowStart >= 0, "Expected to find CanShowTipHighlight.");
+        var canShow = source[canShowStart..source.IndexOf(";", canShowStart, StringComparison.Ordinal)];
+        TestAssert.True(
+            canShow.Contains("EditorToolKind.Eraser", StringComparison.Ordinal) &&
+            canShow.Contains("EditorToolKind.Lasso", StringComparison.Ordinal),
+            "Eraser/lasso interactions must keep the tip highlight tracking.");
+        var eraserBegin = ExtractMethod(source, "public void BeginStylusEraserGesture");
+        TestAssert.True(
+            !eraserBegin.Contains("HideTipHighlight()", StringComparison.Ordinal),
+            "Starting an eraser gesture must not hide the tip highlight.");
+    }
+
+    private static string ExtractMethod(string source, string signature)
+    {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        TestAssert.True(start >= 0, $"Expected to find method '{signature}'.");
+        var bodyStart = source.IndexOf('{', start);
+        var depth = 0;
+        for (var index = bodyStart; index < source.Length; index++)
+        {
+            if (source[index] == '{') depth++;
+            else if (source[index] == '}')
+            {
+                depth--;
+                if (depth == 0) return source[bodyStart..index];
+            }
+        }
+
+        throw new InvalidOperationException($"Unbalanced braces while extracting '{signature}'.");
     }
 
     private static void HandwritingLayer_ShouldExposePenTipHighlightOverlayAndState()
@@ -41,27 +136,34 @@ public static class HandwritingLayerTemplateTests
             "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
         var source = File.ReadAllText(layerPath);
 
+        var xNamespace = XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml");
         TestAssert.True(
-            document.Descendants(ns + "Ellipse").Any(ellipse =>
-                (string?)ellipse.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name") == "TipHighlightRing" &&
-                (string?)ellipse.Attribute("Width") == "20" &&
-                (string?)ellipse.Attribute("Height") == "20"),
-            "The handwriting layer should expose a fixed-size pen tip highlight ring.");
+            document.Descendants(ns + "Grid").Any(grid =>
+                (string?)grid.Attribute(xNamespace + "Name") == "TipHighlightVisual" &&
+                (string?)grid.Attribute("Width") == "20" &&
+                (string?)grid.Attribute("Height") == "20" &&
+                (string?)grid.Attribute("RenderTransformOrigin") == "0,0"),
+            "The handwriting layer should expose a fixed-size pen tip highlight visual root.");
+
+        TestAssert.True(
+            document.Descendants(ns + "Ellipse").Any(ellipse => (string?)ellipse.Attribute(xNamespace + "Name") == "TipHighlightRing") &&
+            document.Descendants(ns + "Ellipse").Any(ellipse => (string?)ellipse.Attribute(xNamespace + "Name") == "TipHighlightDotOuter") &&
+            document.Descendants(ns + "Ellipse").Any(ellipse => (string?)ellipse.Attribute(xNamespace + "Name") == "TipHighlightDotInner"),
+            "The pen tip highlight should contain the cursor ring plus a two-layer tip dot (white outer rim with an ink-colored core).");
 
         TestAssert.True(
             source.Contains("IsPenTipHighlightEnabledProperty", StringComparison.Ordinal) &&
-            source.Contains("StylusEnter", StringComparison.Ordinal) &&
             source.Contains("PreviewStylusInAirMoveEvent", StringComparison.Ordinal) &&
-            source.Contains("HandwritingLayer_PreviewStylusMove", StringComparison.Ordinal) &&
-            source.Contains("InkSurface_MouseEnter", StringComparison.Ordinal) &&
-            source.Contains("InkSurface_MouseLeave", StringComparison.Ordinal) &&
-            source.Contains("ShowTipHighlight(e.GetPosition(InkSurface))", StringComparison.Ordinal) &&
+            source.Contains("HandwritingLayer_PreviewStylusInAirMove", StringComparison.Ordinal) &&
             source.Contains("LostMouseCapture += (_, _) =>", StringComparison.Ordinal) &&
-            source.Contains("_tipHighlightStrokeActive", StringComparison.Ordinal) &&
-            source.Contains("device.InAir", StringComparison.Ordinal) &&
+            source.Contains("RestoreTipHighlightAfterStylusUp", StringComparison.Ordinal) &&
             source.Contains("TipHighlightFadeDuration", StringComparison.Ordinal) &&
-            source.Contains("CanShowTipHighlight", StringComparison.Ordinal),
-            "Pen tip highlighting should keep tracking handled stylus hover packets at the handwriting-layer level.");
+            source.Contains("CanShowTipHighlight", StringComparison.Ordinal) &&
+            source.Contains("CompositionTarget.Rendering", StringComparison.Ordinal) &&
+            source.Contains("CompositionTarget.Rendering -=", StringComparison.Ordinal) &&
+            source.Contains("_tipHighlightTransform.Matrix", StringComparison.Ordinal) &&
+            source.Contains("TipHighlightFrame_Rendering", StringComparison.Ordinal),
+            "Pen tip highlighting should keep tracking at render-frame frequency at the handwriting-layer level.");
     }
 
     private static void HandwritingLayer_ShouldAllowAnExternalStylusEraserDiameter()
@@ -103,6 +205,38 @@ public static class HandwritingLayerTemplateTests
                 workspaceSource.Contains("EraserHitDiameter=", StringComparison.Ordinal),
                 $"{Path.GetFileName(workspaceFile)} should bind the current drawing diameter to its handwriting layer.");
         }
+    }
+
+    private static void HandwritingLayer_ShouldKeepStylusMoveHotPathLightweight()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("PreviewStylusMoveEvent", StringComparison.Ordinal) &&
+            source.Contains("PreviewStylusInAirMoveEvent", StringComparison.Ordinal) &&
+            !source.Contains("Stylus.StylusMoveEvent", StringComparison.Ordinal) &&
+            !source.Contains("Stylus.StylusInAirMoveEvent", StringComparison.Ordinal) &&
+            !source.Contains("TrackPredictionPointer(point)", StringComparison.Ordinal) &&
+            !source.Contains("_predictionPointerActive", StringComparison.Ordinal) &&
+            source.Contains("RequestCommandRequery", StringComparison.Ordinal) &&
+            source.Contains("_tipHighlightBrush.Freeze()", StringComparison.Ordinal),
+            "Stylus move handling should avoid duplicate routed handlers, formation work, unnecessary pressure reads, and repeated UI allocations.");
+    }
+
+    private static void HandwritingLayer_ShouldKeepPressureEnabledForNativeInk()
+    {
+        var path = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
+        var source = File.ReadAllText(path);
+
+        TestAssert.True(
+            source.Contains("display.IgnorePressure = false", StringComparison.Ordinal) &&
+            source.Contains("IgnorePressure = false", StringComparison.Ordinal),
+            "Native Ink drawing attributes must preserve pressure packets from Voidlink/Sunshine.");
     }
 
     private static XDocument LoadHandwritingLayerDocument()
@@ -345,6 +479,11 @@ public static class HandwritingLayerTemplateTests
             "The eraser tool should remove the touched stroke as a whole.");
 
         TestAssert.True(
+            source.Contains("strokes.HitTest(basePoint, hitDiameter)", StringComparison.Ordinal) &&
+            source.Contains("InkStrokeHitTesting.IsHit", StringComparison.Ordinal),
+            "The eraser should retain native WPF hit testing and use geometric fallback when native hit testing misses.");
+
+        TestAssert.True(
             !source.Contains("EditorToolKind.Eraser => InkCanvasEditingMode.EraseByPoint", StringComparison.Ordinal),
             "The eraser tool should not erase by point because that behaves like a range eraser.");
     }
@@ -374,182 +513,47 @@ public static class HandwritingLayerTemplateTests
             "The handwriting layer should expose undo/redo entry points for routed keyboard commands.");
     }
 
-    private static void HandwritingLayer_ShouldExposeLivePredictionPreviewAndCommitPath()
+    private static void HandwritingLayer_ShouldNeverPaintPredictionInkOverTheCanvas()
     {
         var document = LoadHandwritingLayerDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
-        var path = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory,
-            "..",
-            "..",
-            "..",
-            "..",
-            "..",
-            "src",
-            "InkboardPdfStudio",
-            "Views",
-            "Controls",
-            "HandwritingLayer.xaml.cs"));
-        var source = File.ReadAllText(path);
+        var source = File.ReadAllText(LayerSourcePath());
 
         TestAssert.True(
-            document.Descendants(ns + "InkCanvas").Any(canvas =>
-                (string?)canvas.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name") == "PredictionOverlay" &&
-                (string?)canvas.Attribute("IsHitTestVisible") == "False"),
-            "The handwriting layer should expose a non-interactive InkCanvas prediction overlay while the pointer is still down.");
+            document.Descendants(ns + "InkCanvas").Count() == 1,
+            "The handwriting layer should expose exactly one ink canvas so nothing can ever be painted over the live stroke.");
 
         TestAssert.True(
-            source.Contains("PredictionOverlay.Strokes.Clear()", StringComparison.Ordinal) &&
-            source.Contains("var previewStrokes = CreatePredictedStrokes(", StringComparison.Ordinal) &&
-            !source.Contains("PredictionDraft", StringComparison.Ordinal),
-            "Prediction preview should use the same WPF Ink strokes and drawing attributes as the committed stroke.");
-
-        TestAssert.True(
-            source.Contains("CommitCustomPredictionStroke", StringComparison.Ordinal) &&
-            source.Contains("InkCanvasEditingMode.None", StringComparison.Ordinal) &&
-            source.Contains("CaptureStylus", StringComparison.Ordinal),
-            "Prediction-enabled strokes should be captured, previewed, and committed by the handwriting layer before InkCanvas finalizes input.");
+            !document.Descendants().Any(element => element.Name.LocalName == "PredictionOverlay") &&
+            !source.Contains("PredictionOverlay", StringComparison.Ordinal) &&
+            !source.Contains("UpdatePredictionVisual", StringComparison.Ordinal) &&
+            !source.Contains("CommitCustomPredictionStroke", StringComparison.Ordinal),
+            "Prediction must never paint its own ink ahead of the pen tip; ink is rendered by the native canvas only.");
     }
 
-    private static void HandwritingLayer_ShouldPreferNativeInputForPredictionEnabledWriting()
+    private static void HandwritingLayer_ShouldKeepNativeInkAsTheOnlyLivePath()
     {
-        var path = Path.GetFullPath(Path.Combine(
+        var source = File.ReadAllText(LayerSourcePath());
+
+        TestAssert.True(
+            source.Contains("var mode = ResolveEditingMode(inputTool, IsRecognitionModeEnabled);", StringComparison.Ordinal) &&
+            source.Contains("EditorToolKind.Pen => InkCanvasEditingMode.Ink", StringComparison.Ordinal) &&
+            !source.Contains("IsCustomPredictionInput", StringComparison.Ordinal) &&
+            !source.Contains("_predictionCustomStrokeActive", StringComparison.Ordinal),
+            "The pen should always write through the native ink canvas instead of a custom prediction input path.");
+
+        TestAssert.True(
+            !source.Contains("BeginPredictionPointer", StringComparison.Ordinal) &&
+            !source.Contains("TrackPredictionPointer", StringComparison.Ordinal) &&
+            !source.Contains("_predictionPointerActive", StringComparison.Ordinal) &&
+            !source.Contains("PredictionPauseDuration", StringComparison.Ordinal) &&
+            !source.Contains("_predictionPauseTimer", StringComparison.Ordinal),
+            "Formation must not add move-path tracking, packet interception, or a mid-stroke preview timer.");
+    }
+
+    private static string LayerSourcePath()
+        => Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory, "..", "..", "..", "..", "..",
             "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
-        var source = File.ReadAllText(path);
 
-        TestAssert.True(
-            source.Contains("_predictionCustomStrokeActive = IsCustomPredictionInput()", StringComparison.Ordinal) &&
-            source.Contains("return false;", StringComparison.Ordinal),
-            "Prediction should keep native InkCanvas input live and only correct a completed stroke when appropriate.");
-    }
-
-    private static void HandwritingLayer_ShouldPreserveStylusPressureInPredictionAndRendering()
-    {
-        var path = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "src", "InkboardPdfStudio", "Views", "Controls", "HandwritingLayer.xaml.cs"));
-        var source = File.ReadAllText(path);
-
-        TestAssert.True(
-            source.Contains("GetStylusPressure", StringComparison.Ordinal) &&
-            source.Contains("PressureFactor", StringComparison.Ordinal) &&
-            source.Contains("BeginPredictionPointer(e.GetPosition(InkSurface), GetStylusPressure(e))", StringComparison.Ordinal) &&
-            source.Contains("TrackPredictionPointer(e.GetPosition(InkSurface), GetStylusPressure(e))", StringComparison.Ordinal),
-            "Stylus packets should carry real pressure into the prediction path.");
-
-        TestAssert.True(
-            source.Contains("ResolveInputTool() == EditorToolKind.Eraser", StringComparison.Ordinal) &&
-            source.Contains("_isStylusEraserGesture", StringComparison.Ordinal) &&
-            source.Contains("EraseStrokesAtPoint(e.GetPosition(InkSurface))", StringComparison.Ordinal) &&
-            source.Contains("InkSurface.CaptureStylus()", StringComparison.Ordinal),
-            "The eraser must remove strokes directly from stylus packets instead of relying only on InkCanvas's default editing mode.");
-
-        TestAssert.True(
-            source.Contains("public bool EraseStrokesAtPoint", StringComparison.Ordinal) &&
-            source.Contains("BeginEraserGesture", StringComparison.Ordinal),
-            "The handwriting layer should expose a reusable right-button eraser gesture.");
-    }
-
-    private static void HandwritingLayer_ShouldCommitTheDisplayedCornerGeometryExactly()
-    {
-        var path = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory,
-            "..",
-            "..",
-            "..",
-            "..",
-            "..",
-            "src",
-            "InkboardPdfStudio",
-            "Views",
-            "Controls",
-            "HandwritingLayer.xaml.cs"));
-        var source = File.ReadAllText(path);
-
-        TestAssert.True(
-            source.Contains("var displayedPrediction = _activePrediction ?? _lastValidPrediction", StringComparison.Ordinal) &&
-            !source.Contains("_activePrediction = BuildAdjustedPrediction(releasePoint)", StringComparison.Ordinal),
-            "Pointer-up should commit the last visible prediction instead of recalculating an unseen geometry state.");
-
-        TestAssert.True(
-            source.Contains("StrokePrediction.ShouldPreserveCorners", StringComparison.Ordinal) &&
-            source.Contains("committedAttributes.FitToCurve = false", StringComparison.Ordinal),
-            "Cornered predicted shapes should disable WPF curve fitting when committed.");
-    }
-
-    private static void HandwritingLayer_ShouldCreateExactCorneredWpfStrokes()
-    {
-        var createMethod = typeof(HandwritingLayer)
-            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
-            .Single(method =>
-                method.Name == "CreatePredictedStrokes" &&
-                method.GetParameters().Length == 4);
-        var sourcePoints = new StylusPointCollection
-        {
-            new StylusPoint(20, 30, 0.35f),
-            new StylusPoint(120, 90, 0.8f),
-        };
-        var rectanglePoints = new[]
-        {
-            new Point(20, 30),
-            new Point(120, 30),
-            new Point(120, 90),
-            new Point(20, 90),
-            new Point(20, 30),
-        };
-        var attributes = new DrawingAttributes
-        {
-            Width = 7,
-            Height = 7,
-            FitToCurve = true,
-        };
-
-        var rectangleStrokes = (IReadOnlyList<Stroke>?)createMethod.Invoke(
-            null,
-            new object?[]
-            {
-                sourcePoints,
-                rectanglePoints,
-                attributes,
-                StrokePredictionKind.Rectangle,
-            }) ?? throw new InvalidOperationException("Expected committed rectangle strokes.");
-
-        TestAssert.Equal(4, rectangleStrokes.Count);
-        TestAssert.True(attributes.FitToCurve, "Committing a prediction must not mutate the selected brush attributes.");
-        TestAssert.True(
-            rectangleStrokes[0].StylusPoints.Any(point => point.PressureFactor >= 0.35f) &&
-            rectangleStrokes.Any(stroke => stroke.StylusPoints.Any(point => point.PressureFactor >= 0.8f)),
-            "Predicted WPF strokes should retain pressure samples instead of flattening every point to a midpoint pressure.");
-        for (var segmentIndex = 0; segmentIndex < rectangleStrokes.Count; segmentIndex++)
-        {
-            var segment = rectangleStrokes[segmentIndex];
-            TestAssert.True(!segment.DrawingAttributes.FitToCurve);
-            TestAssert.Equal(2, segment.StylusPoints.Count);
-            TestAssert.Equal(rectanglePoints[segmentIndex].X, segment.StylusPoints[0].X);
-            TestAssert.Equal(rectanglePoints[segmentIndex].Y, segment.StylusPoints[0].Y);
-            TestAssert.Equal(rectanglePoints[segmentIndex + 1].X, segment.StylusPoints[1].X);
-            TestAssert.Equal(rectanglePoints[segmentIndex + 1].Y, segment.StylusPoints[1].Y);
-        }
-
-        var ellipseStrokes = (IReadOnlyList<Stroke>?)createMethod.Invoke(
-            null,
-            new object?[]
-            {
-                sourcePoints,
-                rectanglePoints,
-                attributes,
-                StrokePredictionKind.Ellipse,
-            }) ?? throw new InvalidOperationException("Expected a committed ellipse stroke.");
-        TestAssert.Equal(1, ellipseStrokes.Count);
-        TestAssert.True(ellipseStrokes[0].DrawingAttributes.FitToCurve);
-
-        var viewModelPath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "src", "InkboardPdfStudio", "ViewModels", "EditorViewModel.cs"));
-        var viewModelSource = File.ReadAllText(viewModelPath);
-        TestAssert.True(
-            viewModelSource.Contains("IgnorePressure = false", StringComparison.Ordinal),
-            "The active brush and restored brush attributes should not disable pressure sensitivity.");
-    }
 }

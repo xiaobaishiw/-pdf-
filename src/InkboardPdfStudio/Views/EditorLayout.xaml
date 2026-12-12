@@ -5,18 +5,17 @@
              xmlns:motion="clr-namespace:InkboardPdfStudio.Infrastructure"
              xmlns:models="clr-namespace:InkboardPdfStudio.Models"
              xmlns:views="clr-namespace:InkboardPdfStudio.Views"
+             PreviewMouseDown="EditorLayout_PreviewMouseDown"
+             PreviewMouseUp="EditorLayout_PreviewMouseUp"
              motion:UiMotion.AnimateOnLoad="True">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-        <Style x:Key="EditorSidebarVisibilityStyle" TargetType="Border">
+        <Style x:Key="EditorSidebarPanelStyle" TargetType="Border">
             <Setter Property="Visibility" Value="Visible" />
             <Setter Property="Width" Value="208" />
             <Setter Property="Margin" Value="0,0,10,0" />
             <Setter Property="Padding" Value="10,10,10,12" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsThumbnailSidebarVisible}" Value="False">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
                 <DataTrigger Binding="{Binding IsChromeCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
@@ -25,10 +24,34 @@
                     <Setter Property="Margin" Value="0,0,8,0" />
                     <Setter Property="Padding" Value="8,8,8,10" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsCompactLayout, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PageSidebarVisibilityStyle"
+               TargetType="Border"
+               BasedOn="{StaticResource EditorSidebarPanelStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsThumbnailSidebarVisible}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsWhiteboardDocument}" Value="True">
+                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsWhiteboardDocument}" Value="True" />
+                        <Condition Binding="{Binding IsEmbeddedWhiteboardDocument}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="LayerSidebarVisibilityStyle"
+               TargetType="Border"
+               BasedOn="{StaticResource EditorSidebarPanelStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsLayerSidebarVisible}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
             </Style.Triggers>
@@ -131,7 +154,26 @@
 
             <Border Grid.Column="0"
                     motion:UiMotion.AnimateWhenVisible="True"
-                    Style="{StaticResource EditorSidebarVisibilityStyle}">
+                    Style="{StaticResource PageSidebarVisibilityStyle}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right"
+                                Command="{Binding ToggleThumbnailSidebarCommand}"
+                                Content="×"
+                                ToolTip="关闭页面缩略图"
+                                AutomationProperties.Name="关闭页面缩略图"
+                                Padding="5,1"
+                                FontSize="16"
+                                FontWeight="Bold"
+                                Foreground="{DynamicResource AppMutedTextBrush}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand" />
+                        <TextBlock Text="页面"
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AppTextBrush}" />
+                    </DockPanel>
                 <ScrollViewer x:Name="ThumbnailScrollViewer"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
@@ -198,8 +240,8 @@
                                             </Grid.RowDefinitions>
                                             <Border Height="102"
                                                     CornerRadius="10"
-                                                    Background="#F3F6FB"
-                                                    BorderBrush="#D8E0EA"
+                                                    Background="{DynamicResource AppSoftSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource AppBorderBrush}"
                                                     BorderThickness="3">
                                                 <Grid Margin="8">
                                                     <Image Source="{Binding PreviewImage}"
@@ -234,14 +276,171 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="0"
+                    motion:UiMotion.AnimateWhenVisible="True"
+                    Style="{StaticResource LayerSidebarVisibilityStyle}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right"
+                                Command="{Binding CloseLayerPanelCommand}"
+                                Content="×"
+                                ToolTip="关闭图层页"
+                                AutomationProperties.Name="关闭图层页"
+                                Padding="5,1"
+                                FontSize="16"
+                                FontWeight="Bold"
+                                Foreground="{DynamicResource AppMutedTextBrush}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand" />
+                        <TextBlock Text="图层页"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AppTextBrush}" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Button Command="{Binding OpenMainDocumentCommand}"
+                                    Padding="7"
+                                    Margin="0,0,0,10"
+                                    HorizontalContentAlignment="Stretch">
+                                <StackPanel>
+                                    <Border Height="102" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
+                                        <Image Source="{Binding CurrentPageImage}" Stretch="Uniform" />
+                                    </Border>
+                                     <TextBlock Text="主文档" Margin="0,6,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource AppTextBrush}" />
+                                </StackPanel>
+                            </Button>
+                            <ItemsControl ItemsSource="{Binding DocumentLayers}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="7"
+                                                Margin="0,0,0,10"
+                                                Background="{DynamicResource AppSurfaceBrush}"
+                                                CornerRadius="12">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="BorderBrush" Value="#D9E0E8" />
+                                                    <Setter Property="BorderThickness" Value="2" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Background" Value="#E3EDF9" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource AppAccentRedBrush}" />
+                                                            <Setter Property="BorderThickness" Value="3" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel>
+                                                <Button Command="{Binding DataContext.OpenLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{StaticResource SidebarThumbnailButtonStyle}">
+                                                    <Border Height="102" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
+                                                        <Image Source="{Binding PreviewImage}" Stretch="Uniform" />
+                                                    </Border>
+                                                </Button>
+                                                <TextBlock Text="{Binding Name}"
+                                                           Margin="0,6,0,0"
+                                                           HorizontalAlignment="Center"
+                                                           Foreground="{DynamicResource AppTextBrush}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         Margin="0,6,0,0"
+                                                         HorizontalContentAlignment="Center"
+                                                         Background="Transparent"
+                                                         BorderThickness="0"
+                                                         Foreground="{DynamicResource AppTextBrush}">
+                                                    <TextBox.Style>
+                                                        <Style TargetType="TextBox">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBox.Style>
+                                                </TextBox>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
+                                                    <Button Command="{Binding DataContext.OpenLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="打开"
+                                                            Padding="6,3"
+                                                            Margin="0,0,5,0" />
+                                                    <Button Command="{Binding DataContext.BeginRenameLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="重命名"
+                                                            Padding="6,3"
+                                                            Margin="0,0,5,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Command="{Binding DataContext.CommitRenameLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="完成"
+                                                            Padding="6,3"
+                                                            Margin="0,0,5,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Command="{Binding DataContext.RequestDeleteLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="删除"
+                                                            Foreground="{DynamicResource AppDangerBrush}"
+                                                            Padding="6,3" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="页面缩略图已关闭，图层页暂代此位置。"
+                                       Margin="4,4,4,0"
+                                       TextWrapping="Wrap"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource AppMutedTextBrush}"
+                                       TextAlignment="Center"
+                                       Visibility="{Binding IsLayerSidebarReplacementActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
             <Grid Grid.Column="1"
-                  x:Name="WorkspaceHost"
-                  PreviewMouseDown="WorkspaceHost_PreviewMouseDown"
-                  PreviewMouseMove="WorkspaceHost_PreviewMouseMove"
-                  PreviewMouseUp="WorkspaceHost_PreviewMouseUp"
-                   LostMouseCapture="WorkspaceHost_LostMouseCapture"
+                   x:Name="WorkspaceHost"
+                   PreviewMouseDown="WorkspaceHost_PreviewMouseDown"
+                   PreviewMouseMove="WorkspaceHost_PreviewMouseMove"
+                   PreviewMouseUp="WorkspaceHost_PreviewMouseUp"
+                    LostMouseCapture="WorkspaceHost_LostMouseCapture"
                    ContextMenuOpening="WorkspaceHost_ContextMenuOpening">
                 <Grid.ContextMenu>
                     <ContextMenu x:Name="SelectionContextMenu">
@@ -262,79 +461,6 @@
                         <MenuItem Header="删除选中内容" Click="SelectionDeleteMenuItem_Click" />
                     </ContextMenu>
                 </Grid.ContextMenu>
-                <Border HorizontalAlignment="Left"
-                        VerticalAlignment="Stretch"
-                        Width="230"
-                        Margin="0,0,10,0"
-                        Padding="12"
-                        Background="#F8FAFC"
-                        BorderBrush="#D8E0EA"
-                        BorderThickness="0,0,1,0"
-                        Panel.ZIndex="35"
-                        Visibility="{Binding IsLayerPanelOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <Button DockPanel.Dock="Right"
-                                    Command="{Binding CloseLayerPanelCommand}"
-                                    Content="×"
-                                    Padding="5,1" />
-                            <TextBlock Text="图层页"
-                                       FontWeight="SemiBold"
-                                       FontSize="16"
-                                       Foreground="#182230" />
-                        </DockPanel>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel>
-                                <Button Command="{Binding OpenMainDocumentCommand}"
-                                        Padding="8"
-                                        Margin="0,0,0,10"
-                                        HorizontalContentAlignment="Stretch">
-                                    <StackPanel>
-                                        <Border Height="110" Background="White" BorderBrush="#D8E0EA" BorderThickness="1">
-                                            <Image Source="{Binding CurrentPageImage}" Stretch="Uniform" />
-                                        </Border>
-                                        <TextBlock Text="主文档" Margin="0,6,0,0" HorizontalAlignment="Center" Foreground="#405066" />
-                                    </StackPanel>
-                                </Button>
-                                <ItemsControl ItemsSource="{Binding DocumentLayers}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Command="{Binding DataContext.OpenLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Padding="8"
-                                                    Margin="0,0,0,10"
-                                                    HorizontalContentAlignment="Stretch">
-                                                <StackPanel>
-                                                    <Border Height="110" Background="White" BorderBrush="#D8E0EA" BorderThickness="1">
-                                                        <Image Source="{Binding PreviewImage}" Stretch="Uniform" />
-                                                    </Border>
-                                                    <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                             Margin="0,6,0,0"
-                                                             HorizontalContentAlignment="Center"
-                                                             Background="Transparent"
-                                                             BorderThickness="0"
-                                                             Foreground="#405066" />
-                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
-                                                        <Button Command="{Binding DataContext.OpenLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}"
-                                                                Content="打开"
-                                                                Padding="7,3"
-                                                                Margin="0,0,5,0" />
-                                                        <Button Command="{Binding DataContext.RequestDeleteLayerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}"
-                                                                Content="删除"
-                                                                Foreground="#B42318"
-                                                                Padding="7,3" />
-                                                    </StackPanel>
-                                                </StackPanel>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </DockPanel>
-                </Border>
                 <controls:PdfWorkspace x:Name="Workspace"
                                        motion:UiMotion.AnimateWhenVisible="True">
                     <controls:PdfWorkspace.Style>
@@ -344,9 +470,6 @@
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsWhiteboardDocument}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="True">
-                                    <Setter Property="Margin" Value="230,0,0,0" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -362,9 +485,6 @@
                                 <DataTrigger Binding="{Binding IsWhiteboardDocument}" Value="True">
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="True">
-                                    <Setter Property="Margin" Value="230,0,0,0" />
-                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </controls:WhiteboardWorkspace.Style>
@@ -374,16 +494,17 @@
                                           ItemsSource="{Binding ToolbarEntries}"
                                           DockState="{Binding ToolbarDockState, Mode=TwoWay}"
                                           IsSettingsOpen="{Binding IsSettingsOpen, Mode=TwoWay}"
+                                          InputAnchorPoint="{Binding DataContext.SettingsInputAnchorPoint, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          HasInputAnchor="{Binding DataContext.HasSettingsInputAnchor, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                           OnSelectTool="{Binding SelectToolCommand}"
                                           OnOpenSettings="{Binding OpenSettingsCommand}"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Top"
                                           Panel.ZIndex="20">
                     <controls:FloatingToolbar.Style>
                         <Style TargetType="controls:FloatingToolbar">
                             <Setter Property="Margin" Value="0" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsLayerPanelOpen}" Value="True">
-                                    <Setter Property="Margin" Value="230,0,0,0" />
-                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </controls:FloatingToolbar.Style>
@@ -393,28 +514,28 @@
                         VerticalAlignment="Bottom"
                         Margin="0,0,0,14"
                         Padding="8,6"
-                        Background="#FDFEFF"
-                        BorderBrush="#C9D4E0"
+                        Background="{DynamicResource AppSurfaceBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="12"
                         Panel.ZIndex="40"
                         motion:UiMotion.AnimateWhenVisible="True"
                         Visibility="{Binding HasEditableSelection, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="选中" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#59697B" FontWeight="SemiBold" />
-                        <TextBlock Text="颜色" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#59697B" />
+                        <TextBlock Text="选中" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource AppMutedTextBrush}" FontWeight="SemiBold" />
+                        <TextBlock Text="颜色" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource AppMutedTextBrush}" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="#111827" Content="黑" Click="SelectionColorButton_Click" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="#DC2626" Content="红" Click="SelectionColorButton_Click" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="#2563EB" Content="蓝" Click="SelectionColorButton_Click" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="#059669" Content="绿" Click="SelectionColorButton_Click" />
                         <Separator Width="1" Margin="6,3" />
-                        <TextBlock Text="粗细" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#59697B" />
+                        <TextBlock Text="粗细" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource AppMutedTextBrush}" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="1" Content="1" Click="SelectionThicknessButton_Click" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="2.5" Content="2.5" Click="SelectionThicknessButton_Click" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="5" Content="5" Click="SelectionThicknessButton_Click" />
                         <Separator Width="1" Margin="6,3" />
                         <Button Style="{StaticResource SelectionActionButtonStyle}" Tag="#334A90D9" Content="填充" Click="SelectionFillButton_Click" />
-                        <Button Style="{StaticResource SelectionActionButtonStyle}" Content="删除" Foreground="#B42318" Click="SelectionDeleteButton_Click" />
+                        <Button Style="{StaticResource SelectionActionButtonStyle}" Content="删除" Foreground="{DynamicResource AppDangerBrush}" Click="SelectionDeleteButton_Click" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -424,7 +545,7 @@
         <Grid Panel.ZIndex="50" Grid.RowSpan="2"
               Visibility="{Binding IsAnyPopupOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
             <!-- Scrim: click to close -->
-            <Border Background="#88000000"
+            <Border Background="{DynamicResource AppOverlayBrush}"
                     MouseLeftButtonDown="ScrimBorder_MouseLeftButtonDown" />
 
             <!-- Popup content -->
@@ -454,6 +575,34 @@
                  Layer="{Binding ActiveLayer}"
                  Visibility="{Binding IsLayerEditorOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
                  Panel.ZIndex="58" />
+        </Grid>
+
+        <Grid x:Name="CommentSettingsLayer"
+              Grid.Row="1"
+              Panel.ZIndex="58"
+              Visibility="{Binding IsCommentSettingsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="{DynamicResource AppOverlayBrush}"
+                    MouseLeftButtonDown="CommentSettingsBackdrop_MouseLeftButtonDown" />
+            <Border HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,12,24,0"
+                    MouseLeftButtonDown="CommentSettingsPanel_MouseLeftButtonDown">
+                <controls:ToolSettingsPopover DataContext="{Binding ActiveToolSettings}"
+                                              EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            </Border>
+        </Grid>
+
+        <Grid x:Name="PenSettingsLayer"
+              Grid.RowSpan="2"
+              Panel.ZIndex="59"
+              Background="Transparent"
+              PreviewMouseLeftButtonDown="PenSettingsLayer_PreviewMouseLeftButtonDown"
+              Visibility="{Binding IsPenSettingsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="{DynamicResource AppOverlayBrush}"
+                    IsHitTestVisible="False" />
+            <controls:PenSettingsOverlay EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" />
         </Grid>
 
         <Grid x:Name="CommentEditorLayer"

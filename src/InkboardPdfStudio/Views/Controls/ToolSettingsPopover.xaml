@@ -11,14 +11,14 @@
         <Style x:Key="SectionLabelStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,10,0,6" />
+            <Setter Property="Margin" Value="0,16,0,8" />
         </Style>
 
         <Style x:Key="RgbNumberBoxStyle" TargetType="TextBox">
             <Setter Property="Padding" Value="10,7" />
             <Setter Property="BorderThickness" Value="2.5" />
-            <Setter Property="BorderBrush" Value="#C9D5E6" />
-            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AppInputSurfaceBrush}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
 
@@ -42,10 +42,10 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Width="312"
-            Padding="16"
-            Background="#FFFFFFFF"
-            BorderBrush="#E5ECF4"
+    <Border Width="340"
+            Padding="20"
+            Background="{DynamicResource AppSurfaceElevatedBrush}"
+            BorderBrush="{DynamicResource AppBorderBrush}"
             BorderThickness="1"
             CornerRadius="18"
             SnapsToDevicePixels="True">
@@ -207,11 +207,13 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <Slider Minimum="0.5"
-                        Maximum="24"
-                        Value="{Binding Thickness, Mode=TwoWay}">
-                    <Slider.Style>
-                        <Style TargetType="Slider">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="76" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding HasThickness}" Value="True">
@@ -219,8 +221,20 @@
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </Slider.Style>
-                </Slider>
+                    </Grid.Style>
+                    <Slider Grid.Column="0"
+                            Minimum="0.5"
+                            Maximum="24"
+                            Margin="0,0,10,0"
+                            Value="{Binding Thickness, Mode=TwoWay}" />
+                    <TextBox Grid.Column="1"
+                             Text="{Binding Thickness, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat=F1}"
+                             Style="{StaticResource RgbNumberBoxStyle}"
+                             MinWidth="76"
+                             Padding="6,3"
+                             VerticalContentAlignment="Center"
+                             ToolTip="笔画粗细，范围 0.5–24" />
+                </Grid>
 
                 <TextBlock Text="透明度">
                     <TextBlock.Style>
@@ -249,6 +263,82 @@
                     </Slider.Style>
                 </Slider>
 
+                <StackPanel Margin="0,16,0,0">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasCommentSettings}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Text="批注外观"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AppTextBrush}" />
+                    <TextBlock Text="只保留会影响批注的选项，修改会立即应用到已有批注。"
+                               Margin="0,3,0,10"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               TextWrapping="Wrap" />
+
+                    <TextBlock Text="卡片边框颜色" Style="{StaticResource SectionLabelStyle}" />
+                    <WrapPanel>
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#B8C7DB" Click="CommentColorPresetButton_OnClick" ToolTip="雾蓝边框" Background="#B8C7DB" />
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#D9A441" Click="CommentColorPresetButton_OnClick" ToolTip="暖金边框" Background="#D9A441" />
+                        <Button Width="34" Height="30" Tag="#D96B6B" Click="CommentColorPresetButton_OnClick" ToolTip="珊瑚边框" Background="#D96B6B" />
+                    </WrapPanel>
+
+                    <TextBlock Text="卡片底色" Style="{StaticResource SectionLabelStyle}" />
+                    <WrapPanel>
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#F7FAFC" Click="CommentColorPresetButton_OnClick" ToolTip="雾白" Background="#F7FAFC" />
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#FFF9E8" Click="CommentColorPresetButton_OnClick" ToolTip="暖米" Background="#FFF9E8" />
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#EEF7F4" Click="CommentColorPresetButton_OnClick" ToolTip="浅绿" Background="#EEF7F4" />
+                        <Button Width="34" Height="30" Tag="#F4F0FA" Click="CommentColorPresetButton_OnClick" ToolTip="淡紫" Background="#F4F0FA" />
+                    </WrapPanel>
+
+                    <TextBlock Text="文字颜色" Style="{StaticResource SectionLabelStyle}" />
+                    <WrapPanel>
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#253142" Click="CommentColorPresetButton_OnClick" ToolTip="深灰蓝" Background="#253142" />
+                        <Button Width="34" Height="30" Margin="0,0,8,0" Tag="#3F5B8C" Click="CommentColorPresetButton_OnClick" ToolTip="雾蓝字" Background="#3F5B8C" />
+                        <Button Width="34" Height="30" Tag="#8A4B23" Click="CommentColorPresetButton_OnClick" ToolTip="暖棕字" Background="#8A4B23" />
+                    </WrapPanel>
+
+                    <TextBlock Text="边框粗细" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="0.5" Maximum="8" Value="{Binding CommentBorderThickness, Mode=TwoWay}" />
+
+                    <TextBlock Text="卡片宽度" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="280" Maximum="680" Value="{Binding CommentCardWidth, Mode=TwoWay}" />
+                    <TextBlock Text="卡片最小高度" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="100" Maximum="420" Value="{Binding CommentCardMinHeight, Mode=TwoWay}" />
+                    <TextBlock Text="内边距" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="8" Maximum="40" Value="{Binding CommentCardPadding, Mode=TwoWay}" />
+                    <TextBlock Text="圆角" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="0" Maximum="32" Value="{Binding CommentCardCornerRadius, Mode=TwoWay}" />
+                    <TextBlock Text="字号" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="10" Maximum="24" Value="{Binding CommentFontSize, Mode=TwoWay}" />
+                    <TextBlock Text="图标尺寸" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="4" Maximum="128" Value="{Binding CommentMarkerSize, Mode=TwoWay}" />
+                    <TextBlock Text="图标圆角" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="0" Maximum="12" Value="{Binding CommentMarkerCornerRadius, Mode=TwoWay}" />
+                    <TextBlock Text="图标内边距" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="0" Maximum="8" Value="{Binding CommentMarkerPadding, Mode=TwoWay}" />
+                    <TextBlock Text="避让半径" Style="{StaticResource SectionLabelStyle}" />
+                    <Slider Minimum="0" Maximum="250" Value="{Binding CommentBoundaryRadius, Mode=TwoWay}" />
+
+                    <CheckBox Margin="0,10,0,0"
+                              Content="显示落点悬停预览"
+                              IsChecked="{Binding CommentShowHoverPreview, Mode=TwoWay}"
+                              Foreground="{DynamicResource AppTextBrush}"
+                              ToolTip="选择批注工具时，在画布上显示气泡落点预览。" />
+                    <Button Margin="0,12,0,0"
+                            Padding="10,7"
+                            Content="恢复批注默认设置"
+                            Command="{Binding EditorViewModel.ResetCommentSettingsCommand, ElementName=Root}" />
+                </StackPanel>
+
                 <CheckBox Margin="0,12,0,0"
                           Content="平滑线条"
                           IsChecked="{Binding SmoothLines, Mode=TwoWay}"
@@ -257,7 +347,7 @@
                         <Style TargetType="CheckBox">
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasColor}" Value="True">
+                                <DataTrigger Binding="{Binding HasLineSmoothing}" Value="True">
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -265,28 +355,41 @@
                     </CheckBox.Style>
                 </CheckBox>
 
-                <CheckBox Margin="0,10,0,0"
-                          Content="线条预测"
-                          IsChecked="{Binding LinePredictionEnabled, Mode=TwoWay}"
-                          Foreground="{DynamicResource AppTextBrush}"
-                          ToolTip="仅在终点停顿约半秒、且轨迹明确符合几何形状时校正为直线、矩形或椭圆；普通书写会保留真实笔迹。">
-                    <CheckBox.Style>
-                        <Style TargetType="CheckBox">
+                <StackPanel Margin="0,10,0,0">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasLinePrediction}" Value="True">
+                                <DataTrigger Binding="{Binding HasHoldToShape}" Value="True">
                                     <Setter Property="Visibility" Value="Visible" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </CheckBox.Style>
-                </CheckBox>
+                    </StackPanel.Style>
+                    <CheckBox Content="停顿成形"
+                              IsChecked="{Binding EditorViewModel.HoldToShapeEnabled, ElementName=Root, Mode=TwoWay}"
+                              Foreground="{DynamicResource AppTextBrush}"
+                              ToolTip="仅数位笔使用：单笔书写后保持笔尖停顿，识别成功后继续移动可调整标准图形。" />
+                    <TextBlock Margin="0,8,0,2"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="停顿时间" />
+                    <Slider Minimum="250"
+                            Maximum="900"
+                            TickFrequency="50"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding EditorViewModel.HoldToShapeDwellMilliseconds, ElementName=Root, Mode=TwoWay}" />
+                    <TextBlock Margin="0,2,0,0"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="{Binding EditorViewModel.HoldToShapeDwellMilliseconds, ElementName=Root, StringFormat={}{0} ms}" />
+                </StackPanel>
 
                 <CheckBox Margin="0,10,0,0"
                           Content="笔尖高亮"
                           IsChecked="{Binding PenTipHighlightEnabled, Mode=TwoWay}"
                           Foreground="{DynamicResource AppTextBrush}"
-                          ToolTip="数位笔悬浮在画布上时显示定位圆环。">
+                          ToolTip="数位笔悬浮在画布上时显示定位指示。">
                     <CheckBox.Style>
                         <Style TargetType="CheckBox">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -299,23 +402,81 @@
                     </CheckBox.Style>
                 </CheckBox>
 
-                <CheckBox Margin="0,10,0,0"
-                          Content="快捷橡皮始终跟随笔尖大小"
-                          IsChecked="True"
-                          IsEnabled="False"
-                          Foreground="{DynamicResource AppTextBrush}"
-                          ToolTip="数位笔侧键、右键和橡皮擦都会按当前笔尖的实际宽高调整擦除范围。">
-                    <CheckBox.Style>
-                        <Style TargetType="CheckBox">
+                <StackPanel Margin="0,8,0,0">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding Tool}" Value="{x:Static core:EditorToolKind.Pen}">
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Tool}" Value="{x:Static core:EditorToolKind.Pen}" />
+                                        <Condition Binding="{Binding PenTipHighlightEnabled}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
                                     <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Margin="0,0,0,4"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="高亮样式" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="光标环"
+                                     GroupName="TipHighlightMode"
+                                     IsChecked="{Binding IsTipHighlightRingMode, Mode=TwoWay}"
+                                     Foreground="{DynamicResource AppTextBrush}"
+                                     Margin="0,0,16,0" />
+                        <RadioButton Content="笔尖"
+                                     GroupName="TipHighlightMode"
+                                     IsChecked="{Binding IsTipHighlightTipMode, Mode=TwoWay}"
+                                     Foreground="{DynamicResource AppTextBrush}"
+                                     ToolTip="按笔迹粗细显示实心笔尖点，外围带一圈白色细边。" />
+                    </StackPanel>
+                    <TextBlock Margin="0,10,0,2"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="笔尖最小显示大小" />
+                    <Slider Minimum="4"
+                            Maximum="48"
+                            TickFrequency="1"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding PenTipMinimumSize, Mode=TwoWay}"
+                            IsEnabled="{Binding IsTipHighlightTipMode}"
+                            ToolTip="笔迹再细，笔尖指示点也不会小于该尺寸（屏幕像素）。" />
+                    <TextBlock Margin="0,2,0,0"
+                               FontSize="11"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="{Binding PenTipMinimumSize, StringFormat={}{0} px}" />
+                </StackPanel>
+
+                <Button Margin="0,14,0,0"
+                        Padding="12,9"
+                        HorizontalContentAlignment="Left"
+                        Background="{DynamicResource AppInputSurfaceBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
+                        BorderThickness="2"
+                        Command="{Binding EditorViewModel.OpenPenSettingsCommand, ElementName=Root}"
+                        ToolTip="识别数位笔上的按键，并在软件内直接指定每个按键的功能，不必依赖厂商驱动的可绑定项。">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Tool}" Value="{x:Static core:EditorToolKind.Comment}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </CheckBox.Style>
-                </CheckBox>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="🖊"
+                                   FontSize="14"
+                                   Margin="0,0,8,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="数位笔按键设置" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
             </StackPanel>
 
             <Popup IsOpen="{Binding IsCustomColorPickerOpen, Mode=TwoWay}"
@@ -326,8 +487,8 @@
                    StaysOpen="False">
                 <Border Width="286"
                         Padding="14"
-                        Background="#FFFFFFFF"
-                        BorderBrush="#E5ECF4"
+                        Background="{DynamicResource AppSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="16"
                         SnapsToDevicePixels="True">
@@ -341,7 +502,7 @@
                                 Height="132"
                                 Margin="0,12,0,0"
                                 CornerRadius="14"
-                                BorderBrush="#C9D5E6"
+                                BorderBrush="{DynamicResource AppBorderBrush}"
                                 BorderThickness="2"
                                 MouseLeftButtonDown="ColorPaletteHost_OnMouseLeftButtonDown">
                             <Grid>
@@ -413,16 +574,16 @@
                             <Button Grid.Column="0"
                                     Height="36"
                                     Margin="0,0,6,0"
-                                    Background="White"
-                                    BorderBrush="#C9D5E6"
+                                    Background="{DynamicResource AppInputSurfaceBrush}"
+                                    BorderBrush="{DynamicResource AppBorderBrush}"
                                     BorderThickness="2.5"
                                     Command="{Binding EditorViewModel.CloseCustomColorPickerCommand, ElementName=Root}"
                                     Content="取消" />
                             <Button Grid.Column="1"
                                     Height="36"
                                     Margin="6,0,0,0"
-                                    Background="#EAF3FF"
-                                    BorderBrush="#8EB8FF"
+                                    Background="{DynamicResource AppSelectedBrush}"
+                                    BorderBrush="{DynamicResource AppInfoBorderBrush}"
                                     BorderThickness="2.5"
                                     Command="{Binding EditorViewModel.ApplyCustomColorCommand, ElementName=Root}"
                                     Content="应用" />
@@ -430,10 +591,10 @@
 
                         <Button Margin="0,12,0,0"
                                 Height="38"
-                                Background="#FFECEC"
-                                BorderBrush="#F2A5A5"
+                                Background="{DynamicResource AppDangerSurfaceBrush}"
+                                BorderBrush="{DynamicResource AppDangerBrush}"
                                 BorderThickness="2"
-                                Foreground="#C62828"
+                                Foreground="{DynamicResource AppDangerBrush}"
                                 FontWeight="SemiBold"
                                 Command="{Binding EditorViewModel.DeleteColorSlotCommand, ElementName=Root}"
                                 CommandParameter="{Binding EditorViewModel.EditingColorSlot, ElementName=Root}">
@@ -453,11 +614,11 @@
                                 <TextBlock Text="🗑"
                                            FontSize="14"
                                            Margin="0,0,6,0"
-                                           Foreground="#C62828"
+                                           Foreground="{DynamicResource AppDangerBrush}"
                                            VerticalAlignment="Center" />
                                 <TextBlock Text="删除这个颜色槽"
                                            FontSize="13"
-                                           Foreground="#C62828"
+                                           Foreground="{DynamicResource AppDangerBrush}"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>

@@ -12,7 +12,9 @@ public sealed record WhiteboardDocument(
     IReadOnlyList<WhiteboardResource>? Resources = null,
     WhiteboardAppearance? Appearance = null,
     WhiteboardExpansionRestrictions? ExpansionRestrictions = null,
-    bool InitialViewportPending = false)
+    bool InitialViewportPending = false,
+    double BackgroundOriginX = 0,
+    double BackgroundOriginY = 0)
 {
     public const int CurrentFormatVersion = 1;
     public const double DefaultCanvasWidth = 1_600;

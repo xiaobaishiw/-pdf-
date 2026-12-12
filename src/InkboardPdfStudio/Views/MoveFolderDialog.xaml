@@ -1,0 +1,227 @@
+<Window x:Class="InkboardPdfStudio.Views.MoveFolderDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="移动到"
+        Width="760"
+        Height="560"
+        MinWidth="640"
+        MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppSoftSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}">
+    <Window.Resources>
+        <Style x:Key="PanelCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="20" />
+        </Style>
+
+        <Style x:Key="FolderItemStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource AppHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+
+        <!-- 树节点：整行点击 = 展开/折叠 + 选中；层级缩进由 TreeView 自动处理，逐级对齐 -->
+        <Style x:Key="MoveTargetTreeViewItem" TargetType="TreeViewItem">
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+            <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="ItemsSource" Value="{Binding Children}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TreeViewItem">
+                        <Border x:Name="ItemRoot" Background="Transparent" BorderThickness="0"
+                                BorderBrush="{DynamicResource AppInkBrush}" SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- 行头：ToggleButton = 展开箭头 + 整行点击 -->
+                                <ToggleButton Grid.Row="0" x:Name="HeaderToggle"
+                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                              Background="Transparent" BorderThickness="0"
+                                              Padding="6,7" Cursor="Hand" Focusable="False"
+                                              HorizontalContentAlignment="Stretch">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="Chrome" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppHoverBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- 展开箭头 -->
+                                        <TextBlock Grid.Column="0" x:Name="Chevron" Text="&#x25B8;" FontSize="11"
+                                                   VerticalAlignment="Center" Opacity="0.7"
+                                                   Foreground="{DynamicResource AppMutedTextBrush}" />
+
+                                        <!-- 文件夹名 + 面包屑 -->
+                                        <StackPanel Grid.Column="2" Margin="6,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Target.Title}" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Target.Breadcrumb}" FontSize="11" Margin="0,1,0,0"
+                                                       Foreground="{DynamicResource AppMutedTextBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+
+                                        <!-- 项目数量 -->
+                                        <TextBlock Grid.Column="3" Text="{Binding Target.ItemCountLabel}" FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource AppMutedTextBrush}" />
+                                    </Grid>
+                                </ToggleButton>
+
+                                <!-- 子级：默认折叠，仅展开时显示；缩进与上一级标题文字对齐 -->
+                                <ItemsPresenter x:Name="ItemsHost" Grid.Row="1" Margin="44,0,0,0"
+                                                Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ItemsHost" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Chevron" Property="Text" Value="&#x25BE;" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                <Setter TargetName="ItemRoot" Property="BorderThickness" Value="1" />
+                            </Trigger>
+                            <Trigger Property="HasItems" Value="False">
+                                <Setter TargetName="Chevron" Property="Opacity" Value="0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="24" Padding="24" Style="{StaticResource PanelCardStyle}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 标题 -->
+            <TextBlock Grid.Row="0" Text="移动到" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" />
+
+            <!-- 提示信息 -->
+            <Border Grid.Row="1" Margin="0,16,0,0" Padding="12" Background="{DynamicResource AppInfoSurfaceBrush}"
+                    BorderBrush="{DynamicResource AppInfoBorderBrush}" BorderThickness="1" CornerRadius="8">
+                <TextBlock Text="点击行展开子文件夹；不能移动到自身或其子文件夹。" FontSize="11"
+                           Foreground="{DynamicResource AppMutedTextBrush}" />
+            </Border>
+
+            <!-- 双列布局：源 → 目标树 -->
+            <Grid Grid.Row="2" Margin="0,20,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 源文件夹 -->
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="移动项" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,0,0,12" />
+                    <Border x:Name="SourceCard" Style="{StaticResource FolderItemStyle}">
+                        <StackPanel>
+                            <TextBlock x:Name="SourceFolderName" Text="项目文档" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="SourceFolderPath" Text="根目录" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 箭头 -->
+                <TextBlock Grid.Column="1" Text="&#x2192;" FontSize="24" Foreground="{DynamicResource AppMutedTextBrush}"
+                           VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16,0" />
+
+                <!-- 目标文件夹树 -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Text="移动到" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,0,0,10" />
+
+                    <!-- 搜索框 -->
+                    <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,8" Background="{DynamicResource AppInputSurfaceBrush}"
+                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="&#x1F50D;" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       Foreground="{DynamicResource AppMutedTextBrush}" />
+                            <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent"
+                                     VerticalAlignment="Center" TextChanged="SearchBox_TextChanged"
+                                     Foreground="{DynamicResource AppTextBrush}" FontSize="13" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 目标树：默认全部折叠，点击逐级展开 -->
+                    <Border Grid.Row="2" Background="{DynamicResource AppInputSurfaceBrush}"
+                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="4">
+                        <TreeView x:Name="TargetsTreeView"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Foreground="{DynamicResource AppTextBrush}"
+                                  ItemContainerStyle="{StaticResource MoveTargetTreeViewItem}"
+                                  SelectedItemChanged="TargetsTreeView_SelectedItemChanged"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  VirtualizingStackPanel.IsVirtualizing="True">
+                        </TreeView>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- 底部按钮 -->
+            <Grid Grid.Row="3" Margin="0,20,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="NewFolderButton" Grid.Column="0" Content="+ 新建文件夹" Click="NewFolderButton_Click"
+                        Padding="12,10" MinWidth="100"
+                        Background="{DynamicResource AppInputSurfaceBrush}"
+                        BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" />
+
+                <CheckBox x:Name="NavigateToTargetCheckBox" Grid.Column="1" Content="移动后跳转到目标文件夹"
+                          VerticalAlignment="Center" Margin="16,0,0,0"
+                          Foreground="{DynamicResource AppTextBrush}" />
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="取消" IsCancel="True" Padding="16,10" MinWidth="88" Margin="0,0,12,0" />
+                    <Button x:Name="ConfirmButton" Content="移动" IsDefault="True" Click="ConfirmButton_Click"
+                            Padding="16,10" MinWidth="88" Background="{DynamicResource AppInkBrush}"
+                            Foreground="White" BorderThickness="0" IsEnabled="False" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

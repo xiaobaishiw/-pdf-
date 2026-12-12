@@ -16,6 +16,7 @@
     <Feature Id="MainFeature" Title="InkboardPdfStudio" Level="1">
       <ComponentGroupRef Id="HarvestedPublishFiles" />
       <ComponentRef Id="ApplicationShortcutComponent" />
+      <ComponentRef Id="FileAssociationComponent" />
     </Feature>
   </Package>
 
@@ -27,6 +28,48 @@
       <Directory Id="ProgramMenuDir" Name="Inkboard PDF Studio" />
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder" />
+  </Fragment>
+
+  <Fragment>
+    <!-- 文件关联：.inkboard 注册为本应用文档；.pdf 只登记“打开方式”（OpenWithProgids），
+         不抢占系统默认，由用户在 Windows 设置里选择默认应用。命令行收到 "%1" 后
+         由 App/SingleInstanceActivation 打开或转发给已运行的主实例。 -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="FileAssociationComponent" Guid="*">
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\InkboardPdfStudio.Document"
+                       Type="string"
+                       Value="Inkboard PDF Studio Document" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\InkboardPdfStudio.Document\DefaultIcon"
+                       Type="string"
+                       Value="[INSTALLFOLDER]InkboardPdfStudio.exe,0" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\InkboardPdfStudio.Document\shell\open\command"
+                       Type="string"
+                       Value="&quot;[INSTALLFOLDER]InkboardPdfStudio.exe&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\.inkboard"
+                       Type="string"
+                       Value="InkboardPdfStudio.Document" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\.inkboard\OpenWithProgids"
+                       Name="InkboardPdfStudio.Document"
+                       Type="string"
+                       Value="" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Classes\.pdf\OpenWithProgids"
+                       Name="InkboardPdfStudio.Document"
+                       Type="string"
+                       Value="" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Inkboard\InkboardPdfStudio"
+                       Name="FileAssociationRegistered"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
   </Fragment>
 
   <Fragment>

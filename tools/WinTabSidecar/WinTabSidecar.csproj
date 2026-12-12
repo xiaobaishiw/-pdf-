@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>InkboardWinTabSidecar</AssemblyName>
+    <RootNamespace>InkboardPdfStudio.WinTabSidecar</RootNamespace>
+    <ApplicationHighDpiMode>Unaware</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+</Project>
