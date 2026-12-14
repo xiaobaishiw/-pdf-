@@ -36,6 +36,8 @@ public sealed class EditorViewModel : ObservableObject
     private readonly Dictionary<EditorToolKind, EditorToolSettingsViewModel> _toolSettings = new();
     private EditorToolKind _selectedTool = EditorToolKind.Select;
     private EditorToolKind _lastDrawingTool = EditorToolKind.Pen;
+    private EditorToolKind _toolBeforeSelection = EditorToolKind.Pen;
+    private bool _selectionFromSpace;
     private Point? _settingsInputAnchorPoint;
     private bool _isTemporaryEraserActive;
     private bool _isTemporarySelectionActive;
@@ -2107,6 +2109,16 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
+    // Space uses the regular selection tool. Only the preference saved between
+    // sessions differs, so a quick switch does not replace the user's drawing tool.
+    private EditorToolKind PersistentTool => _selectionFromSpace ? _toolBeforeSelection : SelectedTool;
+
+    public void ToggleSelectionTool()
+    {
+        _selectionFromSpace = SelectedTool != EditorToolKind.Select;
+        ApplyTool(_selectionFromSpace ? EditorToolKind.Select : _toolBeforeSelection);
+    }
+
     public void SelectTool(EditorToolKind tool)
     {
         // ?????л???ϣ???Ԥ???л????硰???κ??????????????ɴ˶?λ??????Դ??
@@ -2115,10 +2127,23 @@ public sealed class EditorViewModel : ObservableObject
         {
             _lastDrawingTool = tool;
         }
+        _selectionFromSpace = false;
+        ApplyTool(tool);
+        SaveToolSettings();
+    }
+
+    private void ApplyTool(EditorToolKind tool)
+    {
+        // Record toolbar, V and Space transitions once per tab. Reselecting
+        // Select must not replace the return tool with Select itself.
+        if (tool == EditorToolKind.Select && SelectedTool != EditorToolKind.Select)
+        {
+            _toolBeforeSelection = SelectedTool;
+        }
+
         SelectedTool = tool;
         ActiveToolSettings = ResolveToolSettings(tool);
         ApplyCurrentToolSettingsToWorkspace();
-        SaveToolSettings();
     }
 
     public void BeginTemporaryEraser()
@@ -2628,7 +2653,7 @@ public sealed class EditorViewModel : ObservableObject
                 CurrentPageNumber,
                 PageDisplayMode,
                 SelectedRibbonTab,
-                SelectedTool,
+                PersistentTool,
                 IsRecognitionModeEnabled,
                 DocumentKind,
                 _whiteboardCanvasWidth,
@@ -2757,7 +2782,7 @@ public sealed class EditorViewModel : ObservableObject
         ActiveLayer.ViewportOffsetY = WhiteboardCenterY;
         ActiveLayer.CurrentPageNumber = CurrentPageNumber;
         ActiveLayer.SelectedRibbonTab = SelectedRibbonTab;
-        ActiveLayer.SelectedTool = SelectedTool;
+        ActiveLayer.SelectedTool = PersistentTool;
         // 缩略图直接从活动笔迹生成，避免再解码一次刚写入的 Content。
         ActiveLayer.PreviewImage = DocumentLayerViewModel.CreatePreviewImageForStrokes(GetActiveLayerPreviewStrokes());
     }
@@ -7636,7 +7661,7 @@ public sealed class EditorViewModel : ObservableObject
         {
             var snapshot = new ToolSettingsSnapshot
             {
-                SelectedTool = SelectedTool.ToString(),
+                SelectedTool = PersistentTool.ToString(),
                 HoldToShapeEnabled = HoldToShapeEnabled,
                 HoldToShapeDwellMilliseconds = HoldToShapeDwellMilliseconds,
             };
@@ -9708,7 +9733,7 @@ public sealed record EditorToolbarEntryViewModel(EditorToolKind Tool, bool IsSet
 
     private string ToolName => Tool switch
     {
-        EditorToolKind.Select => "选择",
+        EditorToolKind.Select => "选取",
         EditorToolKind.Pen => "铅笔",
         EditorToolKind.Highlighter => "荧光笔",
         EditorToolKind.Eraser => "整笔擦除",

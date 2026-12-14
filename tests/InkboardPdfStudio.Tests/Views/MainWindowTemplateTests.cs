@@ -205,6 +205,7 @@ public static class MainWindowTemplateTests
         {
             "PreviewKeyDown += MainWindow_PreviewKeyDown",
             "TrySelectToolShortcutFromHost",
+            "TryHandleSpaceShortcut",
             "DeleteActiveSelection",
             "NudgeActiveSelection",
             "ScaleActiveSelection",
@@ -225,7 +226,7 @@ public static class MainWindowTemplateTests
             "src", "InkboardPdfStudio", "Views", "EditorLayout.xaml.cs"));
         var source = File.ReadAllText(path);
 
-        foreach (var shortcut in new[] { "Key.P", "Key.H", "Key.E", "Key.V", "Key.L", "Key.S", "Key.C" })
+        foreach (var shortcut in new[] { "Key.P", "Key.H", "Key.E", "Key.V", "Key.L", "Key.S", "Key.C", "Key.Space" })
         {
             TestAssert.True(source.Contains(shortcut, StringComparison.Ordinal),
                 $"The editor should expose the {shortcut} tool shortcut.");

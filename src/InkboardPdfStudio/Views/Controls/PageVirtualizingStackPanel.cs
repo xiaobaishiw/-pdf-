@@ -171,7 +171,10 @@ public sealed class PageVirtualizingStackPanel : VirtualizingPanel
                         else InsertInternalChild(slot, child);
                         generator.PrepareItemContainer(child);
                     }
-                    child.Measure(new Size(width, _offsets[row + 1] - _offsets[row]));
+                    // The page already has an explicit display size. Measuring against the
+                    // previous row bounds caps DesiredSize when zooming in, so WPF never
+                    // tells the panel that its offsets and scroll extent need to grow.
+                    child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 }
             }
         }

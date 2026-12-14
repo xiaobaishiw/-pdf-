@@ -69,6 +69,7 @@ internal static class Program
             Views.AddPageOverlayTemplateTests.Run,
             Views.PageManagerOverlayTemplateTests.Run,
             Views.PdfWorkspaceTemplateTests.Run,
+            Views.ContinuousZoomLayoutTests.Run,
             Views.HandwritingLayerTemplateTests.Run,
             Views.PenTipTrackingTests.Run,
             Views.SelectionResizeHitTestingTests.Run,

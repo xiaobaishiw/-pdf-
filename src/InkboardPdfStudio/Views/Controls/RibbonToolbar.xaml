@@ -289,7 +289,7 @@
                                 <StackPanel>
                                     <TextBlock Text="选择与绘制" Style="{StaticResource RibbonGroupTitleText}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <Button AutomationProperties.Name="选择" ToolTip="选择文字、图片或笔画"
+                                        <Button AutomationProperties.Name="选取" ToolTip="选取文字、图片或笔画，拖动空白处平移。按 V 选取，按空格键在选取与上一个工具之间切换。"
                                                 Command="{Binding SelectToolCommand}"
                                                 CommandParameter="{x:Static core:EditorToolKind.Select}">
                                             <Button.Style>

@@ -271,7 +271,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
-        if (editorLayout.TryHandleStylusShortcutFromHost(e))
+        if (editorLayout.TryHandleSpaceShortcut(e) || editorLayout.TryHandleStylusShortcutFromHost(e))
         {
             return;
         }
@@ -418,7 +418,10 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
-        editorLayout.TryHandleStylusShortcutKeyUpFromHost(e);
+        if (!editorLayout.TryHandleSpaceShortcut(e))
+        {
+            editorLayout.TryHandleStylusShortcutKeyUpFromHost(e);
+        }
     }
 
     private bool IsInteractiveChromeFocus()

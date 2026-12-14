@@ -559,7 +559,7 @@
                         ToolTip="选择背景颜色和样式"
                         Style="{StaticResource AppearanceTriggerButton}"
                         Command="{Binding ToggleWhiteboardAppearancePickerCommand}" />
-                <TextBlock Text="空格拖动平移  ·  中键套索  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放" VerticalAlignment="Center"
+                <TextBlock Text="空格切换选取  ·  拖动空白处平移  ·  中键套索  ·  Shift+滚轮横移  ·  Ctrl+滚轮缩放" VerticalAlignment="Center"
                            Foreground="{DynamicResource AppMutedTextBrush}" Margin="8,0,0,0" />
             </StackPanel>
         </Border>

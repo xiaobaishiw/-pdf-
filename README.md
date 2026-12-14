@@ -6,7 +6,7 @@
 
 Windows 手写 PDF 编辑器 · 自由白板 · 中英文离线 OCR
 
-[**下载 Windows x64 安装包**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.1/InkboardPdfStudio-0.2.1-win-x64.msi)　·　[**免安装 ZIP**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.1/InkboardPdfStudio-0.2.1-win-x64-portable.zip)　·　[版本说明与校验文件](https://github.com/xiaobaishiw/-pdf-/releases/tag/v0.2.1)　·　[反馈问题](https://github.com/xiaobaishiw/-pdf-/issues)
+[**下载 Windows x64 安装包**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64.msi)　·　[**免安装 ZIP**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64-portable.zip)　·　[版本说明与校验文件](https://github.com/xiaobaishiw/-pdf-/releases/tag/v0.2.2)　·　[反馈问题](https://github.com/xiaobaishiw/-pdf-/issues)
 
 </div>
 
@@ -20,16 +20,16 @@ Windows 手写 PDF 编辑器 · 自由白板 · 中英文离线 OCR
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/inkboard-editor-dark.png">
-  <img src="docs/inkboard-editor.png" alt="Inkboard PDF Studio 0.2.1 的注释工具栏和波形讲义。黄色高亮标出波长定义，红色箭头连接两个相邻波峰。">
+  <img src="docs/inkboard-editor.png" alt="Inkboard PDF Studio 的注释工具栏和波形讲义。黄色高亮标出波长定义，红色箭头连接两个相邻波峰。">
 </picture>
 
 *用一页波动课讲义演示。左侧缩略图用来翻页，右侧浮动工具栏用来换笔。黄色高亮和红色标记都是可以继续编辑的笔迹。*
 
-## v0.2.1 有哪些变化？
+## v0.2.2 有哪些变化？
 
-- 打开长讲义时优先加载当前页和邻页。连续滚动、跳页、缩放时减少重复渲染，混合尺寸与旋转页面也能更稳定地保持阅读位置。
-- 减少落笔时的重复计算，改善白板向左、向上扩展时的书写响应。
-- 八个功能标签采用一致的分组、图标、间距和选中样式。切换标签时工具区保持同一高度，浅色和深色主题下都能看到当前选择。
+- 修复 PDF 放大时页面内容与外框缩放不同步，导致内容被裁切的问题。
+- 按空格键在当前工具与选取工具之间切换。拖动空白处平移，拖动 PDF 中可选取的文字就能选字。每个标签页分别记住上一个工具。
+- 按 V 或点击工具栏的「选取」也可以进入同一工具。白板保留按住空格拖动平移的操作。
 
 ## 它把哪些体验放到了一起？
 
@@ -71,9 +71,9 @@ Inkboard 把类似 **Drawboard PDF** 的直接批注、类似 **OneNote** 的自
 
 ## 第一次使用
 
-Windows x64 提供两种下载方式。升级前先保存工作并退出旧版。若选择 [免安装 ZIP](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.1/InkboardPdfStudio-0.2.1-win-x64-portable.zip)（约 88 MiB），请完整解压到新文件夹，双击 `InkboardPdfStudio.exe`，然后从第 3 步开始。免安装版仍使用当前 Windows 账户的文档库和偏好设置。
+Windows x64 提供两种下载方式。升级前先保存工作并退出旧版。若选择 [免安装 ZIP](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64-portable.zip)（约 88 MiB），请完整解压到新文件夹，双击 `InkboardPdfStudio.exe`，然后从第 3 步开始。免安装版仍使用当前 Windows 账户的文档库和偏好设置。
 
-1. 下载 [v0.2.1 安装包](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.1/InkboardPdfStudio-0.2.1-win-x64.msi)（约 75 MiB）。适用于 Windows 10 2004（内部版本 19041）及以上的 x64 系统，包含 Windows 11 x64。已内置 .NET 10 运行时及简体中文、英文 OCR 语言数据。
+1. 下载 [v0.2.2 安装包](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64.msi)（约 75 MiB）。适用于 Windows 10 2004（内部版本 19041）及以上的 x64 系统，包含 Windows 11 x64。已内置 .NET 10 运行时及简体中文、英文 OCR 语言数据。
 2. 运行 MSI，按提示授予安装权限。安装程序会注册 `.inkboard`，并把 Inkboard 加入 PDF 的“打开方式”，保留现有默认 PDF 阅读器。
 3. 按 **Ctrl + O** 打开讲义。在“注释”中选笔，试着画一个三角形。使用数位笔时，可在工具设置里开启“停顿成形”。
 4. 按 **Ctrl + S** 保存。重新打开后，试着用套索移动刚才画的图形。
@@ -103,10 +103,10 @@ dotnet run --project tests/InkboardPdfStudio.Tests -c Release
 dotnet run --project src/InkboardPdfStudio -c Release
 ```
 
-生成自包含 MSI 和免安装 ZIP 时，运行 `powershell -NoProfile -File .\installer\publish.ps1`。两种软件包及各自的 SHA-256 校验文件会输出到 `artifacts\release-0.2.1\`。
+生成自包含 MSI 和免安装 ZIP 时，运行 `powershell -NoProfile -File .\installer\publish.ps1`。两种软件包及各自的 SHA-256 校验文件会输出到 `artifacts\release-0.2.2\`。
 
 ## 许可与范围
 
-Copyright © 2026 xiaobaishiw。本次发布的 Windows 版 Inkboard PDF Studio 及其对应源代码（含构建和安装脚本）采用 [GNU AGPL v3](LICENSE)，不提供担保。[查看 v0.2.1 对应源码](https://github.com/xiaobaishiw/-pdf-/tree/v0.2.1)。
+Copyright © 2026 xiaobaishiw。本次发布的 Windows 版 Inkboard PDF Studio 及其对应源代码（含构建和安装脚本）采用 [GNU AGPL v3](LICENSE)，不提供担保。[查看 v0.2.2 对应源码](https://github.com/xiaobaishiw/-pdf-/tree/v0.2.2)。
 
 第三方组件保留各自的许可证，安装目录中附有 `NOTICE.txt` 和 `licenses` 文件夹。仓库内的 [iPadOS 原型](ipadOS-inkboard/) 独立于本次 Windows 发布。

@@ -23,6 +23,7 @@ public partial class EditorLayout : UserControl
     }
 
     private ViewModels.EditorViewModel? _editorViewModel;
+    private bool _spaceTapPending;
     private MouseGestureKind _activeMouseGesture;
     private ContinuousPageSurface? _activeContinuousEraserSurface;
     private ContinuousPageSurface? _activeContinuousLassoSurface;
@@ -96,6 +97,7 @@ public partial class EditorLayout : UserControl
         };
         Unloaded += (_, _) =>
         {
+            _spaceTapPending = false;
             _thumbnailFollowTimer.Stop();
             _penGestureRecognizer.Cancel();
             _horizontalWheelHookSource?.RemoveHook(MainWindowHorizontalWheelHook);
@@ -109,6 +111,8 @@ public partial class EditorLayout : UserControl
         };
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
+        AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnToolButtonClick));
+        LostKeyboardFocus += (_, _) => _spaceTapPending = false;
         DataContextChanged += EditorLayout_DataContextChanged;
         WorkspaceHost.AddHandler(
             Stylus.PreviewStylusButtonDownEvent,
@@ -251,6 +255,7 @@ public partial class EditorLayout : UserControl
 
     private void EditorLayout_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        _spaceTapPending = false;
         if (_activeMouseGesture == MouseGestureKind.RightErase)
         {
             EndRightButtonEraser();
@@ -834,6 +839,62 @@ public partial class EditorLayout : UserControl
         }
     }
 
+    private void OnToolButtonClick(object sender, RoutedEventArgs e)
+    {
+        // Pointer selection should return Space to the canvas. Tab navigation keeps
+        // focus on the button so Space still activates it normally.
+        if (e.OriginalSource is ButtonBase button && _editorViewModel is { } editor &&
+            button.Command == editor.SelectToolCommand &&
+            InputManager.Current.MostRecentInputDevice is MouseDevice or StylusDevice)
+        {
+            RestoreWorkspaceKeyboardFocus();
+        }
+    }
+
+    internal bool TryHandleSpaceShortcut(KeyEventArgs e)
+    {
+        // The window forwards both preview events, including when it has focus.
+        // Commit on release so Space + drag keeps the whiteboard's temporary pan.
+        var down = e.RoutedEvent == Keyboard.PreviewKeyDownEvent;
+        if (e.Key != Key.Space)
+        {
+            if (down) _spaceTapPending = false;
+            return false;
+        }
+
+        if (down && e.IsRepeat)
+        {
+            e.Handled = _spaceTapPending;
+            return e.Handled;
+        }
+
+        var pending = _spaceTapPending;
+        _spaceTapPending = false;
+        if ((!down && !pending) || Keyboard.Modifiers != ModifierKeys.None || IsTextEditingFocus() ||
+            e.OriginalSource is TextBoxBase or PasswordBox or ButtonBase or Selector or
+                Slider or ScrollBar or MenuItem or ListBoxItem or TreeViewItem or TabItem ||
+            _editorViewModel is not { HasDocument: true } editor ||
+            editor.IsAnyPopupOpen || editor.IsCommentEditorOpen || editor.IsInlineCommentSettingsOpen || editor.IsSettingsOpen ||
+            editor.IsCommentSettingsOpen || editor.IsPenSettingsOpen || editor.PenSettings.IsCapturingShortcut ||
+            editor.PenSettings.MatchesDoubleTapShortcut(Key.Space, ModifierKeys.None) ||
+            editor.PenSettings.MatchesSqueezeShortcut(Key.Space, ModifierKeys.None) ||
+            _stylusTipIsDown || _activeMouseGesture != MouseGestureKind.None || Mouse.Captured is not null ||
+            editor.IsTemporaryEraserActive || editor.IsTemporarySelectionActive || editor.IsTemporaryLassoActive)
+        {
+            return false;
+        }
+
+        _spaceTapPending = down;
+        if (!down)
+        {
+            editor.ToggleSelectionTool();
+            FocusActiveWorkspace();
+        }
+
+        e.Handled = true;
+        return true;
+    }
+
     private bool TrySelectToolShortcut(Key key)
     {
         if (DataContext is not ViewModels.EditorViewModel editor || !editor.HasDocument)
@@ -1288,6 +1349,7 @@ public partial class EditorLayout : UserControl
 
     private void EditorLayout_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        _spaceTapPending = false;
         if (IsPenSettingsOpen() && _editorViewModel is { } diagnosticsEditor)
         {
             diagnosticsEditor.PenSettings.RecordRawInput(
@@ -2369,6 +2431,7 @@ public partial class EditorLayout : UserControl
 
     private void WorkspaceHost_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
+        _spaceTapPending = false;
         UpdatePenHoverAnchor(e.StylusDevice);
         if (!IsWorkspaceCanvasInputSource(e.OriginalSource as DependencyObject))
         {

@@ -195,9 +195,10 @@
                                             </Style>
                                         </Border.Style>
                                     </Border>
-                                <Button ToolTip="{Binding AccessibleName}" AutomationProperties.Name="{Binding AccessibleName}">
+                                <Button AutomationProperties.Name="{Binding AccessibleName}">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource ConnectedToolbarButtonStyle}">
+                                            <Setter Property="ToolTip" Value="{Binding AccessibleName}" />
                                             <Setter Property="Command" Value="{Binding OnSelectTool, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Setter Property="CommandParameter" Value="{Binding Tool}" />
                                             <Setter Property="Background" Value="Transparent" />
@@ -220,12 +221,16 @@
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Margin" Value="0,0,4,0" />
                                                 </MultiDataTrigger>
+                                                <DataTrigger Binding="{Binding Tool}" Value="{x:Static core:EditorToolKind.Select}">
+                                                    <Setter Property="ToolTip" Value="选取文字、图片或笔画，拖动空白处平移。按 V 选取，按空格键在选取与上一个工具之间切换。" />
+                                                </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                     <Setter Property="Margin" Value="0,0,0,0" />
                                                     <Setter Property="Tag" Value="SelectedMainVertical" />
                                                     <Setter Property="BorderThickness" Value="1" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSettingsButton}" Value="True">
+                                                    <Setter Property="ToolTip" Value="{Binding AccessibleName}" />
                                                     <Setter Property="Command" Value="{Binding OnOpenSettings, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     <Setter Property="CommandParameter" Value="{Binding}" />
                                                     <Setter Property="Margin" Value="0,0,0,6" />

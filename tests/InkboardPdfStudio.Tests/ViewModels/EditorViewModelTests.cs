@@ -21,6 +21,8 @@ public static class EditorViewModelTests
         ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool();
         RecognitionMode_ShouldDefaultOffAndToggleFromExistingToolbarAction();
         SelectTool_ShouldDriveTouchPanningState();
+        ToggleSelectionTool_ShouldRestoreThePreviousToolPerDocument();
+        ToggleSelectionTool_ShouldNotPersistTheOverride();
         DrawingAttributes_ShouldUseRoundHighlighterTipsAndSyncStylusEraserSize();
         TemporarySelection_ShouldOverrideInputOnlyUntilReleased();
         TemporaryLasso_ShouldOverrideInputOnlyUntilReleased();
@@ -207,6 +209,66 @@ public static class EditorViewModelTests
 
         viewModel.ToggleRecognitionModeCommand.Execute(null);
         TestAssert.True(!viewModel.IsRecognitionModeEnabled, "The same OCR button should toggle recognition mode back off.");
+    }
+
+    private static void ToggleSelectionTool_ShouldRestoreThePreviousToolPerDocument()
+    {
+        var first = CreateViewModel();
+        var second = CreateViewModel();
+        foreach (var tool in Enum.GetValues<EditorToolKind>().Where(t => t != EditorToolKind.Select))
+        {
+            first.SelectTool(tool);
+            var settings = first.ActiveToolSettings;
+            first.ToggleSelectionTool();
+            TestAssert.Equal(EditorToolKind.Select, first.SelectedTool);
+            TestAssert.Equal(EditorToolKind.Select, first.InputTool);
+            TestAssert.Equal(EditorToolKind.Select, first.DisplayedTool);
+            var selectionSettings = first.ActiveToolSettings;
+            first.SelectToolCommand.Execute(EditorToolKind.Select);
+            TestAssert.True(ReferenceEquals(selectionSettings, first.ActiveToolSettings));
+            first.ToggleSelectionTool();
+            TestAssert.Equal(tool, first.SelectedTool);
+            TestAssert.True(ReferenceEquals(settings, first.ActiveToolSettings));
+        }
+
+        first.SelectTool(EditorToolKind.Lasso);
+        first.SelectToolCommand.Execute(EditorToolKind.Select);
+        second.SelectTool(EditorToolKind.Shape);
+        second.ToggleSelectionTool();
+        first.ToggleSelectionTool();
+        TestAssert.Equal(EditorToolKind.Lasso, first.SelectedTool);
+        TestAssert.Equal(EditorToolKind.Select, second.SelectedTool);
+        second.ToggleSelectionTool();
+        TestAssert.Equal(EditorToolKind.Shape, second.SelectedTool);
+
+        first.ToggleSelectionTool();
+        first.BeginTemporaryEraser();
+        TestAssert.Equal(EditorToolKind.Eraser, first.InputTool);
+        first.EndTemporaryEraser();
+        TestAssert.Equal(EditorToolKind.Select, first.InputTool);
+        first.SelectTool(EditorToolKind.Eraser);
+        first.ToggleSelectionTool();
+        first.ToggleSelectionTool();
+        TestAssert.Equal(EditorToolKind.Eraser, first.InputTool);
+    }
+
+    private static void ToggleSelectionTool_ShouldNotPersistTheOverride()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"space-hand-{Guid.NewGuid():N}.json");
+        try
+        {
+            var first = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            first.SelectTool(EditorToolKind.Highlighter);
+            first.ToggleSelectionTool();
+            first.HoldToShapeEnabled = !first.HoldToShapeEnabled;
+
+            var reopened = CreateViewModelWithToolSettingsStore(new ToolSettingsStore(path));
+            TestAssert.Equal(EditorToolKind.Highlighter, reopened.SelectedTool);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static void SelectTool_ShouldDriveTouchPanningState()
