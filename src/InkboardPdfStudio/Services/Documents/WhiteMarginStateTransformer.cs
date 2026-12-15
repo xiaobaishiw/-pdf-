@@ -34,6 +34,13 @@ public static class WhiteMarginStateTransformer
 
         return state with
         {
+            // Text boxes are measured from the top left of the visible page.
+            // Markup QuadPoints are already in the underlying PDF coordinate space.
+            TextStudio = state.TextStudio is { } studio ? studio with
+            {
+                Boxes = studio.Boxes.Select(box => pages.Contains(box.PageNumber)
+                    ? box with { X=box.X+deltaX, Y=box.Y+deltaY } : box).ToArray()
+            } : null,
             Pages = state.Pages.Select(page => pages.Contains(page.PageNumber)
                 ? page with
                 {

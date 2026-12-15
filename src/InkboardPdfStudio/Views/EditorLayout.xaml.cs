@@ -109,6 +109,13 @@ public partial class EditorLayout : UserControl
             UpdateResponsiveState();
             QueueThumbnailFollow();
         };
+        WorkspaceHost.SizeChanged += (_, _) => PositionSelectionTools();
+        SelectionTools.SizeChanged += (_, _) => PositionSelectionTools();
+        SelectionTools.IsVisibleChanged += (_, _) => PositionSelectionTools();
+        CommandBindings.Add(new CommandBinding(ApplicationCommands.Find,
+            (_,e) => { FindBar.Open(Workspace); e.Handled = true; },
+            (_,e) => e.CanExecute = DataContext is ViewModels.EditorViewModel
+                { IsPdfDocument:true, HasDocument:true, IsPdfEditing:false, IsCommentEditorOpen:false }));
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnToolButtonClick));
@@ -348,8 +355,33 @@ public partial class EditorLayout : UserControl
         }
     }
 
+    private void PositionSelectionTools()
+    {
+        var width = WorkspaceHost.ActualWidth;
+        var height = WorkspaceHost.ActualHeight;
+        // The copy and conversion commands make an OCR selection wider
+        // than ordinary text. Leave room for the page and zoom controls.
+        var bottom = width < Math.Max(865, SelectionTools.ActualWidth + 370) ? 80d : 23d;
+        if (SelectionTools.IsVisible && SelectionTools.ActualHeight > 0)
+        {
+            // Keep the document stationary. Lift the overlay only when its normal
+            // bottom position would hide the selection and there is space above.
+            var bounds = Workspace.TextSelectionBounds(WorkspaceHost);
+            var bar = new Rect((width - SelectionTools.ActualWidth) / 2, height - bottom - SelectionTools.ActualHeight,
+                SelectionTools.ActualWidth, SelectionTools.ActualHeight);
+            if (bar.IntersectsWith(bounds) && bounds.Top > bar.Height + 24)
+                bottom = Math.Ceiling(height - bounds.Top + 12);
+        }
+        SelectionTools.Margin = new Thickness(0, 0, 0, bottom);
+    }
+
     private void EditorViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ViewModels.EditorViewModel.ActiveTextRange))
+            Dispatcher.InvokeAsync(PositionSelectionTools, DispatcherPriority.Loaded);
+        if (e.PropertyName is nameof(ViewModels.EditorViewModel.IsPdfEditing) or
+            nameof(ViewModels.EditorViewModel.DocumentPath) or nameof(ViewModels.EditorViewModel.HasDocument))
+            FindBar.Close();
         if (e.PropertyName is nameof(ViewModels.EditorViewModel.CurrentPageNumber) or
             nameof(ViewModels.EditorViewModel.IsThumbnailSidebarVisible))
         {
@@ -376,7 +408,7 @@ public partial class EditorLayout : UserControl
 
     private void HandleUndoExecuted(object sender, ExecutedRoutedEventArgs e)
     {
-        if (IsTextEditingFocus())
+        if (IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin)
         {
             return;
         }
@@ -402,7 +434,7 @@ public partial class EditorLayout : UserControl
 
     private void HandleRedoExecuted(object sender, ExecutedRoutedEventArgs e)
     {
-        if (IsTextEditingFocus())
+        if (IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin)
         {
             return;
         }
@@ -428,7 +460,7 @@ public partial class EditorLayout : UserControl
 
     private void HandleUndoCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        if (IsTextEditingFocus())
+        if (IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin)
         {
             e.CanExecute = false;
             e.Handled = true;
@@ -441,7 +473,7 @@ public partial class EditorLayout : UserControl
 
     private void HandleRedoCanExecute(object sender, CanExecuteRoutedEventArgs e)
     {
-        if (IsTextEditingFocus())
+        if (IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin)
         {
             e.CanExecute = false;
             e.Handled = true;
@@ -547,6 +579,8 @@ public partial class EditorLayout : UserControl
         e.Handled = true;
     }
 
+    private void CancelRecognition(object sender, RoutedEventArgs e) => _editorViewModel?.CancelRecognition();
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (IsPenSettingsOpen() && _editorViewModel is { } diagnosticsEditor)
@@ -611,6 +645,38 @@ public partial class EditorLayout : UserControl
         }
 
         var isTextInputFocused = IsTextEditingFocus();
+        if (TryPdfHistoryShortcut(e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (vm?.IsPdfEditing == true && e.Key == Key.Escape && Workspace.BlockEditor.CancelBlockDrag())
+        {
+            e.Handled = true;
+            return;
+        }
+        if (FindBar.IsVisible && e.Key == Key.Escape && (!isTextInputFocused || FindBar.IsKeyboardFocusWithin))
+        {
+            FindBar.Close();
+            e.Handled = true;
+            return;
+        }
+        if (FindBar.IsVisible && e.Key == Key.F3)
+        {
+            _ = FindBar.SearchAsync(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            e.Handled = true;
+            return;
+        }
+        if (!isTextInputFocused && vm is not null && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (e.Key == Key.Escape)
+            {
+                if (vm.ShowTextBar) { vm.ClearTextRange(); e.Handled = true; return; }
+                if (vm.IsChoosingOcrArea || vm.IsOcrBusy) { vm.CancelRecognition(); e.Handled = true; return; }
+                if (vm.IsPdfEditing) { vm.CancelEditStep(); e.Handled = true; return; }
+            }
+            if (e.Key == Key.Delete && vm.HasActiveMark) { vm.DeleteTextMark(); e.Handled = true; return; }
+        }
 
         // Do not steal text-editing shortcuts from comment editors.
         if (e.Key == Key.V && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && !isTextInputFocused)
@@ -825,7 +891,7 @@ public partial class EditorLayout : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;
@@ -953,6 +1019,17 @@ public partial class EditorLayout : UserControl
             || (_editorViewModel?.IsWhiteboardDocument == true ? WhiteboardWorkspace.HasLassoSelection : Workspace.HasLassoSelection);
 
     public bool HasActiveEditableSelection => HasEditableSelection();
+
+    internal bool TryPdfHistoryShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (_editorViewModel is not { IsPdfEditing: true } vm ||
+            IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin) return false;
+        if (key == Key.Z && modifiers == ModifierKeys.Control) vm.Undo();
+        else if (key == Key.Y && modifiers == ModifierKeys.Control ||
+                 key == Key.Z && modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) vm.Redo();
+        else return false;
+        return true;
+    }
 
     public bool CanUndoActive => CanUndoActiveHistory();
 
@@ -1093,7 +1170,7 @@ public partial class EditorLayout : UserControl
                 return match;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return null;
@@ -1446,7 +1523,7 @@ public partial class EditorLayout : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;
@@ -1944,7 +2021,7 @@ public partial class EditorLayout : UserControl
                 break;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         menu ??= SelectionContextMenu;
@@ -2806,7 +2883,7 @@ public partial class EditorLayout : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;
@@ -2822,7 +2899,7 @@ public partial class EditorLayout : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;
@@ -3277,7 +3354,7 @@ public partial class EditorLayout : UserControl
         while (current is not null)
         {
             if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
         return null;
     }
@@ -3327,7 +3404,7 @@ public partial class EditorLayout : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;

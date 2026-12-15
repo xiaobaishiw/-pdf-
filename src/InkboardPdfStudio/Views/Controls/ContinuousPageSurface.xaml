@@ -111,6 +111,8 @@
                 </Image.Style>
             </Image>
 
+            <controls:PdfMarkSurface Editor="{Binding EditorViewModel, ElementName=Root}" Page="{Binding PageNumber}" Panel.ZIndex="9" />
+            <controls:PdfMarkSurface Editor="{Binding EditorViewModel, ElementName=Root}" Page="{Binding PageNumber}" PicturesOnly="True" Panel.ZIndex="17"/>
             <controls:HandwritingLayer x:Name="ContinuousHandwritingSurface"
                                        SelectedTool="{Binding EditorViewModel.SelectedTool, ElementName=Root}"
                                        IsRecognitionModeEnabled="{Binding EditorViewModel.IsRecognitionModeEnabled, ElementName=Root}"
@@ -134,7 +136,7 @@
 
             <Canvas x:Name="HighlightLayer"
                     IsHitTestVisible="False"
-                    Panel.ZIndex="12">
+                    Panel.ZIndex="18">
                 <ItemsControl ItemsSource="{Binding SelectionHighlights}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>

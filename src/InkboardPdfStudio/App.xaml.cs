@@ -73,6 +73,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(System.Windows.ExitEventArgs e)
     {
+        if (!Services.Ocr.OcrResultCache.FinishPendingWrites(TimeSpan.FromSeconds(30)))
+            DebugLog.Write("OCR cache shutdown timeout.");
         _singleInstance?.Dispose();
         _singleInstance = null;
         ThemeManager.Dispose();

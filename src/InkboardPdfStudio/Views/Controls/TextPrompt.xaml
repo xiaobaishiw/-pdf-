@@ -1,0 +1,21 @@
+<Window x:Class="InkboardPdfStudio.Views.Controls.TextPrompt"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="416" SizeToContent="Height" ShowInTaskbar="False" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource AppSurfaceBrush}"
+        Foreground="{DynamicResource AppTextBrush}" FontFamily="Microsoft YaHei UI, Segoe UI">
+    <StackPanel Margin="24,18,24,20">
+        <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Hint" Margin="0,6,0,14" TextWrapping="Wrap" LineHeight="21"
+                   Foreground="{DynamicResource AppMutedTextBrush}"/>
+        <TextBox x:Name="ValueField" FontSize="15" Padding="9,7" MaxLength="4096"
+                 Background="{DynamicResource AppSurfaceBrush}" Foreground="{DynamicResource AppTextBrush}"
+                 BorderBrush="{DynamicResource AppBorderBrush}" CaretBrush="{DynamicResource AppLinkBrush}"/>
+        <TextBlock x:Name="ErrorLabel" Foreground="{DynamicResource AppDangerBrush}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Style="{StaticResource CommandButton}" Width="76" Height="34" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+            <Button x:Name="Confirm" Style="{StaticResource CommandButton}" Background="#2266D4" Foreground="White"
+                    MinWidth="92" Height="34" Padding="15,0" IsDefault="True" Click="Submit"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

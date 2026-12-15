@@ -12,11 +12,12 @@ using InkboardPdfStudio.Editor.Ink;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Models;
 using InkboardPdfStudio.Services.Documents;
+using InkboardPdfStudio.Services.Ocr;
 using InkboardPdfStudio.Services.Input;
 
 namespace InkboardPdfStudio.ViewModels;
 
-public sealed class EditorViewModel : ObservableObject
+public sealed partial class EditorViewModel : ObservableObject
 {
     private const int MaxCachedPageImages = 8;
     private const int ContinuousPageBuffer = 2;
@@ -97,6 +98,10 @@ public sealed class EditorViewModel : ObservableObject
     private bool _hasEditableSelection;
     private int _documentVersion;
     private int _documentChangeVersion;
+    // ChangeVersion is monotonic for in-flight saves. A PDF content revision
+    // follows undo/redo so revisiting the exact saved state clears the dirty flag.
+    private int _contentRevision;
+    private int? _savedContentRevision;
     private int _deferredOpenVersion;
     private bool _initialDocumentLoadRequested;
     private Task? _initialDocumentLoadTask;
@@ -202,12 +207,14 @@ public sealed class EditorViewModel : ObservableObject
         HandwritingDocumentState? Handwriting,
         bool DeleteWhiteboardRecovery,
         bool RecordWhiteboardRecent,
-        PdfDocumentInfo? RecentPdfDocument);
+        PdfDocumentInfo? RecentPdfDocument,
+        OcrResultCache.PendingSave? Recognition = null,
+        int? ContentRevision = null);
 
     private sealed record SaveWriteOutcome(PreparedDocumentSave Prepared, string? RelocatedFromPath);
 
-    private readonly Stack<EditorHistoryEntry> _editorUndoStack = new();
-    private readonly Stack<EditorHistoryEntry> _editorRedoStack = new();
+    private Stack<EditorHistoryEntry> _editorUndoStack = new();
+    private Stack<EditorHistoryEntry> _editorRedoStack = new();
     private EditorHistorySnapshot? _editorHistoryBaseline;
     private System.Windows.Threading.DispatcherTimer? _historyMutationTimer;
     private const int HistoryMutationDelayMilliseconds = 650;
@@ -219,7 +226,8 @@ public sealed class EditorViewModel : ObservableObject
     private bool _interactiveEditChanged;
     private bool _isRestoringHistory;
 
-    private sealed record EditorHistoryEntry(EditorHistorySnapshot Before, EditorHistorySnapshot After);
+    private sealed record EditorHistoryEntry(EditorHistorySnapshot Before, EditorHistorySnapshot After,
+        RecognitionCorrection? Correction=null, DraftStep? Draft=null);
 
     private sealed record EditorHistorySnapshot(
         int PageNumber,
@@ -242,7 +250,10 @@ public sealed class EditorViewModel : ObservableObject
         WhiteboardExpansionRestrictions ExpansionRestrictions,
         IReadOnlyList<WhiteboardResource> Resources,
         bool InitialViewportPending,
-        string Signature);
+        string Signature,
+        int ContentRevision,
+        PdfStudioState Studio,
+        IReadOnlyDictionary<int, HandwritingCommentState[]>? RelatedComments = null);
 
     public ObservableCollection<Views.Controls.PageManagerItemViewModel> PageManagerItems
     {
@@ -707,7 +718,10 @@ public sealed class EditorViewModel : ObservableObject
         {
             if (SetProperty(ref _currentPageNumber, value))
             {
+                if (IsPdfEditing) RequestEditBlocks();
                 _textSelectionVersion++;
+                if (HasActiveMark || _activeRange is { } selected && selected.PageNumber != value) ClearTextRange();
+                RaisePropertyChanged(nameof(CurrentPageHasSelectableText));
                 RaisePropertyChanged(nameof(CurrentPageThumbnail));
                 CloseInlineCommentSettings();
                 RaisePropertyChanged(nameof(CurrentPageDisplay));
@@ -870,6 +884,7 @@ public sealed class EditorViewModel : ObservableObject
         {
             if (SetProperty(ref _currentPageHasNativeText, value))
             {
+                RaisePropertyChanged(nameof(CurrentPageHasSelectableText));
                 RaisePropertyChanged(nameof(CanPanPageWithTouch));
             }
         }
@@ -910,7 +925,7 @@ public sealed class EditorViewModel : ObservableObject
     public bool CanPanPageWithTouch => HasDocument && InputTool == EditorToolKind.Select;
     public bool HasUnsavedChanges
     {
-        get => _hasUnsavedChanges;
+        get => _hasUnsavedChanges || HasDraftChanges;
         private set => SetProperty(ref _hasUnsavedChanges, value);
     }
     public bool IsSaving
@@ -939,11 +954,11 @@ public sealed class EditorViewModel : ObservableObject
         CommandManager.InvalidateRequerySuggested();
     }
 
-    public bool CanUndo => _editorUndoStack.Count > 0 ||
-                           (_editorHistoryBaseline is not null &&
-                            _historyMutationTimer?.IsEnabled == true);
+    private bool CanChangeHistory => !IsApplyingEdit && _transformStart == null;
+    public bool CanUndo => CanChangeHistory && (_editorUndoStack.Count > 0 ||
+        _editorHistoryBaseline != null && _historyMutationTimer?.IsEnabled == true);
 
-    public bool CanRedo => _editorRedoStack.Count > 0;
+    public bool CanRedo => CanChangeHistory && _editorRedoStack.Count > 0 && _historyMutationTimer?.IsEnabled != true;
 
     public void BeginHistoryTransaction()
     {
@@ -954,7 +969,7 @@ public sealed class EditorViewModel : ObservableObject
 
         if (_historyTransactionDepth == 0)
         {
-            // ??????????????????????״̬???ϲ??еĿ????Ȳ??롣
+            // Commit pending input before capturing the next complete gesture.
             FlushPendingHistoryMutation();
             _historyTransactionBefore = CaptureEditorHistorySnapshot();
             _historyTransactionChanged = false;
@@ -982,12 +997,16 @@ public sealed class EditorViewModel : ObservableObject
         _historyTransactionChanged = false;
         if (changed && before is not null)
         {
-            CommitHistoryEntry(before, CaptureEditorHistorySnapshot());
+            var after = CaptureEditorHistorySnapshot();
+            if (before.RelatedComments != null)
+                after = after with { RelatedComments = CaptureRelatedComments(before.RelatedComments.Keys) };
+            CommitHistoryEntry(before, after);
         }
     }
 
     public bool Undo()
     {
+        if (!CanChangeHistory) return false;
         FlushPendingHistoryMutation();
         if (_editorUndoStack.Count == 0)
         {
@@ -996,6 +1015,17 @@ public sealed class EditorViewModel : ObservableObject
 
         var entry = _editorUndoStack.Pop();
         _editorRedoStack.Push(entry);
+        if (entry.Draft is { } draft)
+        {
+            RestoreDraft(draft.Before);
+            RaiseHistoryStateChanged();
+            return true;
+        }
+        if (entry.Correction is { } correction)
+        {
+            RestoreCorrection(correction.Page,correction.Before);
+            return true;
+        }
         RestoreEditorHistorySnapshot(entry.Before);
         _editorHistoryBaseline = entry.Before;
         RaiseHistoryStateChanged();
@@ -1004,6 +1034,7 @@ public sealed class EditorViewModel : ObservableObject
 
     public bool Redo()
     {
+        if (!CanChangeHistory) return false;
         FlushPendingHistoryMutation();
         if (_editorRedoStack.Count == 0)
         {
@@ -1012,6 +1043,17 @@ public sealed class EditorViewModel : ObservableObject
 
         var entry = _editorRedoStack.Pop();
         _editorUndoStack.Push(entry);
+        if (entry.Draft is { } draft)
+        {
+            RestoreDraft(draft.After);
+            RaiseHistoryStateChanged();
+            return true;
+        }
+        if (entry.Correction is { } correction)
+        {
+            RestoreCorrection(correction.Page,correction.After);
+            return true;
+        }
         RestoreEditorHistorySnapshot(entry.After);
         _editorHistoryBaseline = entry.After;
         RaiseHistoryStateChanged();
@@ -1142,7 +1184,9 @@ public sealed class EditorViewModel : ObservableObject
             _whiteboardExpansionRestrictions,
             resources,
             _isInitialWhiteboardViewportPending,
-            signature);
+            signature,
+            _contentRevision,
+            _studio);
     }
 
     private void CommitHistoryEntry(EditorHistorySnapshot before, EditorHistorySnapshot after)
@@ -1243,14 +1287,19 @@ public sealed class EditorViewModel : ObservableObject
         _historyMutationTimer?.Stop();
     }
 
-    private void ResetEditorHistory()
+    private void ResetEditorHistory(bool enteringLayer = false)
     {
+        if (!enteringLayer) _parentHistory = null;
         CancelPendingHistoryMutation();
         _editorUndoStack.Clear();
         _editorRedoStack.Clear();
+        _draftStepCount = 0;
+        _transformStart = null;
         _historyTransactionDepth = 0;
         _historyTransactionChanged = false;
         _historyTransactionBefore = null;
+        _contentRevision = _documentChangeVersion;
+        _savedContentRevision = IsPdfDocument && !_hasUnsavedChanges ? _contentRevision : null;
         _editorHistoryBaseline = HasDocument ? CaptureEditorHistorySnapshot() : null;
         RaiseHistoryStateChanged();
     }
@@ -1284,6 +1333,11 @@ public sealed class EditorViewModel : ObservableObject
             var pageNumber = Math.Max(1, snapshot.PageNumber);
             var pageChanged = CurrentPageNumber != pageNumber;
             var current = _editorHistoryBaseline;
+            if (!ReferenceEquals(_studio,snapshot.Studio))
+            {
+                ClearTextRange();
+                RestoreStudio(snapshot.Studio);
+            }
             var restoreInk = pageChanged || current is null || !string.Equals(current.SerializedInk, snapshot.SerializedInk, StringComparison.Ordinal);
             var restoreComments = pageChanged || current is null || !current.Comments.SequenceEqual(snapshot.Comments);
             var restoreShapes = pageChanged || current is null || !current.Shapes.SequenceEqual(snapshot.Shapes);
@@ -1318,16 +1372,10 @@ public sealed class EditorViewModel : ObservableObject
                 RestoreStrokeCollection(pageNumber, decodedStrokes);
             }
 
-            if (restoreComments)
-            {
-                var comments = GetOrCreatePageCommentAnnotations(pageNumber);
-                comments.Clear();
-                foreach (var commentState in snapshot.Comments)
-                {
-                    comments.Add(CreateCommentAnnotation(commentState));
-                }
-                _pageCommentAnnotations[pageNumber] = comments;
-            }
+            if (snapshot.RelatedComments != null)
+                foreach (var (page, values) in snapshot.RelatedComments)
+                    RestoreComments(page, values);
+            if (restoreComments) RestoreComments(pageNumber, snapshot.Comments);
 
             if (restoreShapes)
             {
@@ -1349,6 +1397,7 @@ public sealed class EditorViewModel : ObservableObject
                     images.Add(CreateImageAnnotation(imageState, snapshot.ImageSources));
                 }
                 _pageImageAnnotations[pageNumber] = images;
+                _mergedText.Remove(pageNumber);
             }
 
             if (restoreLayout)
@@ -1392,7 +1441,7 @@ public sealed class EditorViewModel : ObservableObject
                 ClearAnnotationSelections();
             }
             TrackCurrentPageStateForDirtyTracking();
-            if (restoreComments)
+            if (restoreComments || snapshot.RelatedComments != null)
             {
                 RefreshCommentAnnotationDisplays();
             }
@@ -1420,7 +1469,9 @@ public sealed class EditorViewModel : ObservableObject
                 StartCurrentPageRefresh(pageNumber);
             }
             RaiseWorkspaceStatePropertiesChanged();
-            HasUnsavedChanges = true;
+            _documentChangeVersion++;
+            _contentRevision = snapshot.ContentRevision;
+            HasUnsavedChanges = !IsPdfDocument || _contentRevision != _savedContentRevision;
             _closePersistenceCompleted = false;
         }
         finally
@@ -1452,6 +1503,29 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         return currentStrokes;
+    }
+
+    private Dictionary<int, HandwritingCommentState[]> CaptureRelatedComments(IEnumerable<int> pages) =>
+        pages.ToDictionary(page => page, page => GetOrCreatePageCommentAnnotations(page).Select(ToCommentState).ToArray());
+
+    private void RestoreComments(int page, IReadOnlyList<HandwritingCommentState> values)
+    {
+        var comments = GetOrCreatePageCommentAnnotations(page);
+        foreach (var old in comments)
+            if (_trackedComments.Remove(old)) old.PropertyChanged -= CommentAnnotation_PropertyChanged;
+        comments.Clear();
+        foreach (var state in values)
+        {
+            var comment = CreateCommentAnnotation(state);
+            TrackCommentAnnotation(comment);
+            comments.Add(comment);
+        }
+        if (ActiveComment?.PageNumber == page)
+        {
+            var id = ActiveComment.Id;
+            ActiveComment = comments.FirstOrDefault(c => c.Id == id);
+            if (ActiveComment == null) IsCommentEditorOpen = false;
+        }
     }
 
     private CommentAnnotationViewModel CreateCommentAnnotation(HandwritingCommentState state)
@@ -2115,12 +2189,14 @@ public sealed class EditorViewModel : ObservableObject
 
     public void ToggleSelectionTool()
     {
+        if (IsPdfEditing) { FinishEditing(); return; }
         _selectionFromSpace = SelectedTool != EditorToolKind.Select;
         ApplyTool(_selectionFromSpace ? EditorToolKind.Select : _toolBeforeSelection);
     }
 
     public void SelectTool(EditorToolKind tool)
     {
+        if (IsPdfEditing) { FinishEditing(); if (IsPdfEditing) return; }
         // ?????л???ϣ???Ԥ???л????硰???κ??????????????ɴ˶?λ??????Դ??
         DebugLog.Write($"[Tool] SelectTool → {tool}; {CaptureCallerStack()}");
         if (tool is EditorToolKind.Pen or EditorToolKind.Highlighter)
@@ -2134,6 +2210,7 @@ public sealed class EditorViewModel : ObservableObject
 
     private void ApplyTool(EditorToolKind tool)
     {
+        _toolChoiceVersion++;
         // Record toolbar, V and Space transitions once per tab. Reselecting
         // Select must not replace the return tool with Select itself.
         if (tool == EditorToolKind.Select && SelectedTool != EditorToolKind.Select)
@@ -2141,6 +2218,8 @@ public sealed class EditorViewModel : ObservableObject
             _toolBeforeSelection = SelectedTool;
         }
 
+        if (tool != EditorToolKind.Select && ShowTextBar) ClearTextRange();
+        if (tool != EditorToolKind.Select && IsChoosingOcrArea) CancelRecognition();
         SelectedTool = tool;
         ActiveToolSettings = ResolveToolSettings(tool);
         ApplyCurrentToolSettingsToWorkspace();
@@ -2220,6 +2299,11 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         var document = _currentDocument;
+        if (_textSelectionService is PdfTextSelectionService)
+        {
+            await SelectTextRectangleAsync(pageNumber,selectionBounds,displaySize);
+            return;
+        }
         var request = ++_textSelectionVersion;
         var result = await _textSelectionService.SelectTextAsync(document, pageNumber, selectionBounds, displaySize).ConfigureAwait(false);
         RunOnUiThread(() =>
@@ -2260,9 +2344,7 @@ public sealed class EditorViewModel : ObservableObject
             return false;
         }
 
-        return await _textSelectionService
-            .HasTextAtAsync(_currentDocument, pageNumber, probeBounds, displaySize, cancellationToken)
-            .ConfigureAwait(false);
+        return await ProbePageAsync(pageNumber,probeBounds,displaySize,cancellationToken);
     }
 
     public void SetPageDisplayMode(PageDisplayMode mode)
@@ -2272,6 +2354,7 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
+        if (IsPdfEditing && mode != PageDisplayMode.SinglePage) { FinishEditing(); if (IsPdfEditing) return; }
         if (PageDisplayMode == mode)
         {
             return;
@@ -2408,10 +2491,15 @@ public sealed class EditorViewModel : ObservableObject
         comment.ApplySettings(ResolveToolSettings(EditorToolKind.Comment));
 
         var comments = GetOrCreatePageCommentAnnotations(CurrentPageNumber);
-        comments.Add(comment);
-        CurrentPageCommentAnnotations = comments;
-        TrackCommentAnnotation(comment);
-        MarkDocumentDirty();
+        BeginHistoryTransaction();
+        try
+        {
+            comments.Add(comment);
+            CurrentPageCommentAnnotations = comments;
+            TrackCommentAnnotation(comment);
+            MarkDocumentDirty();
+        }
+        finally { EndHistoryTransaction(); }
         RefreshCommentAnnotationDisplays();
         ResetLayerCreationDefaults();
         PendingComment = comment;
@@ -2527,26 +2615,36 @@ public sealed class EditorViewModel : ObservableObject
             CanvasWidth: canvasWidth,
             CanvasHeight: canvasHeight,
             Appearance: new WhiteboardAppearance(LayerCreationBackgroundColor, LayerCreationPattern)));
-        DocumentLayers.Add(layer);
-        TrackDocumentLayer(layer);
-
-        pendingComment.Kind = CommentAnnotationKind.Layer;
-        pendingComment.LayerId = layerId;
-        pendingComment.Text = normalizedName;
-        if (_isEmbeddedWhiteboardDocument)
+        BeginHistoryTransaction();
+        try
         {
-            AddCommentToEmbeddedParent(pendingComment);
-        }
+            // The temporary marker and the selected child layer are one
+            // creation. Undo should never leave a placeholder bubble behind.
+            if (_historyTransactionDepth == 1 && TakeMarkerStart(pendingComment) is { } start)
+                _historyTransactionBefore = start;
+            DocumentLayers.Add(layer);
+            TrackDocumentLayer(layer);
 
-        ActiveComment = pendingComment;
-        PendingComment = null;
-        LayerNameDraft = string.Empty;
-        foreach (var item in DocumentLayers)
-        {
-            item.IsActive = ReferenceEquals(item, layer);
+            pendingComment.Kind = CommentAnnotationKind.Layer;
+            pendingComment.LayerId = layerId;
+            pendingComment.Text = normalizedName;
+            if (_isEmbeddedWhiteboardDocument)
+            {
+                AddCommentToEmbeddedParent(pendingComment);
+            }
+
+            ActiveComment = pendingComment;
+            PendingComment = null;
+            LayerNameDraft = string.Empty;
+            foreach (var item in DocumentLayers)
+            {
+                item.IsActive = ReferenceEquals(item, layer);
+            }
+            ActiveLayer = layer;
+            IsLayerNameOpen = false;
+            MarkDocumentDirty();
         }
-        ActiveLayer = layer;
-        IsLayerNameOpen = false;
+        finally { EndHistoryTransaction(); }
         EnterEmbeddedWhiteboard(layer);
         RaisePropertyChanged(nameof(IsAnyPopupOpen));
     }
@@ -2570,6 +2668,11 @@ public sealed class EditorViewModel : ObservableObject
 
     public void OpenLayer(DocumentLayerViewModel? layer)
     {
+        if (layer != null && IsPdfEditing)
+        {
+            FinishEditing();
+            if (IsPdfEditing) return;
+        }
         if (layer is null)
         {
             return;
@@ -2645,6 +2748,7 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
+        SuspendParentHistory();
         ShowSidebar(Sidebar.Layers);
         if (!_isEmbeddedWhiteboardDocument)
         {
@@ -2728,7 +2832,7 @@ public sealed class EditorViewModel : ObservableObject
         RaisePropertyChanged(nameof(EffectiveWhiteboardBackgroundColor));
         RaisePropertyChanged(nameof(IsWhiteboardDarkSurface));
         TrackCurrentPageStateForDirtyTracking();
-        MarkDocumentDirty();
+        ResetEditorHistory(enteringLayer: true);
         RaiseWorkspaceStatePropertiesChanged();
     }
 
@@ -2789,6 +2893,10 @@ public sealed class EditorViewModel : ObservableObject
 
     private void ExitEmbeddedWhiteboard()
     {
+        CloseInlineCommentSettings();
+        FlushPendingHistoryMutation();
+        var changed = _editorUndoStack.Count > 0;
+        var dirty = _hasUnsavedChanges;
         CommitEmbeddedLayer();
         var snapshot = _embeddedWhiteboardSnapshot;
         if (snapshot is null)
@@ -2837,7 +2945,7 @@ public sealed class EditorViewModel : ObservableObject
         ActiveLayer?.IsActive = false;
         ActiveLayer = null;
         _embeddedWhiteboardSnapshot = null;
-        MarkDocumentDirty();
+        ResumeParentHistory(changed, dirty);
         RaisePropertyChanged(nameof(WhiteboardCanvasWidth));
         RaisePropertyChanged(nameof(WhiteboardCanvasHeight));
         RaisePropertyChanged(nameof(WhiteboardAppearance));
@@ -2920,6 +3028,26 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
+        BeginHistoryTransaction();
+        try
+        {
+            // A layer can be deleted from the sidebar while its marker is on
+            // another page. Include only the additional pages affected here.
+            var pages = _pageCommentAnnotations.Where(pair => pair.Key != CurrentPageNumber &&
+                pair.Value.Any(c => c == comment || layerToDelete != null && c.LayerId == layerToDelete.Id))
+                .Select(pair => pair.Key).ToArray();
+            if (pages.Length > 0 && _historyTransactionBefore is { } before)
+                _historyTransactionBefore = before with { RelatedComments = CaptureRelatedComments(pages) };
+            RemoveCommentOrLayer(comment, layerToDelete);
+            MarkDocumentDirty();
+        }
+        finally { EndHistoryTransaction(); }
+        RaisePropertyChanged(nameof(HasSelectedAnnotations));
+        RaisePropertyChanged(nameof(IsAnyPopupOpen));
+    }
+
+    private void RemoveCommentOrLayer(CommentAnnotationViewModel? comment, DocumentLayerViewModel? layerToDelete)
+    {
         if (comment is not null && _pageCommentAnnotations.TryGetValue(comment.PageNumber, out var comments))
         {
             comments.Remove(comment);
@@ -2959,8 +3087,6 @@ public sealed class EditorViewModel : ObservableObject
             ActiveComment = null;
         }
 
-        MarkDocumentDirty(recordHistory: comment is null && layerToDelete is not null);
-        RaisePropertyChanged(nameof(IsAnyPopupOpen));
     }
 
     public void CancelDeleteComment()
@@ -3493,7 +3619,13 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
-        IsRecognitionModeEnabled = !IsRecognitionModeEnabled;
+        if (!HasDocument)
+        {
+            IsRecognitionModeEnabled = !IsRecognitionModeEnabled;
+            return;
+        }
+        if (IsOcrBusy || IsChoosingOcrArea) CancelRecognition();
+        else StartRecognition([CurrentPageNumber]);
     }
 
     public void ToggleThumbnailSidebar()
@@ -3668,6 +3800,7 @@ public sealed class EditorViewModel : ObservableObject
                 try
                 {
                     File.Copy(backupPath, documentPath, overwrite: true);
+                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
                     RestoreHandwritingDocumentState(originalState);
                     SaveDocument();
                     await ReloadAfterPageChange();
@@ -3811,6 +3944,16 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
+    private EditorHistorySnapshot? TakeMarkerStart(CommentAnnotationViewModel marker)
+    {
+        if (!_editorUndoStack.TryPeek(out var creation) || creation.Correction != null || creation.Draft != null ||
+            creation.After.ContentRevision != _contentRevision || marker.PageNumber != creation.After.PageNumber ||
+            creation.Before.Comments.Any(c => c.Id == marker.Id) ||
+            !creation.After.Comments.Any(c => c.Id == marker.Id)) return null;
+        _editorUndoStack.Pop();
+        return creation.Before;
+    }
+
     private void CancelPendingComment()
     {
         if (PendingComment is null)
@@ -3818,9 +3961,18 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
-        if (_pageCommentAnnotations.TryGetValue(PendingComment.PageNumber, out var comments))
+        if (_pageCommentAnnotations.TryGetValue(PendingComment.PageNumber, out var comments) &&
+            comments.Remove(PendingComment))
         {
-            comments.Remove(PendingComment);
+            if (TakeMarkerStart(PendingComment) is { } start)
+            {
+                _editorHistoryBaseline = start;
+                _documentChangeVersion++;
+                _contentRevision = start.ContentRevision;
+                if (IsPdfDocument) HasUnsavedChanges = _contentRevision != _savedContentRevision;
+                RaiseHistoryStateChanged();
+            }
+            else MarkDocumentDirty();
         }
 
         PendingComment = null;
@@ -3941,9 +4093,9 @@ public sealed class EditorViewModel : ObservableObject
         try
         {
             File.Copy(documentPath, backupPath, overwrite: false);
-            RemapPageData(page => page > deletedPage ? page - 1 : (page == deletedPage ? -1 : page));
-            SaveDocument();
             await Task.Run(() => _pageOperationService.DeletePage(documentPath, deletedPage));
+            RemapPageData(page => page > deletedPage ? page - 1 : (page == deletedPage ? -1 : page));
+            await SaveRemappedStateAsync(documentPath);
             SelectPage(Math.Min(deletedPage, TotalPages - 1));
             await ReloadAfterPageChange();
         }
@@ -3954,6 +4106,7 @@ public sealed class EditorViewModel : ObservableObject
                 if (File.Exists(backupPath))
                 {
                     File.Copy(backupPath, documentPath, overwrite: true);
+                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
                 }
 
                 RestoreHandwritingDocumentState(originalState);
@@ -4155,9 +4308,9 @@ public sealed class EditorViewModel : ObservableObject
         try
         {
             File.Copy(documentPath, backupPath, overwrite: false);
-            RemapPageData(remapPageData);
-            SaveDocument();
             await Task.Run(() => mutatePdf(documentPath));
+            RemapPageData(remapPageData);
+            await SaveRemappedStateAsync(documentPath);
             if (selectPageAfterReload is int targetPage)
             {
                 CurrentPageNumber = Math.Max(1, Math.Min(targetPage, Math.Max(1, TotalPages)));
@@ -4176,6 +4329,7 @@ public sealed class EditorViewModel : ObservableObject
                 if (File.Exists(backupPath))
                 {
                     File.Copy(backupPath, documentPath, overwrite: true);
+                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
                 }
 
                 RestoreHandwritingDocumentState(originalState);
@@ -5465,6 +5619,7 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         annotations = new ObservableCollection<ImageAnnotationViewModel>();
+        annotations.CollectionChanged+=(_,e)=>PicturesChanged(pageNumber,e);
         _pageImageAnnotations[pageNumber] = annotations;
         return annotations;
     }
@@ -5475,8 +5630,21 @@ public sealed class EditorViewModel : ObservableObject
         return Path.Combine(baseDir, "InkboardPdfStudio", "image-annotations");
     }
 
+    private async Task SaveRemappedStateAsync(string path)
+    {
+        // The page tree now contains the edited PDF content in its new order. Never
+        // reapply a pre-move preview or attach the same markup a second time.
+        var state = BuildHandwritingDocumentState();
+        await Task.Run(() => _handwritingPersistenceService.SaveEditableState(path,state));
+    }
+
     public void RemapPageData(Func<int, int> pageMapping)
     {
+        _studio = _studio with
+        {
+            Marks = _studio.Marks.Select(m => m with { PageNumber = pageMapping(m.PageNumber) }).Where(m => m.PageNumber > 0).ToArray(),
+            Boxes = _studio.Boxes.Select(b => b with { PageNumber = pageMapping(b.PageNumber) }).Where(b => b.PageNumber > 0).ToArray()
+        };
         RemapDictionary(_pageInkStrokes, pageMapping);
         RemapDictionary(_pageCommentAnnotations, pageMapping);
         RemapDictionary(_pageShapeAnnotations, pageMapping);
@@ -6117,6 +6285,11 @@ public sealed class EditorViewModel : ObservableObject
 
         var document = _currentDocument;
         var pageNumber = CurrentPageNumber;
+        if (_textSelectionService is PdfTextSelectionService)
+        {
+            await SelectTextRectangleAsync(pageNumber,selectionBounds,displaySize);
+            return SelectedText;
+        }
         var request = ++_textSelectionVersion;
         var selection = await _textSelectionService
             .SelectTextAsync(document, pageNumber, selectionBounds, displaySize, cancellationToken);
@@ -6140,16 +6313,14 @@ public sealed class EditorViewModel : ObservableObject
             return false;
         }
 
-        if (!CurrentPageHasNativeText || selectionBounds.Width <= 0 || selectionBounds.Height <= 0)
+        if (!CurrentPageHasSelectableText || selectionBounds.Width <= 0 || selectionBounds.Height <= 0)
         {
             return false;
         }
 
         try
         {
-            return await _textSelectionService
-                .HasTextAtAsync(_currentDocument, CurrentPageNumber, selectionBounds, displaySize, cancellationToken)
-                .ConfigureAwait(false);
+            return await ProbePageAsync(CurrentPageNumber,selectionBounds,displaySize,cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -6164,7 +6335,7 @@ public sealed class EditorViewModel : ObservableObject
 
     public void ClearSelectedText()
     {
-        RunOnUiThread(ClearSelectedTextStateForCurrentPage);
+        RunOnUiThread(ClearTextRange);
     }
 
     public void CopySelectedText()
@@ -6395,6 +6566,10 @@ public sealed class EditorViewModel : ObservableObject
 
     private void DocumentLayer_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // Writing the current board back into its parent is not a new stroke
+        // or a new document edit. Its history is committed on return.
+        if (_isEmbeddedWhiteboardDocument && sender == ActiveLayer &&
+            e.PropertyName != nameof(DocumentLayerViewModel.Name)) return;
         if (e.PropertyName is nameof(DocumentLayerViewModel.Name)
             or nameof(DocumentLayerViewModel.Content)
             or nameof(DocumentLayerViewModel.ViewportZoom)
@@ -6422,6 +6597,16 @@ public sealed class EditorViewModel : ObservableObject
 
     private void ImageAnnotation_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender is ImageAnnotationViewModel image && e.PropertyName is nameof(image.BaseX) or nameof(image.BaseY)
+            or nameof(image.BaseWidth) or nameof(image.BaseHeight) or nameof(image.Rotation) or nameof(image.Image))
+        {
+            _mergedText.Remove(image.PageNumber);
+            PictureGeometryChanged(image);
+            if (e.PropertyName == nameof(image.Image)) _recognizedPages.Remove(image.PageNumber);
+            else if (_recognizedPages.TryGetValue(image.PageNumber, out var entry) && entry.CoveredAreas.Count > 0)
+                _recognizedPages[image.PageNumber] = entry with { CoveredAreas = [] };
+            if (_activeRange?.PageNumber == image.PageNumber) ClearTextRange();
+        }
         if (e.PropertyName is nameof(ImageAnnotationViewModel.X) or nameof(ImageAnnotationViewModel.Y)
             or nameof(ImageAnnotationViewModel.Width) or nameof(ImageAnnotationViewModel.Height)
             or nameof(ImageAnnotationViewModel.Rotation) or nameof(ImageAnnotationViewModel.BorderColor)
@@ -6441,6 +6626,7 @@ public sealed class EditorViewModel : ObservableObject
             _closePersistenceCompleted = false;
             _discardWhiteboardRecoveryOnClose = false;
             _documentChangeVersion++;
+            if (!_isRestoringHistory) _contentRevision = _documentChangeVersion;
             HasUnsavedChanges = true;
             if (!_isRestoringHistory && recordHistory)
             {
@@ -6566,6 +6752,7 @@ public sealed class EditorViewModel : ObservableObject
 
     public void SelectPage(int pageNumber)
     {
+        if (IsPdfEditing && pageNumber!=CurrentPageNumber && !FlushEditDraft()) return;
         if (TotalPages == 0)
         {
             return;
@@ -6719,6 +6906,7 @@ public sealed class EditorViewModel : ObservableObject
             return null;
         }
 
+        if (IsPdfEditing && !FlushEditDraft()) throw new InvalidDataException(RecognitionMessage);
         var documentPath = DocumentPath;
         FinalizeActiveInkGesture("save");
         DebugLog.Write($"Saving document: {documentPath}; kind={DocumentKind}");
@@ -6765,7 +6953,7 @@ public sealed class EditorViewModel : ObservableObject
                 _documentVersion,
                 _documentChangeVersion,
                 null,
-                parentState,
+                ForPdfWrite(parentState),
                 DeleteWhiteboardRecovery: false,
                 RecordWhiteboardRecent: false,
                 RecentPdfDocument: null);
@@ -6794,10 +6982,12 @@ public sealed class EditorViewModel : ObservableObject
             _documentVersion,
             _documentChangeVersion,
             null,
-            BuildHandwritingDocumentState(),
+            ForPdfWrite(BuildHandwritingDocumentState()),
             DeleteWhiteboardRecovery: false,
             RecordWhiteboardRecent: false,
-            RecentPdfDocument: _currentDocument);
+            RecentPdfDocument: _currentDocument,
+            Recognition: CaptureOcrForSave(),
+            ContentRevision: _contentRevision);
     }
 
     private void WritePreparedDocumentSave(PreparedDocumentSave prepared)
@@ -6825,6 +7015,14 @@ public sealed class EditorViewModel : ObservableObject
     }
 
     private SaveWriteOutcome WritePreparedDocumentSaveWithFallback(PreparedDocumentSave prepared)
+    {
+        using var recognition = prepared.Recognition;
+        var outcome = WriteWithAccessRetry(prepared);
+        recognition?.Commit(outcome.Prepared.Path);
+        return outcome;
+    }
+
+    private SaveWriteOutcome WriteWithAccessRetry(PreparedDocumentSave prepared)
     {
         try
         {
@@ -7001,11 +7199,26 @@ public sealed class EditorViewModel : ObservableObject
             _recentDocumentsService.RecordOpened(prepared.RecentPdfDocument);
         }
 
-        if (_documentVersion == prepared.DocumentVersion &&
-            string.Equals(DocumentPath, prepared.Path, StringComparison.OrdinalIgnoreCase) &&
-            _documentChangeVersion == prepared.ChangeVersion)
+        if (_documentVersion != prepared.DocumentVersion ||
+            !string.Equals(DocumentPath, prepared.Path, StringComparison.OrdinalIgnoreCase)) return;
+        if (prepared.ContentRevision is { } saved && IsPdfDocument)
+        {
+            _savedContentRevision = saved;
+            HasUnsavedChanges = _contentRevision != saved;
+        }
+        if (_documentChangeVersion == prepared.ChangeVersion)
         {
             ClearUnsavedChanges();
+            if (_isEmbeddedWhiteboardDocument && _parentHistory != null) _parentHistory.SavedInLayer = true;
+            if (prepared.Handwriting != null && IsPdfDocument)
+            {
+                if (_ocrCachePath != null && !string.Equals(_ocrCachePath, DocumentPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    ResetOcrCache();
+                    BeginOcrRestore();
+                }
+                else if (RememberOcrResults || _openingOcr != null) ObserveSavedOcr(prepared.Recognition);
+            }
         }
     }
 
@@ -7217,6 +7430,8 @@ public sealed class EditorViewModel : ObservableObject
             // Read the optional attachment in parallel with page metadata. Publish
             // a single complete set of editing collections; no late replacement can
             // drop a stroke made while an annotated PDF is opening.
+            await OcrResultCache.BeforeReopenAsync(fullPath).ConfigureAwait(false);
+            if (openVersion != _deferredOpenVersion) return;
             var documentTask = Task.Run(() => _documentService.LoadDocument(fullPath));
             var stateTask = deferEditableState ? Task.Run(() => ReadEditableStateIfAvailable(fullPath)) : null;
             var document = await documentTask.ConfigureAwait(false);
@@ -7252,7 +7467,7 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         var documentPath = DocumentPath;
-        var state = BuildHandwritingDocumentState();
+        var state = ForPdfWrite(BuildHandwritingDocumentState());
         try
         {
             _handwritingPersistenceService.MergeIntoPdf(documentPath, state);
@@ -7304,6 +7519,7 @@ public sealed class EditorViewModel : ObservableObject
 
     public void RecordCurrentDocumentClosed()
     {
+        if (IsOcrBusy && RememberOcrResults) _ = SaveOcrSnapshot();
         if (IsWhiteboardDocument && HasDocument)
         {
             if (_discardWhiteboardRecoveryOnClose)
@@ -7553,7 +7769,13 @@ public sealed class EditorViewModel : ObservableObject
                 img.BorderThickness)))
             .ToArray();
 
-        return new HandwritingDocumentState(DocumentPath, pages, comments, shapes, images, layers);
+        return new HandwritingDocumentState(DocumentPath, pages, comments, shapes, images, layers,
+            IsPdfDocument && _studio.HasContent ? _studio : null)
+        {
+            PictureAssets = IsPdfDocument ? _pageImageAnnotations.Values.SelectMany(items => items)
+                .Where(i=>i.Image is BitmapSource).GroupBy(i=>i.ImageId).ToDictionary(g=>g.Key,
+                    g=>(BitmapSource)g.First().Image!) : null
+        };
     }
 
     private static HandwritingCommentState ToCommentState(CommentAnnotationViewModel comment)
@@ -8089,7 +8311,9 @@ public sealed class EditorViewModel : ObservableObject
         CancelCurrentPageRefresh();
         CancelThumbnailRefresh();
         ClearPageImageCache();
+        if (_textSelectionService is PdfTextSelectionService previous) previous.Invalidate(_currentDocument?.EngineDocument);
         _currentDocument = document;
+        _pdfRevision = document.EngineDocument is { } source ? new(source.Content) : null;
         DocumentKind = DocumentKind.Pdf;
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
@@ -8098,6 +8322,7 @@ public sealed class EditorViewModel : ObservableObject
         DocumentLayers.Clear();
         _pageLayoutMetrics.Clear();
         _pageDocumentLayoutMetrics.Clear();
+        ReleaseTextSession();
         _pageHasNativeText.Clear();
         _whiteboardBackgroundOriginX = 0;
         _whiteboardBackgroundOriginY = 0;
@@ -8165,6 +8390,7 @@ public sealed class EditorViewModel : ObservableObject
         ClearUnsavedChanges();
         ResetEditorHistory();
         _recentDocumentsService.RecordOpened(document);
+        BeginOcrRestore();
         RaiseWorkspaceStatePropertiesChanged();
     }
 
@@ -8214,6 +8440,7 @@ public sealed class EditorViewModel : ObservableObject
         CancelContinuousPagesRefresh();
         ClearPageImageCache();
         _currentDocument = null;
+        _pdfRevision = null;
         DocumentKind = DocumentKind.Whiteboard;
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
@@ -8221,6 +8448,7 @@ public sealed class EditorViewModel : ObservableObject
         _pageImageAnnotations.Clear();
         _pageLayoutMetrics.Clear();
         _pageDocumentLayoutMetrics.Clear();
+        ReleaseTextSession();
         _pageHasNativeText.Clear();
         _pageTextSelections.Clear();
         DetachDocumentTracking();
@@ -8383,6 +8611,7 @@ public sealed class EditorViewModel : ObservableObject
         CancelCurrentPageRefresh();
         ClearPageImageCache();
         _currentDocument = null;
+        _pdfRevision = null;
         DocumentKind = DocumentKind.Pdf;
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
@@ -8390,6 +8619,7 @@ public sealed class EditorViewModel : ObservableObject
         _pageImageAnnotations.Clear();
         _pageLayoutMetrics.Clear();
         _pageDocumentLayoutMetrics.Clear();
+        ReleaseTextSession();
         _pageHasNativeText.Clear();
         _pageTextSelections.Clear();
         DetachDocumentTracking();
@@ -8460,7 +8690,7 @@ public sealed class EditorViewModel : ObservableObject
             var state = _handwritingPersistenceService.LoadEditableState(filePath);
             return state.Pages.Count > 0 || state.Comments is { Count: > 0 } ||
                 state.Images is { Count: > 0 } || state.Shapes is { Count: > 0 } ||
-                state.Layers is { Count: > 0 } ? state : null;
+                state.Layers is { Count: > 0 } || state.TextStudio?.HasContent == true ? state : null;
         }
         catch (FileNotFoundException)
         {
@@ -8476,6 +8706,10 @@ public sealed class EditorViewModel : ObservableObject
     private void ApplyEditableState(HandwritingDocumentState state, bool replaceLayers = true)
     {
         DetachDocumentTracking(replaceLayers);
+        _studio = state.TextStudio ?? PdfStudioState.Empty;
+        _activeMarkId = null;
+        MarkStateChanged();
+        NotifyTextSurface();
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
         _pageShapeAnnotations.Clear();
@@ -8591,7 +8825,12 @@ public sealed class EditorViewModel : ObservableObject
             annotation.BorderColor = imageState.BorderColor ?? Color.FromRgb(74, 144, 217);
             annotation.BorderThickness = imageState.BorderThickness > 0 ? imageState.BorderThickness : 2;
 
-            if (Directory.Exists(imageStorageDir))
+            if (state.PictureAssets?.TryGetValue(imageState.ImageId,out var embedded)==true)
+            {
+                annotation.SetImageForDisplaySize(embedded,imageState.Width*PageScale,imageState.Height*PageScale);
+            }
+            else if (Directory.Exists(imageStorageDir) && imageState.ImageId is { Length:>0 and <=128 } &&
+                     imageState.ImageId.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             {
                 var imageFile = Directory.GetFiles(imageStorageDir, imageState.ImageId + ".*").FirstOrDefault();
                 if (imageFile != null)
@@ -8714,6 +8953,11 @@ public sealed class EditorViewModel : ObservableObject
 
     private void RefreshSelectedTextHighlights()
     {
+        if (_activeRange is not null)
+        {
+            RefreshTextRange();
+            return;
+        }
         SelectedTextHighlights.Clear();
 
         if (_selectedTextHighlightSourceBounds.Count == 0 ||

@@ -1,8 +1,24 @@
-param([string]$Configuration = 'Release', [version]$Version = '0.2.2')
+param([string]$Configuration = 'Release', [version]$Version = '0.4.2', [string]$VcRuntimePath = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $release = Join-Path $root "artifacts\release-$Version"
-$work = Join-Path $release ([guid]::NewGuid().ToString('N'))
+$work = Join-Path "$root\artifacts\package-work" ([guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $release -Force | Out-Null
+# Use the Visual Studio redistributable for ONNX Runtime. Never harvest from System32.
+if (!$VcRuntimePath) {
+    $locations = @()
+    if ($env:VCToolsRedistDir) { $locations += "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT" }
+    foreach ($folder in $env:ProgramFiles, [Environment]::GetFolderPath('ProgramFilesX86')) {
+        $locations += "$folder\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT"
+    }
+    $VcRuntimePath = Get-Item -Path $locations -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath "$($_.FullName)\vcruntime140_1.dll" } |
+        Sort-Object { [version]([Diagnostics.FileVersionInfo]::GetVersionInfo("$($_.FullName)\vcruntime140.dll").FileVersion) } -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (!$VcRuntimePath -or $VcRuntimePath -match 'debug_nonredist') {
+    throw 'Supply -VcRuntimePath pointing to the Visual Studio x64 redistributable Microsoft.VC143.CRT folder.'
+}
 $app = Join-Path $work 'app'
 $side = Join-Path $work 'sidecar'
 $common = @('-c',$Configuration,'-r','win-x64','--self-contained','true',"-p:Version=$Version",'-p:DebugType=None')
@@ -11,7 +27,10 @@ if ($LASTEXITCODE) { throw 'Application publish failed' }
 dotnet publish "$root\tools\WinTabSidecar\WinTabSidecar.csproj" @common -o $side
 if ($LASTEXITCODE) { throw 'WinTab publish failed' }
 Copy-Item "$side\InkboardWinTabSidecar.*" $app
-foreach ($item in 'pdfium.dll','libSkiaSharp.dll','x64\tesseract50.dll','x64\leptonica-1.82.0.dll','tessdata\eng.traineddata','tessdata\chi_sim.traineddata','InkboardWinTabSidecar.exe','coreclr.dll','PresentationFramework.dll') {
+foreach ($binary in 'msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll') {
+    Copy-Item -LiteralPath (Join-Path $VcRuntimePath $binary) -Destination $app
+}
+foreach ($item in 'pdfium.dll','libSkiaSharp.dll','onnxruntime.dll','Microsoft.ML.OnnxRuntime.dll','Models\Ocr\detect.onnx','Models\Ocr\recognize.onnx','Models\Ocr\characters.keys','InkboardWinTabSidecar.exe','coreclr.dll','PresentationFramework.dll') {
     if (!(Test-Path -LiteralPath "$app\$item")) { throw "Missing file: $item" }
 }
 New-Item -ItemType Directory -Path "$PSScriptRoot\obj" -Force | Out-Null
@@ -22,18 +41,20 @@ $deps = (Get-Content "$app\InkboardPdfStudio.deps.json" -Raw -Encoding UTF8 | Co
 foreach ($dep in $deps) {
     $path = Join-Path $packages ($dep -replace '^runtimepack[.]','')
     if (Test-Path -LiteralPath $path) {
-        foreach ($f in (Get-ChildItem -LiteralPath $path -File | Where-Object Name -Match '^(LICENSE|NOTICE|THIRD-PARTY-NOTICES)')) {
+        foreach ($f in (Get-ChildItem -LiteralPath $path -File | Where-Object Name -Match '^(LICENSE|NOTICE|THIRD-?PARTY-?NOTICES)')) {
             Copy-Item $f.FullName (Join-Path "$app\licenses" (($dep -replace '/','-') + '-' + $f.Name))
         }
     }
 }
-$source = "https://github.com/xiaobaishiw/-pdf-/tree/v$Version"
+$source = "InkboardPdfStudio-$Version-source.zip"
 @"
 Inkboard PDF Studio $Version for Windows x64
 Copyright (c) 2026 xiaobaishiw. GNU AGPL version 3. No warranty.
-Corresponding source and build instructions: $source
+Corresponding source and build instructions are in the accompanying $source.
 See LICENSE.txt and licenses/ for terms and third-party notices.
-Tesseract .NET (c) 2012-2020 Charles Weld, Tesseract OCR and language data (Apache-2.0).
+PaddleOCR PP-OCRv6 tiny detection and compact small recognition (Apache-2.0, see licenses/PaddleOCR.md).
+Microsoft ONNX Runtime (MIT).
+Microsoft Visual C++ x64 Runtime (c) Microsoft Corporation. See licenses/VisualCpp.md.
 PDFium binaries (c) 2017-2025 Benoit Blanchon (Apache-2.0).
 Included dependencies:
 $($deps -join [Environment]::NewLine)
@@ -61,7 +82,9 @@ try {
 } finally {
     $archive.Dispose()
 }
-foreach ($packagePath in $msi[0].FullName, $zipPath) {
+$sourcePath = Join-Path $work $source
+& "$PSScriptRoot\pack-source.ps1" -Destination $sourcePath -Version $Version
+foreach ($packagePath in $msi[0].FullName, $zipPath, $sourcePath) {
     $file = Copy-Item -LiteralPath $packagePath -Destination $release -PassThru
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $($file.Name)" | Set-Content -LiteralPath "$($file.FullName).sha256" -Encoding ASCII

@@ -19,6 +19,8 @@ public sealed class PdfEngineDocument
 
     public int PageCount { get; }
 
+    public bool IsWriteProtected { get; init; }
+
     internal byte[] Content { get; }
 
     internal PdfEnginePageLayout[] PageLayouts { get; }

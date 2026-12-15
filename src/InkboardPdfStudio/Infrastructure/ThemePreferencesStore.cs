@@ -8,7 +8,7 @@ public sealed class ThemePreferencesStore
     private readonly string _filePath;
 
     public ThemePreferencesStore()
-        : this(GetDefaultPath())
+        : this(AppContext.GetData("Inkboard.ThemePreferencesPath") as string ?? GetDefaultPath())
     {
     }
 

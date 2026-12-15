@@ -71,11 +71,13 @@
                 <StackPanel Orientation="Horizontal">
                     <Button AutomationProperties.Name="撤回" ToolTip="撤回 (Ctrl+Z)"
                             Command="{x:Static input:ApplicationCommands.Undo}"
+                            CommandTarget="{Binding RelativeSource={RelativeSource Self}}" Focusable="False"
                             Style="{StaticResource RibbonCommand}">
                         <Image infra:ThemeIcon.Asset="undo" />
                     </Button>
-                    <Button AutomationProperties.Name="重做" ToolTip="重做 (Ctrl+Y)"
+                    <Button AutomationProperties.Name="重做" ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)"
                             Command="{x:Static input:ApplicationCommands.Redo}"
+                            CommandTarget="{Binding RelativeSource={RelativeSource Self}}" Focusable="False"
                             Style="{StaticResource RibbonCommand}">
                         <Image infra:ThemeIcon.Asset="redo" />
                     </Button>
@@ -192,12 +194,13 @@
                                 <StackPanel>
                                     <TextBlock Text="页面" Style="{StaticResource RibbonGroupTitleText}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <Button AutomationProperties.Name="识别" ToolTip="识别并选取文字"
+                                        <Button AutomationProperties.Name="{Binding OcrButtonText}" ToolTip="本机离线识别当前页中的图片文字 (Ctrl+Alt+R)"
                                                 Command="{Binding ToggleRecognitionModeCommand}"
                                                 Selector.IsSelected="{Binding IsRecognitionModeEnabled, Mode=OneWay}"
                                                 Style="{StaticResource RibbonCommand}">
                                             <Image infra:ThemeIcon.Asset="icon-ocr.png" />
                                         </Button>
+                                        <controls:RecognitionOptions/>
                                         <Button AutomationProperties.Name="合并" ToolTip="合并 PDF 文档"
                                                 Command="{Binding MergeDocumentCommand}"
                                                 Style="{StaticResource RibbonCommand}">
@@ -255,13 +258,19 @@
                                 <StackPanel>
                                     <TextBlock Text="文字" Style="{StaticResource RibbonGroupTitleText}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <Button AutomationProperties.Name="文本" ToolTip="此版本暂不支持文本框"
-                                                IsEnabled="False"
+                                        <Button AutomationProperties.Name="{Binding EditButtonText}" ToolTip="显示本页可编辑的文字和图片边框"
+                                                IsEnabled="{Binding IsPdfDocument}" Click="ToggleEditing"
+                                                Selector.IsSelected="{Binding IsPdfEditing, Mode=OneWay}"
                                                 Style="{StaticResource RibbonCommand}">
                                             <Image infra:ThemeIcon.Asset="icon-text.png" />
                                         </Button>
-                                        <Button AutomationProperties.Name="下划线" ToolTip="此版本暂不支持下划线标注"
-                                                IsEnabled="False"
+                                        <Button AutomationProperties.Name="添加文字" ToolTip="在页面空白位置添加可编辑文本框"
+                                                IsEnabled="{Binding IsPdfDocument}" Click="AddText"
+                                                Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="add-text" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="下划线" ToolTip="为选中文字添加下划线批注"
+                                                IsEnabled="{Binding HasTextRange}" Click="ApplyUnderline"
                                                 Style="{StaticResource RibbonCommand}">
                                             <Image infra:ThemeIcon.Asset="icon-underline.png" />
                                         </Button>

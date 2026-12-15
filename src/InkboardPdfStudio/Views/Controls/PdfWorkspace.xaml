@@ -119,6 +119,7 @@
                   ClipToBounds="True">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <ScrollViewer x:Name="PageScrollViewer"
@@ -222,6 +223,8 @@
                                     </Image.Style>
                                 </Image>
 
+                                <controls:PdfMarkSurface Editor="{Binding}" Page="{Binding CurrentPageNumber}" Panel.ZIndex="9" />
+                                <controls:PdfMarkSurface Editor="{Binding}" Page="{Binding CurrentPageNumber}" PicturesOnly="True" Panel.ZIndex="17"/>
                                 <controls:HandwritingLayer x:Name="HandwritingSurface"
                                                            SelectedTool="{Binding SelectedTool}"
                                                            IsRecognitionModeEnabled="{Binding IsRecognitionModeEnabled}"
@@ -432,7 +435,7 @@
                 <Canvas x:Name="SelectionLayer"
                                         IsHitTestVisible="False"
                                         ClipToBounds="True"
-                                        Panel.ZIndex="12">
+                                        Panel.ZIndex="18">
                                     <ItemsControl ItemsSource="{Binding SelectedTextHighlights}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -573,6 +576,9 @@
                                     </ItemsControl>
                                 </Canvas>
 
+                                <controls:PdfEditSurface x:Name="BlockEditor" Panel.ZIndex="58"
+                                    Visibility="{Binding IsPdfEditing,Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
                 <Canvas x:Name="LassoLayer"
                         ClipToBounds="True"
                         IsHitTestVisible="False"
@@ -621,6 +627,8 @@
                         </Grid>
                     </Grid>
                 </ScrollViewer>
+                <controls:PdfEditBar Grid.Row="1" Panel.ZIndex="40" Surface="{Binding ElementName=BlockEditor}"
+                    Visibility="{Binding IsPdfEditing,Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                 <!-- 笔尖高亮：屏幕空间覆盖层（页面滚动区之外），
                      不随页面滚动/缩放及平移位图缓存移动。 -->

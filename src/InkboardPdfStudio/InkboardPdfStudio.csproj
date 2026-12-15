@@ -8,11 +8,12 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>InkboardPdfStudio</RootNamespace>
     <AssemblyName>InkboardPdfStudio</AssemblyName>
-    <AssemblyInformationalVersion>minimal-shell-0.1</AssemblyInformationalVersion>
+    <Version>0.4.2</Version>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="InkboardPdfStudio.Tests" />
     <Compile Remove="obj\**\*.cs;artifacts\**\*.cs" />
     <Page Remove="artifacts\**\*.xaml" />
     <Resource Include="..\assets\**\*.png">
@@ -24,12 +25,14 @@
     <PackageReference Include="itext" Version="9.6.0" />
     <PackageReference Include="itext.bouncy-castle-adapter" Version="9.6.0" />
     <PackageReference Include="PDFtoImage" Version="5.2.1" />
-    <PackageReference Include="Tesseract" Version="5.2.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="tessdata\*.traineddata">
+    <EmbeddedResource Include="Models\Ocr\InkboardSearch.ttf" LogicalName="InkboardSearch.ttf" />
+    <Content Include="Models\Ocr\*.onnx;Models\Ocr\*.keys">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
 </Project>

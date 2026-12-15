@@ -1,0 +1,37 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.RecognitionOptions"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Button Style="{StaticResource CommandButton}" Width="22" Height="50" Margin="-4,0,4,0"
+            Click="OpenOptions" AutomationProperties.Name="识别范围和导出" ToolTip="选择识别范围、阅读方向或导出可搜索副本">
+        <Path Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6" StrokeLineJoin="Round"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0,0 L 4,4 8,0"/>
+        <Button.ContextMenu>
+            <ContextMenu x:Name="Options" Placement="Bottom" MinWidth="238">
+                <MenuItem Header="本机离线 · 简体 / 繁體 / English" IsEnabled="False"
+                          FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                <Separator/>
+                <MenuItem Header="查找文字…" InputGestureText="Ctrl+F" Tag="find" Click="Choose"/>
+                <MenuItem Header="识别当前页" InputGestureText="Ctrl+Alt+R" Tag="current" Click="Choose"/>
+                <MenuItem Header="框选区域" Tag="region" Click="Choose"
+                          ToolTip="直接选取框内文字。未识别的区域会自动识别。"/>
+                <MenuItem Header="指定页码…" Tag="range" Click="Choose"/>
+                <MenuItem Header="识别全部页面" Tag="all" Click="Choose"/>
+                <Separator/>
+                <MenuItem Header="文字方向" x:Name="Orientation">
+                    <MenuItem Header="自动判断" Tag="-1" Click="SetOrientation"/>
+                    <MenuItem Header="正向阅读" Tag="0" Click="SetOrientation"/>
+                    <MenuItem Header="反向阅读" Tag="180" Click="SetOrientation"/>
+                </MenuItem>
+                <MenuItem Header="重新识别区域" Tag="retryRegion" Click="Choose"
+                          ToolTip="对框内内容重新运行离线识别，适用于漏字或识别错误。"/>
+                <MenuItem Header="重新识别本页" Tag="retry" Click="Choose"/>
+                <Separator/>
+                <MenuItem x:Name="Remember" Header="在本机记住识别结果" Tag="remember" Click="Choose"
+                          IsCheckable="True" ToolTipService.ShowOnDisabled="True"/>
+                <MenuItem x:Name="ClearResults" Header="清除临时结果" Tag="clear" Click="Choose"/>
+                <Separator/>
+                <MenuItem Header="导出可搜索 PDF 副本…" Tag="export" Click="Choose"/>
+            </ContextMenu>
+        </Button.ContextMenu>
+    </Button>
+</UserControl>

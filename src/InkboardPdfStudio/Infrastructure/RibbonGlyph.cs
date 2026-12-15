@@ -12,6 +12,7 @@ internal static class RibbonGlyph
         // Keep the public asset IDs, and draw the same shapes at any DPI or theme.
         var path = asset switch
         {
+            "add-text" => "M3,7 V4 H17 V7 M10,4 V19 M6,19 H12 M15,16 H22 M18.5,12.5 V19.5",
             "icon-text.png" => "M4,7 V4 H20 V7 M12,4 V20 M8,20 H16",
             "icon-underline.png" => "M6,4 V11 A6,6 0 0 0 18,11 V4 M4,21 H20",
             "icon-picture.png" => "M5,4 H19 Q21,4 21,6 V18 Q21,20 19,20 H5 Q3,20 3,18 V6 Q3,4 5,4 Z M3,16 L8,11 13,16 16,13 21,18 M17,9 A1.5,1.5 0 1 1 14,9 A1.5,1.5 0 1 1 17,9",

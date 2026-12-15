@@ -648,7 +648,13 @@ public static class RibbonToolbarTemplateTests
         var document = LoadRibbonToolbarDocument();
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
-        foreach (var asset in new[] { "icon-text.png", "icon-underline.png", "icon-link.png", "icon-crop.png", "icon-split.png" })
+        foreach (var (handler,scope) in new[] { ("ToggleEditing","IsPdfDocument"), ("AddText","IsPdfDocument"), ("ApplyUnderline","HasTextRange") })
+        {
+            var action=document.Descendants(ns+"Button").Single(b => (string?)b.Attribute("Click")==handler);
+            TestAssert.Equal("{Binding "+scope+"}",(string?)action.Attribute("IsEnabled"));
+            TestAssert.True(!((string?)action.Attribute("ToolTip") ?? "").Contains("暂不支持"));
+        }
+        foreach (var asset in new[] { "icon-link.png", "icon-crop.png", "icon-split.png" })
         {
             var buttons = document.Descendants(ns + "Button")
                 .Where(button => button.Descendants(ns + "Image")

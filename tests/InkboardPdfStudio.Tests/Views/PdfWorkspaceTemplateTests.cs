@@ -101,7 +101,11 @@ public static class PdfWorkspaceTemplateTests
             .Elements()
             .FirstOrDefault(element => element.Name.LocalName == "Grid.RowDefinitions")
             ?.Elements()
-            .Count(element => element.Name.LocalName == "RowDefinition") ?? 0;
+            .Count(element => element.Name.LocalName == "RowDefinition" && (string?)element.Attribute("Height")=="*") ?? 0;
+        var editBar=topLevelGrid?.Elements().Single(e => e.Name.LocalName=="PdfEditBar");
+        TestAssert.True((string?)editBar?.Attribute("Grid.Row")=="1" &&
+            editBar.Attribute("Visibility")?.Value.Contains("IsPdfEditing")==true,
+            "Only the independent editing mode should reserve space below the page.");
 
         TestAssert.True(
             !document.Descendants().Any(text => text.Name.LocalName == "TextBlock" && (string?)text.Attribute("Text") == "{Binding CurrentPageStatus}"),
@@ -149,8 +153,8 @@ public static class PdfWorkspaceTemplateTests
         TestAssert.True(
             document.Descendants(ns + "Canvas").Any(canvas =>
                 (string?)canvas.Attribute(xNs + "Name") == "SelectionLayer" &&
-                (string?)canvas.Attribute("Panel.ZIndex") == "12"),
-            "The workspace should keep the selected-text highlight layer above the page image.");
+                int.TryParse((string?)canvas.Attribute("Panel.ZIndex"),out var z) && z>16 && z<20),
+            "Text selection must remain above imported pictures and below annotation handles.");
 
         TestAssert.True(
             document.Descendants(ns + "Border").Any(border =>

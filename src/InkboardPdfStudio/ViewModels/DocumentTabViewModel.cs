@@ -77,6 +77,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _editor.ReleaseTextSession();
         _editor.PropertyChanged -= EditorOnPropertyChanged;
     }
 }

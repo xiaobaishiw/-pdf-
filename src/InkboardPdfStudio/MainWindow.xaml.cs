@@ -284,6 +284,15 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
+        // Applying a block can remove the focused RichTextBox altogether.
+        // Route history here as well as within the layout so the shortcut still
+        // works while focus is on the window or on a ribbon button.
+        if (editorLayout.TryPdfHistoryShortcut(e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (IsTextEditingFocus() || IsInteractiveChromeFocus())
         {
             return;
@@ -473,7 +482,7 @@ public partial class MainWindow : System.Windows.Window
                 return match;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return null;

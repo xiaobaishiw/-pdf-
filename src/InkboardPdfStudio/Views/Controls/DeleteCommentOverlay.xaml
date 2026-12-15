@@ -14,7 +14,7 @@
                        FontSize="18"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource AppTextBrush}" />
-            <TextBlock Text="删除后无法撤销。关联的文本卡片或图层也会一并删除。"
+            <TextBlock Text="关联的文本卡片或图层也会一并删除。可按 Ctrl+Z 撤回。"
                        Margin="0,12,0,20"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource AppDangerBrush}"

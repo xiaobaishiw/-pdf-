@@ -1,0 +1,49 @@
+<UserControl x:Class="InkboardPdfStudio.Views.Controls.PdfFindBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             PreviewKeyDown="FindKey">
+    <UserControl.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource CommandButton}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="Padding" Value="7,0"/>
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+    </UserControl.Resources>
+    <Border CornerRadius="10" Padding="7,6" Background="{DynamicResource AppSurfaceBrush}"
+            BorderThickness="1" BorderBrush="{DynamicResource AppBorderStrongBrush}">
+        <DockPanel>
+            <Path Margin="6,0,11,0" Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6"
+                  VerticalAlignment="Center" Data="M 13,7 A 6,6 0 1 1 1,7 A 6,6 0 1 1 13,7 M 11,11 L 16,16"/>
+            <Button DockPanel.Dock="Right" Click="Dismiss" ToolTip="关闭查找 (Esc)" AutomationProperties.Name="关闭查找">
+                <Path Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.5" Data="M0,0 L10,10 M0,10 L10,0"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="Next" ToolTip="下一个 (Enter)" AutomationProperties.Name="下一个匹配项">
+                <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.6" Data="M0,0 L5,5 10,0"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="Previous" ToolTip="上一个 (Shift+Enter)" AutomationProperties.Name="上一个匹配项">
+                <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.6" Data="M0,5 L5,0 10,5"/>
+            </Button>
+            <TextBlock x:Name="Result" DockPanel.Dock="Right" Margin="10,0,4,0" VerticalAlignment="Center"
+                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <Grid MinWidth="145">
+                <TextBox x:Name="Query" TextChanged="NewQuery" AutomationProperties.Name="查找文字" BorderThickness="0"
+                         VerticalContentAlignment="Center" Background="Transparent" Padding="0" MaxLength="256"
+                         Foreground="{DynamicResource AppTextBrush}" CaretBrush="{DynamicResource AppTextBrush}"/>
+                <TextBlock Text="查找文字，按 Enter" Foreground="{DynamicResource AppMutedTextBrush}"
+                           VerticalAlignment="Center" IsHitTestVisible="False" Margin="2,0,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text,ElementName=Query}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </DockPanel>
+    </Border>
+</UserControl>

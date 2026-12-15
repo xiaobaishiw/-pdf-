@@ -13,6 +13,14 @@ internal static class Program
         Environment.SetEnvironmentVariable(
             "INKBOARD_TOOL_SETTINGS_PATH",
             Path.Combine(Path.GetTempPath(), "inkboard-pdf-studio-tests", "tool-settings.json"));
+        AppContext.SetData("Inkboard.RecentDocumentsPath",Path.Combine(
+            Path.GetTempPath(),"inkboard-pdf-studio-tests","recent-documents.json"));
+        AppContext.SetData("Inkboard.OcrCachePath", Path.Combine(
+            Path.GetTempPath(), "inkboard-pdf-studio-tests", "ocr-cache"));
+
+        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") is "StudioInteraction" or "StudioAreaInteraction"
+            or "StudioLassoInteraction" or "StudioReopenInteraction" or "StudioInlineInteraction" or "StudioHistoryInteraction")
+            return Views.StudioInteractionTests.RunInIsolatedApplication();
 
         var tests = new Action[]
         {
@@ -35,6 +43,19 @@ internal static class Program
             Services.Documents.PdfPageImageServiceTests.Run,
             Services.Documents.PdfTextSelectionServiceTests.Run,
             Services.Documents.WindowsOfflineOcrServiceTests.Run,
+            Services.Documents.StudioTextTests.Run,
+            Services.Documents.StudioPictureTests.Run,
+            Services.Documents.StudioBoundsTests.Run,
+            Services.Documents.StudioWorkflowTests.Run,
+            Services.Documents.StudioAreaSelectionTests.Run,
+            Services.Documents.StudioOcrCacheTests.Run,
+            Services.Documents.StudioReopenTests.Run,
+            Services.Documents.StudioInlineTests.Run,
+            Services.Documents.StudioHistoryTests.Run,
+            Services.Documents.StudioSeparationTests.Run,
+            Services.Documents.StudioGuideTests.Run,
+            Services.Documents.StudioQualityTests.Run,
+            Services.Documents.StudioHoldoutTests.Run,
             Services.Documents.PdfHandwritingPersistenceServiceTests.Run,
             Services.Documents.ImageDecodeServiceTests.Run,
             Services.Documents.ContentClipboardTests.Run,
@@ -93,6 +114,13 @@ internal static class Program
             Infrastructure.ThemeDisplayColorTests.Run,
             Views.MoveFolderDialogSmokeTests.Run,
         };
+
+        var filter = Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER");
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            tests = tests.Where(test => test.Method.DeclaringType?.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+            if (tests.Length == 0) throw new InvalidOperationException("No tests matched " + filter);
+        }
 
         var failures = 0;
         foreach (var test in tests)

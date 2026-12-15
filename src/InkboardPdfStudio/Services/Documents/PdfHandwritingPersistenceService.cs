@@ -1,4 +1,6 @@
 using System.IO;
+using System.Text.Json;
+using InkboardPdfStudio.Services.Text;
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas;
 using iText.Kernel.Pdf.Annot;
@@ -35,74 +37,86 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         }
 
         var restored = HandwritingDocumentStateSerializer.Deserialize(payload);
-        return restored with { SourcePath = fullPath };
+        return restored with { SourcePath = fullPath, PictureAssets=PdfPictureStore.Read(pdfDocument,restored) };
     }
 
     public void SaveEditableState(string pdfPath, HandwritingDocumentState state)
     {
         var fullPath = Path.GetFullPath(pdfPath);
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
-        }
-
-        var tempPath = Path.Combine(
-            Path.GetTempPath(),
-            $"inkboard-handwriting-save-{Guid.NewGuid():N}.pdf");
-
-        try
-        {
-            WriteEditableState(fullPath, tempPath, state with { SourcePath = fullPath });
-            File.Copy(tempPath, fullPath, overwrite: true);
-        }
-        finally
-        {
-            TryDelete(tempPath);
-        }
+        var snapshot = state with { SourcePath = fullPath };
+        PdfFileTransaction.Write(fullPath,fullPath,
+            path => WriteEditableState(fullPath,path,snapshot),
+            pdf =>
+            {
+                var payload = TryReadAssociatedPayload(pdf) ?? throw new InvalidDataException("批注数据校验失败。");
+                var stored = HandwritingDocumentStateSerializer.Deserialize(payload);
+                if (stored.Pages.Count != snapshot.Pages.Count ||
+                    (stored.TextStudio?.Marks.Count ?? 0) != (snapshot.TextStudio?.Marks.Count ?? 0) ||
+                    (stored.TextStudio?.Boxes.Count ?? 0) != (snapshot.TextStudio?.Boxes.Count ?? 0))
+                    throw new InvalidDataException("文字或批注数据不完整，已保留原文档。");
+            }, revision:state.FileRevision);
     }
 
     public void MergeIntoPdf(string pdfPath, HandwritingDocumentState state)
     {
         var fullPath = Path.GetFullPath(pdfPath);
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("The selected PDF file does not exist.", fullPath);
-        }
-
-        var tempPath = Path.Combine(
-            Path.GetTempPath(),
-            $"inkboard-handwriting-merge-{Guid.NewGuid():N}.pdf");
-
-        try
-        {
-            // For now the merge pass strips the editable payload from the file.
-            // The vector flattening pass will land in the next iteration.
-            WriteMergedState(fullPath, tempPath, state with { SourcePath = fullPath });
-            File.Copy(tempPath, fullPath, overwrite: true);
-        }
-        finally
-        {
-            TryDelete(tempPath);
-        }
+        PdfFileTransaction.Write(fullPath,fullPath,
+            path => WriteMergedState(fullPath,path,state with { SourcePath = fullPath }),revision:state.FileRevision);
     }
 
-    private static void WriteEditableState(string sourcePath, string destinationPath, HandwritingDocumentState state)
+    internal static int ExportSearchable(string sourcePath, string destinationPath, HandwritingDocumentState state,
+        IReadOnlyDictionary<int,InkboardPdfStudio.Services.Text.TextLine[]> recognized, CancellationToken token)
     {
-        using var reader = new PdfReader(sourcePath);
+        if (string.Equals(Path.GetFullPath(sourcePath),Path.GetFullPath(destinationPath),StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请为可搜索副本选择不同于原文件的名称。");
+        var count = 0;
+        PdfFileTransaction.Write(sourcePath,destinationPath,
+            path => WriteEditableState(sourcePath,path,state with { SourcePath = Path.GetFullPath(destinationPath) },
+                pdf => count = PdfSearchLayer.Append(pdf,recognized,token)),revision:state.FileRevision,token:token);
+        return count;
+    }
+
+    private static PdfReader OpenSource(string path, HandwritingDocumentState state) =>
+        state.EditedContent is { } pending
+            ? new PdfReader(new MemoryStream(pending.GetAwaiter().GetResult(), writable:false))
+            : new PdfReader(path);
+
+    private static void WriteEditableState(string sourcePath, string destinationPath, HandwritingDocumentState state, Action<PdfDocument>? append = null)
+    {
+        using var reader = OpenSource(sourcePath,state);
         using var writer = new PdfWriter(destinationPath);
         using var pdfDocument = new PdfDocument(reader, writer);
 
-        ReplaceAssociatedPayload(pdfDocument, state);
         RemoveInkAnnotations(pdfDocument);
+        var searchable=append is not null;
+        PdfPictureStore.Update(pdfDocument,state,flatten:searchable);
+        var retained = searchable ? state with
+        {
+            Images=[],
+            TextStudio=state.TextStudio is { } studio ? studio with
+            {
+                Marks=studio.Marks.Select(m=>m with {PictureId=null,LocalPoints=null}).ToArray()
+            } : null
+        } : state;
+        if (!searchable || retained.Pages.Any(p => p.Strokes.Count > 0 || !string.IsNullOrEmpty(p.SerializedInk)) ||
+            retained.TextStudio?.HasContent == true || retained.Comments?.Count > 0 ||
+            retained.Shapes?.Count > 0 || retained.Layers?.Count > 0)
+            ReplaceAssociatedPayload(pdfDocument,retained);
+        else
+            RemoveAssociatedPayload(pdfDocument);
         AddInkAnnotations(pdfDocument, state);
+        PdfMarkupWriter.Update(pdfDocument,state.TextStudio,flatten:false);
+        append?.Invoke(pdfDocument);
     }
 
     private static void WriteMergedState(string sourcePath, string destinationPath, HandwritingDocumentState state)
     {
-        using var reader = new PdfReader(sourcePath);
+        using var reader = OpenSource(sourcePath,state);
         using var writer = new PdfWriter(destinationPath);
         using var pdfDocument = new PdfDocument(reader, writer);
 
+        PdfPictureStore.Update(pdfDocument,state,flatten:true);
+        PdfMarkupWriter.Update(pdfDocument,state.TextStudio,flatten:true);
         DrawHandwriting(pdfDocument, state);
         RemoveInkAnnotations(pdfDocument);
         RemoveAssociatedPayload(pdfDocument);
@@ -158,6 +172,8 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
         };
 
         var annotation = new PdfInkAnnotation(projection.Bounds, inkList);
+        annotation.GetPdfObject().Put(PdfMarkupWriter.Owner,PdfMarkupWriter.OwnerValue);
+        annotation.SetName(new PdfString(PdfMarkupWriter.InkPrefix + Guid.NewGuid().ToString("N")));
         annotation.SetColor(new DeviceRgb(stroke.Color.R, stroke.Color.G, stroke.Color.B));
         // Let the appearance stream define the visible stroke width.
         annotation.SetBorder(new PdfArray(new[] { 0d, 0d, 0d }));
@@ -169,15 +185,37 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
 
     private static void RemoveInkAnnotations(PdfDocument pdfDocument)
     {
-        for (var pageNumber = 1; pageNumber <= pdfDocument.GetNumberOfPages(); pageNumber++)
+        var payload = TryReadAssociatedPayload(pdfDocument);
+        var old = payload is null ? null : HandwritingDocumentStateSerializer.Deserialize(payload);
+        for (var number = 1; number <= pdfDocument.GetNumberOfPages(); number++)
         {
-            var page = pdfDocument.GetPage(pageNumber);
+            var page = pdfDocument.GetPage(number);
+            var oldPage = old?.Pages.FirstOrDefault(p => p.PageNumber == number);
+            List<StrokeProjection>? legacy = null;
             foreach (var annotation in page.GetAnnotations().ToArray())
             {
-                if (annotation.GetSubtype().Equals(PdfName.Ink))
+                if (!PdfName.Ink.Equals(annotation.GetSubtype())) continue;
+                if (PdfMarkupWriter.Owned(annotation,PdfMarkupWriter.InkPrefix))
                 {
                     page.RemoveAnnotation(annotation);
+                    continue;
                 }
+                // v0.2.2 did not mark its ink. Only migrate an unnamed, single
+                // path with our appearance and an exact match to the saved stroke.
+                var data = annotation.GetPdfObject();
+                if (oldPage is null || annotation.GetName() is not null || !data.ContainsKey(PdfName.AP) ||
+                    data.ContainsKey(PdfName.T) || data.ContainsKey(PdfName.Contents) ||
+                    data.GetAsArray(PdfName.InkList) is not { } list || list.Size() != 1 ||
+                    list.GetAsArray(0) is not { } coords) continue;
+                legacy ??= oldPage.Strokes.Select(stroke => ProjectStroke(page,oldPage,stroke,true))
+                    .OfType<StrokeProjection>().ToList();
+                var index = legacy.FindIndex(item => coords.Size() == 2 * item.PagePoints.Count &&
+                    item.PagePoints.Select((point,i) =>
+                        Math.Abs(point.X - coords.GetAsNumber(i*2).DoubleValue()) < .0051 &&
+                        Math.Abs(point.Y - coords.GetAsNumber(i*2+1).DoubleValue()) < .0051).All(match => match));
+                if (index < 0) continue;
+                legacy.RemoveAt(index);
+                page.RemoveAnnotation(annotation);
             }
         }
     }
@@ -636,78 +674,76 @@ public sealed class PdfHandwritingPersistenceService : IHandwritingPersistenceSe
     {
         RemoveAssociatedPayload(pdfDocument);
 
-        var payload = HandwritingDocumentStateSerializer.Serialize(state);
+        // LoadEditableState restores the current location. Never carry local paths to recipients.
+        static HandwritingDocumentState ForSharing(HandwritingDocumentState value) => value with
+        {
+            SourcePath = string.Empty,
+            Layers = value.Layers?.Select(layer => layer with { Content = ForSharing(layer.Content) }).ToArray()
+        };
+        var payload = HandwritingDocumentStateSerializer.Serialize(ForSharing(state));
         var payloadBytes = System.Text.Encoding.UTF8.GetBytes(payload);
-        var fileSpec = PdfFileSpec.CreateEmbeddedFileSpec(
-            pdfDocument,
-            payloadBytes,
-            "Inkboard handwriting",
-            HandwritingMimeType);
-
-        pdfDocument.AddAssociatedFile(HandwritingAttachmentName, fileSpec);
+        var fileSpec = PdfFileSpec.CreateEmbeddedFileSpec(pdfDocument,payloadBytes,
+            "Inkboard handwriting",HandwritingAttachmentName,HandwritingMimeType,null,PdfName.Data);
+        ((PdfDictionary)fileSpec.GetPdfObject()).Put(PdfMarkupWriter.Owner,PdfMarkupWriter.OwnerValue);
+        var names = pdfDocument.GetCatalog().GetNameTree(PdfName.EmbeddedFiles).GetNames();
+        var name = HandwritingAttachmentName;
+        if (names.ContainsKey(new PdfString(name))) name = $"Inkboard-{Guid.NewGuid():N}.json";
+        pdfDocument.AddAssociatedFile(name,fileSpec);
     }
+
+    private static bool IsInkboardPayload(PdfDictionary? spec)
+    {
+        if (spec is null) return false;
+        if (PdfMarkupWriter.OwnerValue.Equals(spec.GetAsName(PdfMarkupWriter.Owner))) return true;
+        if (spec.GetAsString(PdfName.F)?.ToUnicodeString() != "Inkboard handwriting" &&
+            spec.GetAsString(PdfName.Desc)?.ToUnicodeString() != "Inkboard handwriting") return false;
+        var bytes = PayloadStream(spec)?.GetBytes();
+        if (bytes is null) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(bytes);
+            return json.RootElement.ValueKind == JsonValueKind.Object &&
+                   json.RootElement.TryGetProperty("SourcePath",out _) &&
+                   json.RootElement.TryGetProperty("Pages",out var pages) && pages.ValueKind == JsonValueKind.Array;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static PdfStream? PayloadStream(PdfDictionary spec) =>
+        spec.GetAsDictionary(PdfName.EF)?.GetAsStream(PdfName.F) ??
+        spec.GetAsDictionary(PdfName.EF)?.GetAsStream(PdfName.UF);
 
     private static void RemoveAssociatedPayload(PdfDocument pdfDocument)
     {
-        pdfDocument.GetCatalog().GetPdfObject().Remove(PdfName.AF);
+        var catalog = pdfDocument.GetCatalog();
+        var associated = pdfDocument.GetAssociatedFiles();
+        if (associated is not null)
+        {
+            for (var i=associated.Size()-1; i>=0; i--)
+                if (IsInkboardPayload(associated.GetAsDictionary(i))) associated.Remove(i);
+            if (associated.Size() == 0) catalog.GetPdfObject().Remove(PdfName.AF);
+            else associated.SetModified();
+        }
+        var tree = catalog.GetNameTree(PdfName.EmbeddedFiles);
+        foreach (var pair in tree.GetNames().ToArray())
+        {
+            var obj = pair.Value is PdfIndirectReference reference ? reference.GetRefersTo() : pair.Value;
+            if (IsInkboardPayload(obj as PdfDictionary)) tree.RemoveEntry(pair.Key);
+        }
     }
 
     private static string? TryReadAssociatedPayload(PdfDocument pdfDocument)
     {
-        var associatedFiles = pdfDocument.GetAssociatedFiles();
-        if (associatedFiles is null || associatedFiles.Size() == 0)
+        var files = pdfDocument.GetAssociatedFiles();
+        if (files is null) return null;
+        for (var i = files.Size()-1; i>=0; i--)
         {
-            return null;
+            var spec = files.GetAsDictionary(i);
+            if (!IsInkboardPayload(spec)) continue;
+            var bytes = PayloadStream(spec)?.GetBytes();
+            if (bytes is null) throw new InvalidDataException("Inkboard 批注数据不完整。");
+            return System.Text.Encoding.UTF8.GetString(bytes);
         }
-
-        for (var index = 0; index < associatedFiles.Size(); index++)
-        {
-            var fileSpecObject = associatedFiles.Get(index);
-            var fileSpec = PdfFileSpec.WrapFileSpecObject(fileSpecObject);
-            var dictionary = fileSpec.GetPdfObject() as PdfDictionary;
-            if (dictionary is null)
-            {
-                continue;
-            }
-
-            var embeddedFile = dictionary
-                .GetAsDictionary(PdfName.EF)?
-                .GetAsStream(PdfName.F)
-                ?? dictionary.GetAsDictionary(PdfName.EF)?.GetAsStream(PdfName.UF);
-
-            if (embeddedFile is null)
-            {
-                continue;
-            }
-
-            var bytes = embeddedFile.GetBytes();
-            var json = System.Text.Encoding.UTF8.GetString(bytes);
-            try
-            {
-                _ = HandwritingDocumentStateSerializer.Deserialize(json);
-                return json;
-            }
-            catch
-            {
-                // Ignore non-handwriting attachments.
-            }
-        }
-
         return null;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // Best effort only.
-        }
     }
 }

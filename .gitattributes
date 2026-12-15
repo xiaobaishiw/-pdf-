@@ -1,0 +1,3 @@
+*.onnx binary
+*.ttf binary
+src/InkboardPdfStudio/Models/Ocr/characters.keys -text

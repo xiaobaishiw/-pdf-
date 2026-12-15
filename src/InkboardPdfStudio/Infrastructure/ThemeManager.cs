@@ -170,7 +170,9 @@ public sealed class ThemeManager : INotifyPropertyChanged, IDisposable
 
         var dictionary = new ResourceDictionary
         {
-            Source = new Uri(nextIsDark ? "/Themes/DarkColorTokens.xaml" : "/Themes/LightColorTokens.xaml", UriKind.Relative),
+            Source = new Uri(nextIsDark
+                ? "/InkboardPdfStudio;component/Themes/DarkColorTokens.xaml"
+                : "/InkboardPdfStudio;component/Themes/LightColorTokens.xaml", UriKind.Relative),
         };
 
         if (themeIndex >= 0)

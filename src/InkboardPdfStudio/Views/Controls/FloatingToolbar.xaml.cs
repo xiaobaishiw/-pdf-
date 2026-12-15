@@ -120,6 +120,10 @@ public partial class FloatingToolbar : UserControl
         InitializeComponent();
         RenderTransform = _dockTransform;
         Loaded += OnLoaded;
+        IsVisibleChanged += (_,_) =>
+        {
+            if (IsVisible) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(UpdateDockPlacement));
+        };
         Unloaded += OnUnloaded;
         SizeChanged += (_, _) => UpdateDockPlacement();
     }

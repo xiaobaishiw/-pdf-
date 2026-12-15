@@ -146,6 +146,7 @@ public partial class ContinuousPageSurface : UserControl
     {
         if (!ReferenceEquals(e.OldValue, e.NewValue))
         {
+            ResetPageSelection();
             CancelCursorProbe();
             _lastProbePoint = new Point(double.NaN, double.NaN);
             if (_commentEditor is not null)
@@ -177,6 +178,11 @@ public partial class ContinuousPageSurface : UserControl
                 EndMouseEraser();
             }
         }
+
+        if (e.PropertyName is nameof(EditorViewModel.CurrentPageNumber) or nameof(EditorViewModel.PageDisplayMode) &&
+            (EditorViewModel is not { IsContinuousPageMode: true } current ||
+             DataContext is not ContinuousPageItemViewModel page || page.PageNumber != current.CurrentPageNumber))
+            ResetPageSelection();
 
         if (e.PropertyName is nameof(EditorViewModel.IsInlineCommentSettingsOpen)
             or nameof(EditorViewModel.ActiveComment)
@@ -309,6 +315,14 @@ public partial class ContinuousPageSurface : UserControl
 
     public void FocusWorkspaceForKeyboard()
     {
+        // Focusing a partially visible page asks WPF to bring its entire surface
+        // into view. Route shortcuts through the host outside the ScrollViewer
+        // so the page under the pointer stays fixed throughout the gesture.
+        if ((_registeredPdfWorkspace ?? FindPdfWorkspace()) is { } workspace)
+        {
+            workspace.FocusWorkspaceForKeyboard();
+            return;
+        }
         Focusable = true;
         Focus();
         Keyboard.Focus(this);
@@ -706,6 +720,29 @@ public partial class ContinuousPageSurface : UserControl
         // Image annotation interaction — works regardless of active tool
         var pointerPos = ClampPoint(position);
         var imageHandle = FindImageHandleHit(e.OriginalSource as DependencyObject);
+        if (EditorViewModel.ShowTextBar) EditorViewModel.ClearTextRange();
+        if (!EditorViewModel.IsChoosingOcrArea && EditorViewModel.InputTool == EditorToolKind.Select &&
+            !EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText) &&
+            EditorViewModel.TrySelectMark(page.PageNumber,pointerPos,new Size(SurfaceRoot.ActualWidth,SurfaceRoot.ActualHeight)))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (EditorViewModel.IsChoosingOcrArea ||
+            (EditorViewModel.InputTool == EditorToolKind.Select && string.IsNullOrEmpty(imageHandle) &&
+             !Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+             EditorViewModel.HitRecognizedText(page.PageNumber,pointerPos,new Size(SurfaceRoot.ActualWidth,SurfaceRoot.ActualHeight))))
+        {
+            FocusWorkspaceForKeyboard();
+            EditorViewModel.ClearAnnotationSelections();
+            ContinuousHandwritingSurface.ClearInkSelection();
+            _isSelecting = true;
+            _selectionStart = pointerPos;
+            page.SelectionHighlights.Clear();
+            CapturePointer(touchDevice);
+            e.Handled = true;
+            return;
+        }
         if (imageHandle == "RotateHandle")
         {
             EditorViewModel.ClearAnnotationSelections();
@@ -848,7 +885,7 @@ public partial class ContinuousPageSurface : UserControl
         if (touchDevice is null)
         {
             var hasSelectableText = false;
-            if (page.HasNativeText)
+            if (EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText))
             {
                 try
                 {
@@ -1041,11 +1078,13 @@ public partial class ContinuousPageSurface : UserControl
 
         if (DataContext is ContinuousPageItemViewModel page)
         {
-            page.SelectionHighlights.Clear();
-            if (rect.Width > 1 && rect.Height > 1)
+            if (EditorViewModel?.IsChoosingOcrArea == true)
             {
-                page.SelectionHighlights.Add(rect);
+                page.SelectionHighlights.Clear();
+                if (rect.Width > 1 && rect.Height > 1) page.SelectionHighlights.Add(rect);
             }
+            else EditorViewModel?.PreviewTextRange(page.PageNumber,_selectionStart,currentPoint,
+                new Size(SurfaceRoot.ActualWidth,SurfaceRoot.ActualHeight));
         }
 
         e.Handled = true;
@@ -1210,15 +1249,19 @@ public partial class ContinuousPageSurface : UserControl
         }
 
         var current = ClampPoint(position);
-        var rect = NormalizeRect(new Rect(_selectionStart, current));
-        if (rect.Width <= 1 || rect.Height <= 1)
-        {
-            page.SelectionHighlights.Clear();
-            return;
-        }
-
-        await EditorViewModel.SelectTextOnPageAsync(page.PageNumber, rect, new Size(SurfaceRoot.ActualWidth, SurfaceRoot.ActualHeight));
+        page.SelectionHighlights.Clear();
         e.Handled = true;
+        try
+        {
+            await EditorViewModel.SelectTextAsync(page.PageNumber,_selectionStart,current,
+                new Size(SurfaceRoot.ActualWidth,SurfaceRoot.ActualHeight));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            DebugLog.WriteException("Text selection failed",error);
+            EditorViewModel?.ClearTextRange();
+        }
     }
 
     // ================================================================
@@ -1633,7 +1676,7 @@ public partial class ContinuousPageSurface : UserControl
             return;
         }
 
-        if (!page.HasNativeText)
+        if (!EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText))
         {
             SurfaceRoot.Cursor = Cursors.Hand;
             return;
@@ -1769,7 +1812,7 @@ public partial class ContinuousPageSurface : UserControl
     // Lasso selection handles
     // ================================================================
 
-    private void UpdateLassoSelectionHandlesVisual()
+    internal void UpdateLassoSelectionHandlesVisual()
     {
         var bounds = ContinuousHandwritingSurface.GetSelectedStrokesDisplayBounds();
         var annotationBounds = EditorViewModel?.GetSelectedAnnotationBounds() ?? Rect.Empty;
@@ -1803,6 +1846,20 @@ public partial class ContinuousPageSurface : UserControl
 
     private void ClearLassoSelectionHandlesVisual()
     {
+        HideLassoSelectionHandles();
+        EditorViewModel?.SetEditableSelectionState(false);
+    }
+
+    // Inactive or recycled surfaces only own their local ink and visuals.
+    // They must not clear the selection belonging to the new active page.
+    private void ResetPageSelection()
+    {
+        if (ContinuousHandwritingSurface.HasSelection) ContinuousHandwritingSurface.ClearInkSelection();
+        if (LassoSelectionBox.Visibility != Visibility.Collapsed) HideLassoSelectionHandles();
+    }
+
+    private void HideLassoSelectionHandles()
+    {
         HideLassoResizeHandle(LassoResizeHandleTopLeft);
         HideLassoResizeHandle(LassoResizeHandleTop);
         HideLassoResizeHandle(LassoResizeHandleTopRight);
@@ -1813,7 +1870,6 @@ public partial class ContinuousPageSurface : UserControl
         HideLassoResizeHandle(LassoResizeHandleLeft);
         LassoSelectionBox.Visibility = Visibility.Collapsed;
         LassoSelectionBoxAccent.Visibility = Visibility.Collapsed;
-        EditorViewModel?.SetEditableSelectionState(false);
     }
 
     private static void PositionLassoResizeHandle(Border handle, double centerX, double centerY)
@@ -2094,7 +2150,7 @@ public partial class ContinuousPageSurface : UserControl
                 return element.Name;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return string.Empty;
@@ -2114,7 +2170,7 @@ public partial class ContinuousPageSurface : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;

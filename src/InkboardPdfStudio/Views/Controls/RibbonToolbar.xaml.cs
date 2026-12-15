@@ -24,6 +24,11 @@ public partial class RibbonToolbar : UserControl
         set => SetValue(ShowChromeActionsProperty, value);
     }
 
+    private void ToggleEditing(object sender, RoutedEventArgs e) => (DataContext as EditorViewModel)?.TogglePdfEditing();
+    private void AddText(object sender, RoutedEventArgs e) => (DataContext as EditorViewModel)?.BeginAddText();
+    private void ApplyUnderline(object sender, RoutedEventArgs e) =>
+        (DataContext as EditorViewModel)?.ApplyTextMark(Editor.Ink.PdfTextMarkKind.Underline);
+
     private void FocusModeButton_OnClick(object sender, RoutedEventArgs e)
     {
         var window = Window.GetWindow(this);

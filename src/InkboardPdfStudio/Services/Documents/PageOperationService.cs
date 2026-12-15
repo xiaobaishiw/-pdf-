@@ -118,7 +118,8 @@ public sealed class PageOperationService : IPageOperationService
             return;
         }
 
-        pdfDoc.MovePage(fromPage, toPage);
+        // iText takes an insertion boundary in the original page tree.
+        pdfDoc.MovePage(fromPage, fromPage < toPage ? toPage + 1 : toPage);
         pdfDoc.Close();
         ReplaceFile(pdfPath);
     }

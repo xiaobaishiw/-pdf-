@@ -4,9 +4,11 @@
 
 **在讲义上写，在白板上推演，把思路留在原文旁边。**
 
-Windows 手写 PDF 编辑器 · 自由白板 · 中英文离线 OCR
+Windows 手写 PDF 编辑器 · 自由白板 · 简繁中文与英文离线 OCR
 
-[**下载 Windows x64 安装包**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64.msi)　·　[**免安装 ZIP**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64-portable.zip)　·　[版本说明与校验文件](https://github.com/xiaobaishiw/-pdf-/releases/tag/v0.2.2)　·　[反馈问题](https://github.com/xiaobaishiw/-pdf-/issues)
+**v0.4.2**　离线识别、原位改字、文字与背景分离　·　[完整更新日志](CHANGELOG.md)
+
+[**下载 Windows x64 安装包**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/InkboardPdfStudio-0.4.2-win-x64.msi)　·　[**免安装 ZIP**](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/InkboardPdfStudio-0.4.2-win-x64-portable.zip)　·　[版本说明与校验文件](https://github.com/xiaobaishiw/-pdf-/releases/tag/v0.4.2)　·　[反馈问题](https://github.com/xiaobaishiw/-pdf-/issues)
 
 </div>
 
@@ -25,11 +27,49 @@ Windows 手写 PDF 编辑器 · 自由白板 · 中英文离线 OCR
 
 *用一页波动课讲义演示。左侧缩略图用来翻页，右侧浮动工具栏用来换笔。黄色高亮和红色标记都是可以继续编辑的笔迹。*
 
-## v0.2.2 有哪些变化？
+## v0.4.2 · 分离文字与背景
 
-- 修复 PDF 放大时页面内容与外框缩放不同步，导致内容被裁切的问题。
-- 按空格键在当前工具与选取工具之间切换。拖动空白处平移，拖动 PDF 中可选取的文字就能选字。每个标签页分别记住上一个工具。
-- 按 V 或点击工具栏的「选取」也可以进入同一工具。白板保留按住空格拖动平移的操作。
+[两页练习文档](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/Inkboard-0.4.2-tryout.pdf)　·　[可搜索副本](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/Inkboard-0.4.2-searchable.pdf)　·　[移动文字前后对照](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/Inkboard-0.4.2-separation.pdf)
+
+打开练习文档第 2 页，按 **Ctrl + Alt + R** 识别。选中“周一”，点「编辑文字」改成“周五”。按 **Ctrl + Enter** 应用，再按 **Ctrl + Z** 试试撤销。
+
+**原生文字**　单击「编辑 → 编辑 PDF」中的文字即可改字。表格、代码和分栏按实际字形检查裁剪范围。多个单元格共用一条绘制指令时，程序会核对字节并保留相邻文字的位置。简单的共享 Form XObject 可以单独改其中一次显示，其他引用继续使用原对象。
+
+**扫描文字**　先识别，再单击文字或选中后点「编辑文字」。程序在原始像素上分析笔画，保留独立的手写批注、表格线、箭头和相邻文字，适用于清晰的横排印刷字、浅色渐变及部分拼接 JPEG。编辑时请核对整行、匹配的本机字体、字号、颜色及换行。应用后，选中的图像笔画会被移除，新文字可以在其他阅读器里选取。扫描图片里的原字体和被遮住的细节只能估计。白底彩色标题有规律的浅灰投影可随原字移除，软件会在应用前提示新文字不带阴影。
+
+**哪些位置会保留原版**　遇到穿过字形的复杂图线、纹理照片、真正截断笔画的裁剪、旋转字形、透明组、深层嵌套对象、链接或表单时，软件会解释受限原因。识别把握较低时，可先退出编辑模式，选中文字并「校对」。需要在原图旁边另加文字时，可选择「复制为新框」。此功能用于编辑，不适用于永久涂销敏感信息。
+
+### 转换、移动与撤销
+
+选中识别文字，点「转为文本框」，可直接在原位置改字或拖动。软件会根据原图估算字色、字号和行距。选中两行连续的标题可以一起移动。先检查整行内容，点「应用」或按 **Ctrl + Enter** 即可转换，文字不变也能转换。想保留原图并另放一份文字时，请点「复制为新框」。旧版已经另放的副本需要手动选中并删除。
+
+按 **Ctrl + Z** 撤销，按 **Ctrl + Y** 或 **Ctrl + Shift + Z** 重做。顶部工具栏和页面底部的编辑栏也有撤销、重做按钮。应用前，一次拖动、调宽、改样式或一段连续输入可以分别撤销。应用后，这次对同一区块的修改合为一步。保存后在当前会话中仍可撤销，需要再次保存才能把恢复结果写入文件。关闭文档后不保留撤销记录。
+
+进入「编辑 → 编辑 PDF」后，把鼠标移到想修改的文字上，单击即可在原位输入。整页扫描件和拼接底图不会显示密密麻麻的分块边框。首次进入没有可选文字的扫描页时，程序会在本机识别当前页。图文混排的页面可以用下方「识别图片文字」补充识别。已有识别结果会优先复用。
+
+在阅读模式选中一个词后点击「编辑文字」，编辑器会保留你选中的范围。单击已有文字则从点击位置开始输入。拖动文字可重新选字，拖动蓝色「移动」手柄或边框可移动整个区块，拖边角或边中点可调整宽高。选中移动手柄后，用方向键微调，按住 Shift 可加大步长。拖动途中按 Esc 可退回拖动前的位置，保留刚输入的字。单行改字会利用右侧空白自动增加行宽，手动调宽后以你设定的宽度换行。
+
+使用套索删除笔迹、形状或图片时，选框和八个拖动点会一起消失。删除批注时，取消确认会保留选区。连续阅读时切换页面或显示模式会退出旧选区，内容保持原样。
+
+新建文本框后，只移动、拉宽、改样式或输入后又清空，都可以直接点「应用」或「完成编辑」。空框会自动收起，不会增加撤销记录。清空已有文字时，按 Esc 恢复原文，要移除整块内容请点「删除」。程序按实际排版检查文字、背景和下划线，行尾空白和最后一行的额外行距不会单独触发越界提示。
+
+「识别文字 → 框选区域」现在优先选取已有文字。当前文档中，已识别的整页和已识别范围内的文字可以直接框选。框选未识别的图片区域时，程序会在本机识别。遇到漏字，可用「重新识别区域」手动重试。连续阅读时，框选会保持当前滚动位置。
+
+### 识别、查找、批注与导出
+
+1. **识别**　打开 PDF，在「开始」里点「识别文字」或按 **Ctrl + Alt + R**。当前页的图片和整页扫描件都会在本机处理。识别完成后，直接拖选原图上的字，按 **Ctrl + C** 复制。点旁边的下拉箭头可框选区域、输入页码或处理全部页面。可随时取消，已完成的页面保留在当前文档会话中。
+   按 **Ctrl + F** 查找原生文字、识别结果和已导出的文字层。按 **Enter** 或 **F3** 找下一个，加按 **Shift** 找上一个。查找不会自动识别其他页面。
+2. **批注**　选中原生文字或识别文字，下方会出现同一条工具栏。高亮、下划线和删除线会作为 PDF 批注保存。点已有标记可以换色、切换标记类型或删除。
+3. **校对与分享**　选中一行内的识别文字，点「校对」。校对可以撤销、重做，原图不变。默认只在当前会话里保留识别和校对结果。要带到其他阅读器，请在「识别文字」的下拉菜单选择「导出可搜索 PDF 副本」。程序会补齐尚未识别的页面并另存。新副本的隐藏文字保留完整字形边界，方便在 PDFium 阅读器中查找和选取。
+   - 如果想下次打开继续用，在「识别文字」菜单勾选「在本机记住识别结果」。这只对当前文件生效，已有结果也会保存。重开时，菜单先显示「读取中…」，校验通过后恢复勾选并显示已识别页数。当前页有识别文字时可直接拖选、框选和查找。按空格可切回上一个工具。
+   - 在 Inkboard 中保存普通笔迹或批注后，记录会跟随保存成功的 PDF 更新。关闭标签页后，已开始的写入会继续完成。首次开启记录前，请先保存页面修改。加密或带签名的 PDF 不提供本机记录。文件被替换、记录损坏或过期时，请重新识别并勾选。
+   - 取消勾选会删除本机记录，本次会话中还能继续选字。「清除识别结果和本机记录」会同时清空本次结果。操作不改写 PDF，也不会删除已保存的批注或可搜索文字层。
+   - 记录由当前 Windows 用户加密保存在 %LOCALAPPDATA%\InkboardPdfStudio\OcrCache。文件路径、PDF 内容或模型有变时，旧结果不会自动套用。记录写入 30 天后失效，在读取或后续写入时清理。最多 128 份、总计 256 MiB，单份上限 32 MiB。
+4. **文字排版**　可改字体、字号、字色、背景色、粗体、斜体和下划线。选中字词后使用 **Ctrl + B / I / U**，或用底部工具条。无选区时应用于整块。按 **Ctrl + Enter** 应用，按 **Esc** 放弃草稿，按 **Ctrl + S** 保存。只点选、未改动内容时不会重写该块。遇到替代字体时请核对字形和换行。链接、表单、复杂裁剪以及无法完整分离的原文会保留原版。
+5. **扫描件改字**　对底色平滑、对比清晰的横排印刷字，选一行中的字词，点击「编辑文字」。只改字词时也要核对整行。多行文字需连续、间距和样式接近，最多一次选择 16 行。应用修改或转换时，程序会逐行移除原图中的文字像素，写入可编辑的 PDF 文字。跨图片边界的文字和可单独移除的隐藏搜索层也能处理。撤销可恢复原图及本次会话中对应的识别结果。若只想修正识别结果，点「校对」即可。
+   - 改字前会检查边缘、底色、相邻对象和批注。手写笔迹、印章、复杂叠层、低置信度文字、旋转或背景不均的区域可能无法原位修改。原位编辑不能用来永久隐去敏感信息。
+
+本地 OCR 使用随包的神经网络和 CPU。在首次识别时加载模型，无需联网下载。复杂排版、手写体、模糊照片和特殊字体仍需人工复核。修改 PDF 前请保留原件。已加密或带数字签名的文件会限制写入。
 
 ## 它把哪些体验放到了一起？
 
@@ -71,9 +111,9 @@ Inkboard 把类似 **Drawboard PDF** 的直接批注、类似 **OneNote** 的自
 
 ## 第一次使用
 
-Windows x64 提供两种下载方式。升级前先保存工作并退出旧版。若选择 [免安装 ZIP](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64-portable.zip)（约 88 MiB），请完整解压到新文件夹，双击 `InkboardPdfStudio.exe`，然后从第 3 步开始。免安装版仍使用当前 Windows 账户的文档库和偏好设置。
+Windows x64 提供两种下载方式。升级前先保存工作并退出旧版。若选择 [免安装 ZIP](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/InkboardPdfStudio-0.4.2-win-x64-portable.zip)（约 94 MiB），请完整解压到新文件夹，双击 `InkboardPdfStudio.exe`，然后从第 3 步开始。免安装版仍使用当前 Windows 账户的文档库和偏好设置。
 
-1. 下载 [v0.2.2 安装包](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.2.2/InkboardPdfStudio-0.2.2-win-x64.msi)（约 75 MiB）。适用于 Windows 10 2004（内部版本 19041）及以上的 x64 系统，包含 Windows 11 x64。已内置 .NET 10 运行时及简体中文、英文 OCR 语言数据。
+1. 下载 [v0.4.2 安装包](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/InkboardPdfStudio-0.4.2-win-x64.msi)（约 80 MiB）。适用于 Windows 10 2004（内部版本 19041）及以上的 x64 系统，包含 Windows 11 x64。内置 .NET 10 运行时及支持简体中文、繁体中文和英文的离线 OCR 模型。
 2. 运行 MSI，按提示授予安装权限。安装程序会注册 `.inkboard`，并把 Inkboard 加入 PDF 的“打开方式”，保留现有默认 PDF 阅读器。
 3. 按 **Ctrl + O** 打开讲义。在“注释”中选笔，试着画一个三角形。使用数位笔时，可在工具设置里开启“停顿成形”。
 4. 按 **Ctrl + S** 保存。重新打开后，试着用套索移动刚才画的图形。
@@ -92,7 +132,7 @@ Windows x64 提供两种下载方式。升级前先保存工作并退出旧版�
 | 桌面客户端 | Windows x64 · C# · .NET 10 · WPF / XAML · MVVM |
 | 手写与输入 | WPF Ink / Stylus、Windows 指针与 Raw HID 输入、可选 WinTab 辅助进程 |
 | PDF | PDFtoImage、PDFium 和 SkiaSharp 负责页面渲染，iText 负责文档读写和批注持久化 |
-| 离线文字识别 | Tesseract，随包提供 `chi_sim` 与 `eng` |
+| 离线文字识别 | [PP-OCRv6 Tiny 检测和压缩版 Small 识别](src/InkboardPdfStudio/Models/Ocr/README.md)，ONNX Runtime CPU |
 | 打包与测试 | PowerShell、WiX Toolset 4、独立的 .NET 回归测试程序 |
 
 在安装了 .NET 10 SDK 的 Windows x64 电脑上，从仓库根目录运行以下命令。
@@ -103,10 +143,14 @@ dotnet run --project tests/InkboardPdfStudio.Tests -c Release
 dotnet run --project src/InkboardPdfStudio -c Release
 ```
 
-生成自包含 MSI 和免安装 ZIP 时，运行 `powershell -NoProfile -File .\installer\publish.ps1`。两种软件包及各自的 SHA-256 校验文件会输出到 `artifacts\release-0.2.2\`。
+打包还需要 Visual Studio 2022 Build Tools 的 x64 C++ 可再发行运行库，供 [ONNX Runtime](https://onnxruntime.ai/docs/install/) 在首次识别时本地加载。脚本自动查找 `VC\Redist` 下的 x64 CRT，也可传入 `-VcRuntimePath` 指定 `Microsoft.VC143.CRT` 目录。详情见 [Microsoft 的文件清单](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution#visual-c-runtime-files)。使用生成的程序无需安装开发工具。
+
+生成自包含 MSI 和免安装 ZIP 时，运行 `powershell -NoProfile -File .\installer\publish.ps1`。安装包、免安装版、对应的 Windows 源码包和三个 SHA-256 校验文件会输出到 `artifacts\release-0.4.2\`。
+
+常规测试包括本地识别、文字选择、写回、撤销、重开和合成样张识别。要单独验证 WPF 交互，设置 PowerShell 环境变量 `$env:INKBOARD_TEST_FILTER = "StudioInteraction"` 后再运行测试程序。可用 `INKBOARD_TEST_SAMPLES` 指定输出样张和界面截图的临时目录。测试结束后清除筛选变量即可运行全部测试。
 
 ## 许可与范围
 
-Copyright © 2026 xiaobaishiw。本次发布的 Windows 版 Inkboard PDF Studio 及其对应源代码（含构建和安装脚本）采用 [GNU AGPL v3](LICENSE)，不提供担保。[查看 v0.2.2 对应源码](https://github.com/xiaobaishiw/-pdf-/tree/v0.2.2)。
+Copyright © 2026 xiaobaishiw。本次发布的 Windows 版 Inkboard PDF Studio 及其对应源代码（含构建和安装脚本）采用 [GNU AGPL v3](LICENSE)，不提供担保。[查看 v0.4.2 对应源码](https://github.com/xiaobaishiw/-pdf-/tree/v0.4.2)　·　[下载 Windows 源码包](https://github.com/xiaobaishiw/-pdf-/releases/download/v0.4.2/InkboardPdfStudio-0.4.2-source.zip)。
 
-第三方组件保留各自的许可证，安装目录中附有 `NOTICE.txt` 和 `licenses` 文件夹。仓库内的 [iPadOS 原型](ipadOS-inkboard/) 独立于本次 Windows 发布。
+第三方组件保留各自的许可证，安装目录中附有 `NOTICE.txt` 和 `licenses` 文件夹。仓库内的 [iPadOS 原型](https://github.com/xiaobaishiw/-pdf-/tree/v0.4.2/ipadOS-inkboard) 独立于本次 Windows 发布。

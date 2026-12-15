@@ -486,10 +486,51 @@
                         <Style TargetType="controls:FloatingToolbar">
                             <Setter Property="Margin" Value="0" />
                             <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPdfEditing}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </controls:FloatingToolbar.Style>
                 </controls:FloatingToolbar>
+                <Border HorizontalAlignment="Center" Panel.ZIndex="44" Padding="13,6,6,6" CornerRadius="11"
+                        Background="{DynamicResource AppSurfaceBrush}" BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="VerticalAlignment" Value="Top"/>
+                            <Setter Property="Margin" Value="12,14,12,0"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EditNoticeAtBottom}" Value="True">
+                                    <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                    <Setter Property="Margin" Value="12,0,12,78"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding RecognitionMessage}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Click="CancelRecognition" Style="{StaticResource CommandButton}"
+                                ToolTip="取消或关闭 (Esc)" Padding="9,7" Margin="8,0,0,0" AutomationProperties.Name="取消或关闭">
+                            <Path Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 L9,9 M9,0 L0,9"/>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding RecognitionMessage}" Foreground="{DynamicResource AppTextBrush}"
+                                       FontSize="13" MaxWidth="545" TextWrapping="Wrap"/>
+                            <ProgressBar Height="3" BorderThickness="0" Margin="0,6,0,1" MinWidth="220"
+                                         Foreground="{DynamicResource AppLinkBrush}" Background="{DynamicResource AppBorderBrush}"
+                                         Value="{Binding OcrProgressValue, Mode=OneWay}" Maximum="100"
+                                         Visibility="{Binding IsOcrBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <controls:PdfFindBar x:Name="FindBar" Visibility="Collapsed" HorizontalAlignment="Right"
+                                     Panel.ZIndex="46" VerticalAlignment="Top" Margin="12,12,26,0"/>
+                <controls:TextActionBar x:Name="SelectionTools" HorizontalAlignment="Center" VerticalAlignment="Bottom" Panel.ZIndex="42"
+                                        Margin="0,0,0,16" motion:UiMotion.AnimateWhenVisible="True"
+                                        Visibility="{Binding ShowTextBar, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                 <Border HorizontalAlignment="Center"
                         VerticalAlignment="Bottom"

@@ -41,12 +41,13 @@ public sealed class CommercialPdfEngine : IPdfEngine
         for (var pageNumber = 1; pageNumber <= pageLayouts.Length; pageNumber++)
         {
             var page = document.GetPage(pageNumber);
-            var pageSize = page.GetPageSizeWithRotation();
+            var coordinates = Text.PageCoordinates.FromPage(page);
+            var pageSize = coordinates.Size;
             pageLayouts[pageNumber - 1] = new PdfEnginePageLayout(
-                pageSize.GetWidth(),
-                pageSize.GetHeight(),
+                pageSize.Width,
+                pageSize.Height,
                 page.GetRotation(),
-                PageContainsNativeText(page));
+                PageContainsNativeText(page)) { Coordinates = coordinates };
         }
 
         return new PdfEngineDocument(
@@ -54,7 +55,17 @@ public sealed class CommercialPdfEngine : IPdfEngine
             System.IO.Path.GetFileName(fullPath),
             pageLayouts.Length,
             content,
-            pageLayouts);
+            pageLayouts)
+        {
+            IsWriteProtected = reader.IsEncrypted() || HasSignedFields(document)
+        };
+    }
+
+    private static bool HasSignedFields(PdfDocument document)
+    {
+        if (!document.GetCatalog().GetPdfObject().ContainsKey(PdfName.AcroForm)) return false;
+        try { return new iText.Signatures.SignatureUtil(document).GetSignatureNames().Count>0; }
+        catch { return true; }
     }
 
     public PdfEnginePageLayout GetPageLayout(PdfEngineDocument document, int pageNumber)

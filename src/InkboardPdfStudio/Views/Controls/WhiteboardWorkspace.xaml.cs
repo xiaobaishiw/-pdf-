@@ -610,6 +610,9 @@ public partial class WhiteboardWorkspace : UserControl
             }
         }
 
+        if (e.PropertyName == nameof(EditorViewModel.HasSelectedAnnotations) && _viewModel?.IsWhiteboardDocument == true)
+            UpdateLassoSelectionHandlesVisual();
+
         if (e.PropertyName is nameof(EditorViewModel.WhiteboardZoom)
             or nameof(EditorViewModel.WhiteboardCanvasWidth)
             or nameof(EditorViewModel.WhiteboardCanvasHeight))
@@ -2487,7 +2490,7 @@ public partial class WhiteboardWorkspace : UserControl
 
     private static bool IsInteractiveElement(DependencyObject? source)
     {
-        for (var current = source; current is not null; current = System.Windows.Media.VisualTreeHelper.GetParent(current))
+        for (var current = source; current is not null; current = InputTree.GetParent(current))
         {
             if (current is TextBox or Button) return true;
         }
@@ -2504,7 +2507,7 @@ public partial class WhiteboardWorkspace : UserControl
                 return true;
             }
 
-            current = VisualTreeHelper.GetParent(current);
+            current = InputTree.GetParent(current);
         }
 
         return false;

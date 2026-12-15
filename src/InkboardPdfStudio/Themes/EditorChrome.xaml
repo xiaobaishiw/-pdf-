@@ -17,6 +17,57 @@
         <Setter Property="Margin" Value="16" />
     </Style>
 
+    <!-- Generous transparent hit areas keep the page visible at small zooms. -->
+    <Style x:Key="EditResizeGrip" TargetType="Thumb">
+        <Setter Property="Width" Value="16"/>
+        <Setter Property="Height" Value="16"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Dot" Width="8" Height="8" Background="White" BorderThickness="1.5"
+                                BorderBrush="#246BCA" CornerRadius="2"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Dot" Property="Background" Value="#D8EBFF"/>
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Dot" Property="Background" Value="#2567C6"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="EditMoveGrip" TargetType="Thumb">
+        <Setter Property="Width" Value="65"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Border x:Name="Pill" Background="#1D62C4" CornerRadius="6" BorderBrush="White" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Stroke="White" StrokeThickness="1.35" StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,5,0"
+                                  Data="M8,1 V15 M1,8 H15 M5.5,3.5 L8,1 L10.5,3.5 M5.5,12.5 L8,15 L10.5,12.5 M3.5,5.5 L1,8 L3.5,10.5 M12.5,5.5 L15,8 L12.5,10.5"/>
+                            <TextBlock FontSize="12" Foreground="White" FontWeight="Medium" Text="移动"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Pill" Property="Background" Value="#164FA6"/>
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Pill" Property="Background" Value="#103E83"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <DropShadowEffect x:Key="FloatingShadow"
                       BlurRadius="10"
                       ShadowDepth="2"

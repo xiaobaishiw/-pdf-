@@ -364,6 +364,8 @@ public sealed class RecentDocumentsService : IRecentDocumentsService
 
     private static string GetDefaultPersistencePath()
     {
+        if (AppContext.GetData("Inkboard.RecentDocumentsPath") is string isolatedPath)
+            return isolatedPath;
         var baseDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return Path.Combine(baseDirectory, "InkboardPdfStudio", "recent-documents.json");
     }
