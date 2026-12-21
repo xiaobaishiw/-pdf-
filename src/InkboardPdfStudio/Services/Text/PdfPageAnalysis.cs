@@ -11,7 +11,9 @@ public sealed record TextRunInfo(int Operator, string Font, double FontSize, boo
 {
     public System.Windows.Media.Color? Color { get; init; }
     public double Ascent { get; init; }
+    internal double Rotation { get; init; }
     internal bool CanReplaceHidden { get; init; }
+    internal bool IsPositionedSearch { get; init; }
     internal Rect Ink { get; init; } = Rect.Empty;
     internal double Advance { get; init; }
     // A reusable Form XObject may be drawn many times on this page.
@@ -44,11 +46,20 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
 
         var lines = Group(collector.Atoms.Where(a => a.Origin == TextOrigin.Native), token);
         if (collector.Atoms.Any(a => a.Origin == TextOrigin.EmbeddedOcr))
-            lines = PageTextIndex.MergeRecognized(lines, Group(collector.Atoms.Where(a => a.Origin == TextOrigin.EmbeddedOcr), token)).ToList();
+        {
+            // A one-glyph replacement can be narrower than a normal word
+            // gap. Do not join the two surviving halves of the invisible row
+            // across visible ink, otherwise copying the sentence skips it.
+            bool HasVisibleText(TextQuad gap) => lines.Any(l => l.Bounds.IntersectsWith(gap.Bounds) &&
+                l.Atoms.Any(a => !a.IsSpace && (gap.Contains(a.Quad.Center) || a.Quad.Contains(gap.Center))));
+            var layer = Group(collector.Atoms.Where(a => a.Origin == TextOrigin.EmbeddedOcr), token, HasVisibleText);
+            lines = PageTextIndex.MergeRecognized(lines, layer).ToList();
+        }
         return new(space, lines, collector.Runs, collector.Images, protectedAreas);
     }
 
-    internal static List<TextLine> Group(IEnumerable<TextAtom> source, CancellationToken token)
+    internal static List<TextLine> Group(IEnumerable<TextAtom> source, CancellationToken token,
+        Func<TextQuad, bool>? occupiedGap = null)
     {
         var pending = new List<List<TextAtom>>();
         foreach (var atom in source)
@@ -74,7 +85,9 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
                     break;
                 }
                 if (gap < -Math.Min(q.Width, lastQ.Width) * .68) continue;
-                if (gap > height * .15 && !last.IsSpace && !atom.IsSpace &&
+                if (gap > height * .08 && occupiedGap != null &&
+                    occupiedGap(new(lastQ.TopRight, q.TopLeft, lastQ.BottomRight, q.BottomLeft))) continue;
+                if (gap - last.TrackingAdvance > height * .15 && !last.IsSpace && !atom.IsSpace &&
                     last.Value[^1] < 0x2e80 && atom.Value[0] < 0x2e80)
                     row.Add(new(" ", new(lastQ.TopRight, q.TopLeft, lastQ.BottomRight, q.BottomLeft), atom.Origin, Run: atom.Run));
                 row.Add(atom);
@@ -166,9 +179,16 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
                 value.Contains('\uFFFD') ? "原字体的部分字形无法解码" :
                 text.GetFont()?.GetPdfObject()?.GetAsName(PdfName.Subtype) == PdfName.Type3 ? "原文使用绘图字形" : null;
             var ink = Rect.Empty;
+            double? orientation = null;
             var fontSize = Math.Abs(text.GetFontSize());
             var scale = text.GetHorizontalScaling() / 100d;
             var advance = 1000 * (double)text.GetUnscaledWidth() / (text.GetFontSize() * scale);
+            var tracking = text.GetGraphicsState().GetCharSpacing() * scale;
+            if (tracking > 0)
+            {
+                var ctm = text.GetTextMatrix().Multiply(text.GetGraphicsState().GetCtm());
+                tracking *= new Vector(ctm.Get(iText.Kernel.Geom.Matrix.I11),ctm.Get(iText.Kernel.Geom.Matrix.I12)).Length;
+            }
             foreach (var glyph in text.GetCharacterRenderInfos())
             {
                 var str = glyph.GetText();
@@ -186,15 +206,24 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
                     if (!string.IsNullOrWhiteSpace(str)) reason ??= "原文字部分超出可见页面";
                     continue;
                 }
-                if (q.Direction.X <= 0 || Math.Abs(q.Direction.Y) > Math.Max(.02, q.Width * .002) ||
-                    Math.Abs(q.BottomLeft.X - q.TopLeft.X) > Math.Max(.02, q.Height * .002))
-                    reason ??= "原文字带有旋转或倾斜变换";
+                var down = q.BottomLeft - q.TopLeft;
+                var normalized = Vector.Multiply(q.Direction, down) / (q.Width * q.Height);
+                if (Math.Abs(normalized) > .002 || Vector.CrossProduct(q.Direction, down) <= 0)
+                    reason ??= "原文字有镜像或剪切变换";
+                var degrees = Math.Atan2(q.Direction.Y, q.Direction.X) * 180 / Math.PI;
+                var turn = Math.Round(degrees / 90) * 90;
+                if (Math.Abs(turn - degrees) < .01) degrees = turn;
+                orientation ??= degrees;
+                if (Math.Abs(Math.IEEERemainder(degrees - orientation.Value,360)) > .08)
+                    reason ??= "同一组字形有多个方向";
+                if (degrees != 0 && (Depth != 0 || hidden || scale <= 0 || !space.Bounds.Contains(q.Bounds)))
+                    reason ??= "旋转文字位于共享对象、隐藏层或裁剪边界";
                 if (!string.IsNullOrWhiteSpace(str))
                 {
                     var painted = q.Bounds;
                     // A font's ascent/descent envelope often crosses a table
                     // border even though the printed letters are entirely inside.
-                    if (reason == null && str.Length == 1 && scale > 0 && fontSize > 0 &&
+                    if (reason == null && degrees == 0 && str.Length == 1 && scale > 0 && fontSize > 0 &&
                         glyph.GetFont()?.GetGlyph(str[0])?.GetBbox() is [var x0, var y0, var x1, var y1] &&
                         x1 > x0 && y1 > y0)
                     {
@@ -208,11 +237,21 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
                     if (stroke) painted.Inflate(text.GetGraphicsState().GetLineWidth() / 2, text.GetGraphicsState().GetLineWidth() / 2);
                     ink.Union(painted);
                 }
-                Atoms.Add(new(str, q, origin, 1, run));
+                Atoms.Add(new(str, q, origin, 1, run)
+                    { TrackingAdvance = tracking > 0 && tracking < q.Height * .35 ? tracking : 0 });
             }
             var height = Atoms.Count > first ? Atoms[first].Quad.Height : 0;
             var size = (double)Math.Abs(text.GetFontSize());
-            if (Depth == 1 && space.Rotation == 0)
+            if (orientation is not (null or 0))
+            {
+                var transform = text.GetTextMatrix().Multiply(text.GetGraphicsState().GetCtm());
+                var up = new Vector(transform.Get(iText.Kernel.Geom.Matrix.I21),transform.Get(iText.Kernel.Geom.Matrix.I22));
+                var along = new Vector(transform.Get(iText.Kernel.Geom.Matrix.I11),transform.Get(iText.Kernel.Geom.Matrix.I12));
+                size *= up.Length;
+                if (!(up.Length > .0001 && along.Length * scale / up.Length is > .68 and < 1.46))
+                    reason ??= "原文字的变换比例过大";
+            }
+            else if (Depth == 1 && space.Rotation == 0)
             {
                 var combined = text.GetTextMatrix().Multiply(text.GetGraphicsState().GetCtm());
                 size *= Math.Abs(combined.Get(iText.Kernel.Geom.Matrix.I22));
@@ -234,7 +273,14 @@ public sealed record PdfPageAnalysis(PageCoordinates Space, IReadOnlyList<TextLi
                 Stroked = stroke, Restriction = reason, Color = color,
                 FormPlacement = Depth == 1 ? ImageOperator : -1, FormString = local,
                 CanReplaceHidden = Depth == 0 && reason == null && mode == 3,
-                Ascent = Position(text.GetBaseline().GetStartPoint()).Y - Position(text.GetAscentLine().GetStartPoint()).Y
+                // This flag enables reading a prior handout, never editing
+                // a rotated, clipped or Type 3 appearance in the source file.
+                IsPositionedSearch = Depth == 0 && mode == 3 &&
+                    (fontName is "InkboardSearch-Regular" || fontName.EndsWith("+InkboardSearch-Regular", StringComparison.Ordinal) ||
+                     text.GetFont()?.GetPdfObject()?.GetAsDictionary(PdfName.FontDescriptor)?
+                         .GetAsName(PdfName.FontName)?.GetValue() == PositionedSearchRows.FontName),
+                Rotation = orientation ?? 0,
+                Ascent = (Position(text.GetBaseline().GetStartPoint()) - Position(text.GetAscentLine().GetStartPoint())).Length
             });
         }
     }

@@ -111,16 +111,19 @@ public static class StudioAreaSelectionTests
     // glyph locations and an exact count of neural recognition requests.
     internal sealed class CountingOcr : IPdfOfflineOcrService, IPageOcrEngine
     {
+        public double Confidence { get; init; } = 1;
+        public Rect? Glyph { get; init; }
         public int Calls { get; private set; }
         public Task<OcrPageResult> ReadAsync(BitmapSource bitmap, OcrRequest request,
             IProgress<OcrProgress>? progress, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             Calls++;
+            var r = Glyph ?? new Rect(40,210,19,25);
             var atoms = "离线识别中文".Select((ch, i) =>
-                new TextAtom(ch.ToString(), TextQuad.FromRect(new Rect((40 + i * 20) * bitmap.PixelWidth / 600d,
-                    210 * bitmap.PixelHeight / 800d, 19 * bitmap.PixelWidth / 600d,
-                    25 * bitmap.PixelHeight / 800d)), TextOrigin.Recognized))
+                new TextAtom(ch.ToString(), TextQuad.FromRect(new Rect((r.X + i * (r.Width+1)) * bitmap.PixelWidth / 600d,
+                    r.Y * bitmap.PixelHeight / 800d, r.Width * bitmap.PixelWidth / 600d,
+                    r.Height * bitmap.PixelHeight / 800d)), TextOrigin.Recognized, Confidence))
                 .Where(a => request.Regions!.Any(r => r.Contains(a.Quad.Center))).ToArray();
             return Task.FromResult(atoms.Length == 0 ? OcrPageResult.Empty : new OcrPageResult([new TextLine(atoms)]));
         }

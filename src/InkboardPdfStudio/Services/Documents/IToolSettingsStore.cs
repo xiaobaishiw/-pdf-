@@ -102,6 +102,10 @@ public sealed class ToolSettingsEntry
     public byte Green { get; set; }
     public byte Blue { get; set; }
     public double Thickness { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? ThicknessPresets { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActiveThicknessPreset { get; set; }
     public double Opacity { get; set; }
     public bool SmoothLines { get; set; }
 

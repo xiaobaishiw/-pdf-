@@ -32,6 +32,17 @@ public static class WhiteMarginStateTransformer
         var widthDelta = normalizedDirection is "left" or "right" ? marginSize : 0;
         var heightDelta = normalizedDirection is "top" or "bottom" ? marginSize : 0;
 
+        string? TranslateSerializedInk(HandwritingPageState page)
+        {
+            if (string.IsNullOrEmpty(page.SerializedInk) || deltaX==0 && deltaY==0) return page.SerializedInk;
+            if (!HandwritingInkCodec.TryDecode(page.SerializedInk, out var strokes))
+                throw new System.IO.InvalidDataException("笔迹内容不完整，无法安全加白边。");
+            var matrix = System.Windows.Media.Matrix.Identity;
+            matrix.Translate(deltaX,deltaY);
+            strokes.Transform(matrix, applyToStylusTip:false);
+            return HandwritingInkCodec.Encode(strokes);
+        }
+
         return state with
         {
             // Text boxes are measured from the top left of the visible page.
@@ -44,6 +55,7 @@ public static class WhiteMarginStateTransformer
             Pages = state.Pages.Select(page => pages.Contains(page.PageNumber)
                 ? page with
                 {
+                    SerializedInk = TranslateSerializedInk(page),
                     LayoutWidth = page.LayoutWidth > 0 ? page.LayoutWidth + widthDelta : page.LayoutWidth,
                     LayoutHeight = page.LayoutHeight > 0 ? page.LayoutHeight + heightDelta : page.LayoutHeight,
                     Strokes = page.Strokes.Select(stroke => stroke with

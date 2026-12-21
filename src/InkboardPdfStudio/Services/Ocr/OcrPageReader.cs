@@ -26,7 +26,8 @@ internal sealed record RecognizedImage(string Id, IReadOnlyList<TextLine> LocalL
 internal sealed record RecognizedPage(PageCoordinates Space, IReadOnlyList<TextLine> Lines, IReadOnlyList<RecognizedImage> Inserted,
     bool IsWholePage, int Orientation)
 {
-    public int Count => Lines.Count + Inserted.Sum(x => x.LocalLines.Count);
+    public int Count => Lines.Count(l => !l.Excluded) + Inserted.Sum(x => x.LocalLines.Count(l => !l.Excluded));
+    internal IEnumerable<TextLine> AllLines => Lines.Concat(Inserted.SelectMany(i => i.LocalLines));
     // Store coverage in unscaled page coordinates, including boxes that returned
     // no text. Two separate selections must not cover the gap between them.
     public IReadOnlyList<Rect> CoveredAreas { get; init; } = [];
@@ -46,12 +47,15 @@ internal static class OcrPageReader
         var pageLines = new List<TextLine>();
         if (regions.Count > 0)
         {
+            token.ThrowIfCancellationRequested();
+            if(engine is WindowsOfflineOcrService)NeuralOcrEngine.PrepareForPage();
             progress.Report(new(0, 0, "准备清晰页面"));
             var bitmap = await Rasterize(document, pageNumber, space, token).ConfigureAwait(false);
             var pixels = new Size(bitmap.PixelWidth, bitmap.PixelHeight);
             var result = await engine.ReadAsync(bitmap, new(regions.Select(r => space.ToView(r, pixels)).ToArray(), orientation),
                 progress, token).ConfigureAwait(false);
-            foreach (var ln in result.Lines)
+            var lines = OcrLabelGaps.Refine(result.Lines,bitmap,new Rect(new Point(),pixels),token);
+            foreach (var ln in lines)
             {
                 var line = ln.Map(p => space.FromView(p, pixels));
                 if (analysis.ProtectedAreas.Any(r => r.IntersectsWith(line.Bounds))) continue;
@@ -118,7 +122,7 @@ internal static class OcrPageReader
         return results;
     }
 
-    private static Task<BitmapSource> Rasterize(PdfDocumentInfo document, int pageNumber, PageCoordinates space,
+    internal static Task<BitmapSource> Rasterize(PdfDocumentInfo document, int pageNumber, PageCoordinates space,
         CancellationToken token) => PdfRenderGate.RunAsync(async () =>
     {
         var data = document.EngineDocument?.Content ?? await File.ReadAllBytesAsync(document.FilePath, token).ConfigureAwait(false);

@@ -45,6 +45,10 @@ public static class ContentClipboardTests
 
         ContentClipboard.Clear();
         TestAssert.True(ContentClipboard.Current is null, "清空后必须无载荷。");
+        TestAssert.True(ContentClipboard.LocalDataStore is not null &&
+            ContentClipboard.GetCurrentOrSystem() is ClipboardPageContent { SourcePageWidth: 1600, BackgroundPng.Length: 1 },
+            "隔离的 WPF 数据对象应能在重置缓存后恢复页面。");
+        ContentClipboard.LocalDataStore = new System.Windows.DataObject();
     }
 
     private static void ExplicitImageBounds_ShouldKeepPointerPlacementAndClamping()

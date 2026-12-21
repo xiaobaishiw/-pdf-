@@ -162,8 +162,12 @@ public static class WhiteMarginTests
         foreach (var requirement in new[]
         {
             "var originalState = CaptureCurrentHandwritingDocumentState()",
-            "RestoreHandwritingDocumentState(originalState)",
-            "SaveDocument()",
+            "ExecutePageTransactionAsync(\"white-margin\"",
+            "change.MoveAnnotations(originalState)",
+            "await SaveDocumentAsync()",
+            "PdfHandwritingPersistenceService.ChangePages(",
+            "new PdfMargin(",
+
             "ReloadAfterPageChange()",
         })
         {

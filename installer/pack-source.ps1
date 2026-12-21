@@ -10,13 +10,20 @@ $paths = @(
     'LICENSE', 'README.md', 'CHANGELOG.md', 'NuGet.Config', 'InkboardPdfStudio.sln', '.gitattributes', '.gitignore',
     'docs\inkboard-editor.png', 'docs\inkboard-editor-dark.png'
 )
-foreach ($part in 'src\InkboardPdfStudio','src\assets','tests\InkboardPdfStudio.Tests','tools\WinTabSidecar','tools\ocr','installer') {
+foreach ($part in 'src\InkboardPdfStudio','src\assets','tests\InkboardPdfStudio.Tests','tools\WinTabSidecar','tools\ocr','tools\PenChannelProbe','tools\PenReplay','installer') {
     $paths += Get-ChildItem -LiteralPath (Join-Path $root $part) -Recurse -File |
         Where-Object {
-            $_.FullName -notmatch '\\(bin|obj|artifacts|\.vs|__pycache__)\\' -and
+            # A clean staging tree may itself be inside an artifacts directory.
+            $_.FullName.Substring($root.Length + 1) -notmatch '(^|\\)(bin|obj|artifacts|\.vs|__pycache__)\\' -and
             $_.Name -notmatch '_wpftmp[.]csproj$' -and
             $_.Extension -in '.cs','.csproj','.xaml','.wxs','.wixproj','.png','.ps1','.md','.py','.keys','.onnx','.ttf'
         } | ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+}
+foreach ($required in 'src\InkboardPdfStudio\InkboardPdfStudio.csproj',
+                       'tests\InkboardPdfStudio.Tests\InkboardPdfStudio.Tests.csproj',
+                       'tools\WinTabSidecar\WinTabSidecar.csproj',
+                       'installer\InkboardPdfStudio.wixproj') {
+    if ($required -notin $paths) { throw "Missing source input: $required" }
 }
 $archive = [IO.Compression.ZipFile]::Open($Destination, [IO.Compression.ZipArchiveMode]::Create)
 try {

@@ -47,8 +47,8 @@ public partial class EditorLayout : UserControl
     private readonly PenButtonActionSession _penButtonActions = new();
     private readonly PenButtonEventGate _penButtonEventGate = new();
     private readonly PenGestureRecognizer _penGestureRecognizer = new();
+    private readonly PenGestureGate _gestureGate = new();
     private Point? _lastPenHoverScreenPoint;
-    private EditorToolKind? _doubleTapRestoreTool;
     private readonly WinTabButtonMonitor _winTabButtonMonitor = new();
     private readonly PointerButtonMonitor _pointerButtonMonitor = new();
     private readonly RawPenButtonMonitor _rawPenButtonMonitor = new();
@@ -83,6 +83,13 @@ public partial class EditorLayout : UserControl
     public EditorLayout()
     {
         InitializeComponent();
+        // HasDraftChanges is bound directly on the button. Re-querying the
+        // visibility of the overlay here leaves the action disabled until the
+        // next input event after a preview is closed.
+        CommandBindings.Add(new CommandBinding(OcrProofPanel.ReviewPages, (_, e) => Proof.StartReview(e.Parameter as int[])));
+        CommandBindings.Add(new CommandBinding(OcrProofPanel.Review, (_, e) => Proof.Open(e.Parameter is true)));
+        CommandBindings.Add(new CommandBinding(LocalVersionsPanel.Manage, (_, _) => Versions.Open()));
+        CommandBindings.Add(new CommandBinding(PdfEditBar.CompareCommand, (_, _) => Comparison.Open(Workspace)));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Undo, HandleUndoExecuted, HandleUndoCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Redo, HandleRedoExecuted, HandleRedoCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, HandleDeleteExecuted, HandleDeleteCanExecute));
@@ -92,14 +99,22 @@ public partial class EditorLayout : UserControl
         _thumbnailFollowTimer.Tick += FollowCurrentThumbnail;
         Loaded += (_, _) =>
         {
+            PenTrial.Changed += RefreshPenTrace;
+            PenSessionTrace.ContactChanged += ShowPenContact;
+            RefreshPenTrace();
             UpdateResponsiveState();
             QueueThumbnailFollow();
         };
         Unloaded += (_, _) =>
         {
+            PenTrial.Changed -= RefreshPenTrace;
+            PenSessionTrace.ContactChanged -= ShowPenContact;
             _spaceTapPending = false;
             _thumbnailFollowTimer.Stop();
             _penGestureRecognizer.Cancel();
+            _gestureGate.Clear();
+            _pointerButtonMonitor.Stop();
+            _rawPenButtonMonitor.Stop();
             _horizontalWheelHookSource?.RemoveHook(MainWindowHorizontalWheelHook);
             _horizontalWheelHookSource = null;
             _horizontalWheelHookAttached = false;
@@ -109,11 +124,48 @@ public partial class EditorLayout : UserControl
             UpdateResponsiveState();
             QueueThumbnailFollow();
         };
+        // Only track other workspace overlays during a visible save notification.
+        SaveToast.IsVisibleChanged += (_, _) =>
+        {
+            if (SaveToast.IsVisible) SaveToast.LayoutUpdated += PositionSaveToast;
+            else SaveToast.LayoutUpdated -= PositionSaveToast;
+        };
+        RecognitionNotice.RenderTransform = new TranslateTransform();
+        RecognitionNotice.IsVisibleChanged += (_, _) =>
+        {
+            if (RecognitionNotice.IsVisible) RecognitionNotice.LayoutUpdated += PositionRecognitionNotice;
+            else RecognitionNotice.LayoutUpdated -= PositionRecognitionNotice;
+        };
         WorkspaceHost.SizeChanged += (_, _) => PositionSelectionTools();
         SelectionTools.SizeChanged += (_, _) => PositionSelectionTools();
         SelectionTools.IsVisibleChanged += (_, _) => PositionSelectionTools();
+        CommandBindings.Add(new CommandBinding(StudyPanel.ShowNotes,
+            (_, e) =>
+            {
+                FindBar.Close();
+                Study.OpenNotes(Workspace);
+                e.Handled = true;
+            },
+            (_, e) => e.CanExecute = DataContext is ViewModels.EditorViewModel
+                { IsPdfDocument: true, HasDocument: true, IsPdfEditing: false, IsCommentEditorOpen: false }));
+        CommandBindings.Add(new CommandBinding(StudyPanel.ShowContents,
+            (_, e) =>
+            {
+                FindBar.Close();
+                Study.OpenContents(Workspace);
+                e.Handled = true;
+            },
+            (_, e) => e.CanExecute = DataContext is ViewModels.EditorViewModel
+                { IsPdfDocument: true, HasDocument: true, IsPdfEditing: false, IsCommentEditorOpen: false }));
+        FindBar.AllRequested += (_, _) => ShowSearchResults();
+        Study.IsVisibleChanged += (_, _) => { if (!Study.IsVisible) QueueThumbnailFollow(); };
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Find,
-            (_,e) => { FindBar.Open(Workspace); e.Handled = true; },
+            (_,e) =>
+            {
+                if (Study.IsVisible) ShowSearchResults();
+                else FindBar.Open(Workspace);
+                e.Handled = true;
+            },
             (_,e) => e.CanExecute = DataContext is ViewModels.EditorViewModel
                 { IsPdfDocument:true, HasDocument:true, IsPdfEditing:false, IsCommentEditorOpen:false }));
         PreviewKeyDown += OnPreviewKeyDown;
@@ -166,11 +218,29 @@ public partial class EditorLayout : UserControl
         Loaded += (_, _) => StartWinTabButtonMonitor();
     }
 
+    private void ShowPenContact(bool contact)
+        => PenContactLamp.Fill = contact ? Brushes.DodgerBlue : Brushes.SlateGray;
+
+    private void RefreshPenTrace()
+    {
+        ShowPenContact(false);
+        PenTraceBanner.Visibility = PenTrial.Recording || (RemotePenMode.Trial && PenTrial.HasResult)
+            ? Visibility.Visible : Visibility.Collapsed;
+        PenTraceHint.Text = PenTrial.Recording
+            ? RemotePenMode.Label + " · 双击两次，轻捏一次"
+            : RemotePenMode.Label + " · 测量已结束";
+    }
+
+    // Manual controls verify the editor actions without incrementing gesture counts.
+    private void TryEraser_Click(object sender, RoutedEventArgs e) => TogglePenDoubleTapEraser();
+    private void TryToolSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsAtPenPosition(useHover: false);
+
+    private void RestartPenTrace_Click(object sender, RoutedEventArgs e) => PenTrial.Start();
+    private void ViewPenTrace_Click(object sender, RoutedEventArgs e) => PenTrial.ShowReport(Window.GetWindow(this));
+
     /// <summary>
-    /// 笔按键的两条驱动通道在加载时挂到主窗口并保持进程级单实例：
-    /// - WM_POINTER 观察器：纯消息读取，零驱动注册，始终启用；
-    /// - WinTab 上下文：本机驱动下会卡死系统指针输入，默认关闭（配置文件显式开启才启用）。
-    /// 视图树的 Load/Unload 不再反复开关任何驱动资源。
+    /// 只在编辑器挂载时观察当前窗口的 WM_POINTER 和 WM_INPUT。
+    /// 旧的 WinTab 侧车仍遵守原有开关。
     /// </summary>
     private void StartWinTabButtonMonitor()
     {
@@ -308,7 +378,7 @@ public partial class EditorLayout : UserControl
         _penButtonActions.Clear();
         _penButtonEventGate.Clear();
         _penGestureRecognizer.Cancel();
-        _doubleTapRestoreTool = null;
+        _gestureGate.Clear();
         _lastPenHoverScreenPoint = null;
 
         _editorViewModel = e.NewValue as ViewModels.EditorViewModel;
@@ -355,13 +425,64 @@ public partial class EditorLayout : UserControl
         }
     }
 
+    private void PositionSaveToast(object? sender, EventArgs e)
+    {
+        if (!SaveToast.IsVisible || SaveToast.ActualHeight <= 0) return;
+
+        var slot = new Rect((WorkspaceHost.ActualWidth - SaveToast.ActualWidth) / 2, 14,
+            SaveToast.ActualWidth, SaveToast.ActualHeight);
+        void ClearOverlay(FrameworkElement overlay)
+        {
+            if (!overlay.IsVisible || overlay.ActualHeight <= 0) return;
+            var bounds = overlay.TransformToAncestor(WorkspaceHost).TransformBounds(new Rect(overlay.RenderSize));
+            if (slot.IntersectsWith(Rect.Inflate(bounds, 8, 8)))
+                slot.Y = Math.Ceiling(bounds.Bottom + 10);
+        }
+
+        ClearOverlay(FindBar);
+        ClearOverlay(RecognitionNotice);
+        ClearOverlay(WhiteboardWorkspace.BoardHeader);
+        ClearOverlay(WorkspaceToolbar);
+        AvoidReviewTarget(ref slot);
+        if (SaveToast.Margin.Top != slot.Top)
+            SaveToast.Margin = new Thickness(0, slot.Top, 0, 0);
+    }
+
+    private void AvoidReviewTarget(ref Rect message)
+    {
+        if (!Workspace.ReviewCue.IsVisible || Workspace.ReviewFocus.Data is not { } focus ||
+            focus.IsEmpty() || !Workspace.ReviewCue.IsDescendantOf(WorkspaceHost)) return;
+        var target = Workspace.ReviewCue.TransformToAncestor(WorkspaceHost).TransformBounds(focus.Bounds);
+        if (message.IntersectsWith(Rect.Inflate(target, 6, 6)) &&
+            target.Bottom + 10 + message.Height < WorkspaceHost.ActualHeight)
+            message.Y = Math.Ceiling(target.Bottom + 10);
+    }
+
+    private void PositionRecognitionNotice(object? sender, EventArgs e)
+    {
+        if (!RecognitionNotice.IsVisible || RecognitionNotice.ActualHeight <= 0 ||
+            RecognitionNotice.RenderTransform is not TranslateTransform shift) return;
+        Rect Bounds(FrameworkElement element) =>
+            element.TransformToAncestor(WorkspaceHost).TransformBounds(new Rect(element.RenderSize));
+        var notice = Bounds(RecognitionNotice);
+        notice.Offset(0, -shift.Y);
+        var result = notice;
+        if (FindBar.IsVisible && result.IntersectsWith(Bounds(FindBar)))
+            result.Y = Bounds(FindBar).Bottom + 8;
+        if (SelectionTools.IsVisible && result.IntersectsWith(Bounds(SelectionTools)))
+            result.Y = Math.Max(8, Bounds(SelectionTools).Top - result.Height - 8);
+        AvoidReviewTarget(ref result);
+        if (Math.Abs(result.Top - notice.Top - shift.Y) > .5) shift.Y = result.Top - notice.Top;
+    }
+
     private void PositionSelectionTools()
     {
         var width = WorkspaceHost.ActualWidth;
         var height = WorkspaceHost.ActualHeight;
         // The copy and conversion commands make an OCR selection wider
         // than ordinary text. Leave room for the page and zoom controls.
-        var bottom = width < Math.Max(865, SelectionTools.ActualWidth + 370) ? 80d : 23d;
+        var travel = Workspace.TravelTools.IsVisible ? Workspace.TravelTools.ActualWidth : 0;
+        var bottom = width < Math.Max(865, SelectionTools.ActualWidth + 370 + travel) ? 80d : 23d;
         if (SelectionTools.IsVisible && SelectionTools.ActualHeight > 0)
         {
             // Keep the document stationary. Lift the overlay only when its normal
@@ -375,16 +496,34 @@ public partial class EditorLayout : UserControl
         SelectionTools.Margin = new Thickness(0, 0, 0, bottom);
     }
 
+    private void ShowSearchResults()
+    {
+        if (_editorViewModel is not { IsPdfDocument: true, HasDocument: true, IsPdfEditing: false,
+                IsCommentEditorOpen: false } editor) return;
+        var query = FindBar.IsVisible ? FindBar.Query.Text :
+            editor.ActiveTextRange is { Text.Length: > 0 and <= 120 } range ? range.Text.ReplaceLineEndings(" ") : "";
+        FindBar.Close();
+        Study.OpenSearch(Workspace, query);
+    }
+
     private void EditorViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModels.EditorViewModel.ActiveTextRange))
             Dispatcher.InvokeAsync(PositionSelectionTools, DispatcherPriority.Loaded);
-        if (e.PropertyName is nameof(ViewModels.EditorViewModel.IsPdfEditing) or
-            nameof(ViewModels.EditorViewModel.DocumentPath) or nameof(ViewModels.EditorViewModel.HasDocument))
+        // Page refresh also raises HasDocument. Close only on an actual transition.
+        if (e.PropertyName == nameof(ViewModels.EditorViewModel.DocumentPath) ||
+            e.PropertyName == nameof(ViewModels.EditorViewModel.CurrentPageNumber) && _editorViewModel?.CurrentPageNumber == 0 ||
+            e.PropertyName == nameof(ViewModels.EditorViewModel.HasDocument) && _editorViewModel?.HasDocument != true ||
+            e.PropertyName == nameof(ViewModels.EditorViewModel.IsPdfEditing) && _editorViewModel?.IsPdfEditing == true)
+        {
             FindBar.Close();
+            Study.Close();
+        }
+        if (e.PropertyName == nameof(ViewModels.EditorViewModel.IsThumbnailSidebarVisible)) Study.Close();
         if (e.PropertyName is nameof(ViewModels.EditorViewModel.CurrentPageNumber) or
             nameof(ViewModels.EditorViewModel.IsThumbnailSidebarVisible))
         {
+            Study.FollowPage();
             QueueThumbnailFollow();
             return;
         }
@@ -579,30 +718,25 @@ public partial class EditorLayout : UserControl
         e.Handled = true;
     }
 
-    private void CancelRecognition(object sender, RoutedEventArgs e) => _editorViewModel?.CancelRecognition();
+    private void CancelRecognition(object sender, RoutedEventArgs e)
+    {
+        if (_editorViewModel?.IsExporting == true) _editorViewModel.CancelExport();
+        else _editorViewModel?.CancelRecognition();
+    }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (IsPenSettingsOpen() && _editorViewModel is { } diagnosticsEditor)
-        {
-            var diagnosticKey = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (diagnosticKey is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-                or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin))
-            {
-                diagnosticsEditor.PenSettings.RecordRawInput(
-                    $"键盘：{Keyboard.Modifiers} {diagnosticKey}");
-            }
-        }
-
-        if (_editorViewModel?.PenSettings.IsCapturingShortcut == true)
-        {
-            // 快捷键捕获期间必须让按键直达设置面板；否则 F13/E 等会先被编辑器消费。
-            return;
-        }
-
-        if (TryHandlePenGestureShortcut(e))
+        if (_editorViewModel is { IsPageOperationInProgress:true } or { IsVersionBusy:true })
         {
             e.Handled = true;
+            return;
+        }
+        if (Versions.IsVisible) { Versions.HandleKey(e); return; }
+        if (Proof.IsVisible) { Proof.HandleKey(e); return; }
+        if (Comparison.IsVisible) { Comparison.HandleKey(e); return; }
+        if (Study.RouteStudyKey(e, Keyboard.Modifiers)) return;
+        if (TryHandlePenShortcutFromHost(e))
+        {
             return;
         }
 
@@ -650,8 +784,53 @@ public partial class EditorLayout : UserControl
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.Escape && vm?.IsExporting == true && !isTextInputFocused)
+        {
+            vm.CancelExport();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && Mouse.Captured is ScanSelectionDrag drag)
+        {
+            drag.Cancel();
+            e.Handled = true;
+            return;
+        }
         if (vm?.IsPdfEditing == true && e.Key == Key.Escape && Workspace.BlockEditor.CancelBlockDrag())
         {
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.Alt && (e.Key == Key.System ? e.SystemKey : e.Key) is Key.Left or Key.Right &&
+            (!isTextInputFocused || Study.IsKeyboardFocusWithin || FindBar.IsKeyboardFocusWithin) &&
+            Workspace.Travel((e.Key == Key.System ? e.SystemKey : e.Key) == Key.Right))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) &&
+            vm is { IsPdfDocument: true, HasDocument: true, IsPdfEditing: false, IsCommentEditorOpen: false })
+        {
+            ShowSearchResults();
+            e.Handled = true;
+            return;
+        }
+        if (Study.IsVisible && e.Key == Key.Escape && (Study.IsKeyboardFocusWithin || !isTextInputFocused))
+        {
+            if (!Study.CloseRound() && !Study.CloseHandout()) Study.Close();
+            e.Handled = true;
+            return;
+        }
+        if (Study.ShowingNotes && e.Key == Key.F3 && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift &&
+            (!isTextInputFocused || Study.IsKeyboardFocusWithin))
+        {
+            Study.NavigateNote(Keyboard.Modifiers == ModifierKeys.Shift);
+            e.Handled = true;
+            return;
+        }
+        if (Study.ShowingSearch && e.Key == Key.F3)
+        {
+            Study.Navigate(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             e.Handled = true;
             return;
         }
@@ -899,6 +1078,7 @@ public partial class EditorLayout : UserControl
 
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
     {
+        if (Comparison.IsVisible || Proof.IsVisible || Versions.IsVisible) return;
         if (TryEndStylusKeyboardShortcut(e))
         {
             e.Handled = true;
@@ -1024,6 +1204,7 @@ public partial class EditorLayout : UserControl
     {
         if (_editorViewModel is not { IsPdfEditing: true } vm ||
             IsTextEditingFocus() && !Workspace.BlockEditor.IsKeyboardFocusWithin) return false;
+        if (vm.ObjectMode && Workspace.BlockEditor.ObjectShortcut(key,modifiers))return true;
         if (key == Key.Z && modifiers == ModifierKeys.Control) vm.Undo();
         else if (key == Key.Y && modifiers == ModifierKeys.Control ||
                  key == Key.Z && modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) vm.Redo();
@@ -1374,7 +1555,8 @@ public partial class EditorLayout : UserControl
         {
             Undo = () => ExecuteEditorUndoRedo(undo: true),
             Redo = () => ExecuteEditorUndoRedo(undo: false),
-            OpenToolSettings = OpenSettingsAtPenPosition,
+            OpenToolSettings = () => RunPenGesture(PenGestureKind.Squeeze, "promoted", "提升按键绑定"),
+            ToggleEraser = () => RunPenGesture(PenGestureKind.DoubleTap, "promoted", "提升按键绑定"),
             BeginTemporaryTool = tool =>
             {
                 if (_editorViewModel is not { HasDocument: true } editor)
@@ -1426,6 +1608,7 @@ public partial class EditorLayout : UserControl
 
     private void EditorLayout_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (Comparison.IsVisible || Proof.IsVisible || Versions.IsVisible) return;
         _spaceTapPending = false;
         if (IsPenSettingsOpen() && _editorViewModel is { } diagnosticsEditor)
         {
@@ -1473,6 +1656,7 @@ public partial class EditorLayout : UserControl
     /// </summary>
     private void EditorLayout_PreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (Comparison.IsVisible || Proof.IsVisible || Versions.IsVisible) return;
         if (IsWorkspaceInputSource(e.OriginalSource as DependencyObject))
         {
             // 画布内事件由 WorkspaceHost 的处理器执行，避免重复派发。
@@ -1534,6 +1718,7 @@ public partial class EditorLayout : UserControl
         var buttonName = e.StylusButton?.Name;
         var buttonKey = PenButtonMapping.BuildStylusButtonKey(e.StylusButton?.Guid, buttonName);
         var deviceId = PenButtonInputService.GetDeviceId(e.StylusDevice);
+        if (SkipUnmappedTip(buttonKey, buttonName, deviceId)) return;
         var stylusInput = PenButtonInputService.CreateStylusButtonEvent(
             buttonKey,
             buttonName,
@@ -1604,6 +1789,7 @@ public partial class EditorLayout : UserControl
         var rawName = e.StylusButton?.Name;
         var buttonKey = PenButtonMapping.BuildStylusButtonKey(e.StylusButton?.Guid, rawName);
         var deviceId = PenButtonInputService.GetDeviceId(e.StylusDevice);
+        if (SkipUnmappedTip(buttonKey, rawName, deviceId)) return;
         var stylusInput = PenButtonInputService.CreateStylusButtonEvent(
             buttonKey,
             rawName,
@@ -1721,11 +1907,20 @@ public partial class EditorLayout : UserControl
         e.Handled = true;
     }
 
-    /// <summary>
-    /// 把检测到的笔按键上报给“数位笔按键设置”，用于识别按键并在面板中高亮。
-    /// </summary>
-    private void ReportPenButtonInput(PenButtonInputEvent inputEvent)
+    private bool SkipUnmappedTip(string key, string? name, string deviceId)
+        => !IsPenSettingsOpen() && PenButtonMapping.IsDefiniteTipButton(name) &&
+           !_penButtonActions.IsActive(deviceId, key) &&
+           _editorViewModel?.IsPenButtonCustomized(key, deviceId, rawName: name) != true;
+
+    private void ReportPenButtonInput(PenButtonInputEvent inputEvent, string? source = null)
     {
+        source ??= inputEvent.IsPromotedMouseEvent ? "promoted" : PenButtonEventGate.SourceStylus;
+        if (inputEvent.Phase == PenButtonPhase.Down && !PenButtonMapping.IsDefiniteTipButton(inputEvent.RawName))
+        {
+            var name = inputEvent.RawName ?? inputEvent.ButtonId;
+            PenSessionTrace.Current?.Button(source, inputEvent);
+            if (IsPenSettingsOpen()) PenSettingsPanel.ObserveButton($"{source} · {name}");
+        }
         if (IsPenSettingsOpen())
         {
             // 设置面板打开期间逐条记录识别到的按键（含被去重的），
@@ -1734,7 +1929,7 @@ public partial class EditorLayout : UserControl
                 $"[PenButton] detected deviceId={inputEvent.DeviceId}, buttonId={inputEvent.ButtonId}, " +
                 $"name={inputEvent.RawName ?? "<null>"}, phase={inputEvent.Phase}, promoted={inputEvent.IsPromotedMouseEvent}");
             _editorViewModel?.PenSettings.RecordRawInput(
-                $"笔按键：{inputEvent.RawName ?? inputEvent.ButtonId} {inputEvent.Phase}");
+                $"笔按键：{source} · {inputEvent.RawName ?? inputEvent.ButtonId} {inputEvent.Phase}");
         }
 
         _editorViewModel?.PenSettings.Observe(inputEvent);
@@ -1757,6 +1952,11 @@ public partial class EditorLayout : UserControl
         PenButtonPhase phase,
         PenButtonDispatchResult result)
     {
+        // Most pens also report an ordinary tip release as a button. No action
+        // was pressed. Don't invalidate the hidden settings panel or open a log file.
+        if (result.Status == PenButtonDispatchStatus.IgnoredRelease &&
+            result.ActionId == PenButtonActionIds.None && PenButtonMapping.IsDefiniteTipButton(rawName))
+            return result;
         _editorViewModel?.PenSettings.RecordExecution(key, result, rawName);
         DebugLog.Write(
             $"[PenButton] deviceId={deviceId ?? PenButtonBindingIdentity.AnyDevice}, buttonId={key}, rawName={rawName ?? "<null>"}, phase={phase}, actionId={result.ActionId}, status={result.Status}, message={result.Message}");
@@ -2074,6 +2274,11 @@ public partial class EditorLayout : UserControl
         string logTag,
         params string[] otherSources)
     {
+        // Raw Input may arrive while a different window is active. Only unwind
+        // an action this editor actually started when focus is elsewhere.
+        if ((!IsVisible || Window.GetWindow(this)?.IsActive != true) &&
+            (input.Phase != PenButtonPhase.Up || !_penButtonActions.IsActive(input.DeviceId, input.Key)))
+            return;
         var stylusInput = PenButtonInputService.CreateStylusButtonEvent(
             input.Key,
             input.RawName,
@@ -2081,7 +2286,7 @@ public partial class EditorLayout : UserControl
             input.DeviceId);
         // 识别上报先于跨源去重：设置面板必须看到每一次真实按键，
         // 即使本次执行因“另一通道已派发”被去重吞掉。否则侧键永远识别不到、无法绑定。
-        ReportPenButtonInput(stylusInput);
+        ReportPenButtonInput(stylusInput, ownSource);
 
         foreach (var otherSource in otherSources)
         {
@@ -2156,7 +2361,8 @@ public partial class EditorLayout : UserControl
         {
             Undo = () => ExecuteEditorUndoRedo(undo: true),
             Redo = () => ExecuteEditorUndoRedo(undo: false),
-            OpenToolSettings = OpenSettingsAtPenPosition,
+            OpenToolSettings = () => RunPenGesture(PenGestureKind.Squeeze, "button", "笔按钮绑定"),
+            ToggleEraser = () => RunPenGesture(PenGestureKind.DoubleTap, "button", "笔按钮绑定"),
             BeginTemporaryTool = tool =>
                 TryBeginStylusTemporaryToolAction(key, rawName, tool, source, point, buttonGuid: null, device),
             EndTemporaryTool = tool =>
@@ -2178,7 +2384,8 @@ public partial class EditorLayout : UserControl
         {
             Undo = () => ExecuteEditorUndoRedo(undo: true),
             Redo = () => ExecuteEditorUndoRedo(undo: false),
-            OpenToolSettings = OpenSettingsAtPenPosition,
+            OpenToolSettings = () => RunPenGesture(PenGestureKind.Squeeze, "button", "笔按钮绑定"),
+            ToggleEraser = () => RunPenGesture(PenGestureKind.DoubleTap, "button", "笔按钮绑定"),
             BeginTemporaryTool = tool =>
                 TryBeginStylusTemporaryToolAction(key, buttonName, tool, e),
             EndTemporaryTool = tool =>
@@ -2287,6 +2494,9 @@ public partial class EditorLayout : UserControl
         PenButtonActionCallbacks callbacks,
         PenButtonPhase phase = PenButtonPhase.Down)
     {
+        if (phase == PenButtonPhase.Down && _penButtonActions.IsActive(deviceId, key) &&
+            actionId is PenButtonActionIds.ToggleEraser or PenButtonActionIds.OpenToolSettings)
+            phase = PenButtonPhase.Repeat;
         var explicitlyDisabled = _editorViewModel?.IsPenButtonExplicitlyDisabled(key, deviceId, rawName: rawName) == true;
         var request = CreatePenButtonRequest(
             key,
@@ -2316,14 +2526,15 @@ public partial class EditorLayout : UserControl
 
     private void UpdatePenHoverAnchor(StylusDevice? device)
     {
-        if (device is null || !device.InRange)
-        {
-            return;
-        }
+        if (device is not { InRange: true, TabletDevice.Type: TabletDeviceType.Stylus }) return;
+        RememberPenPosition(device.GetPosition(WorkspaceHost));
+    }
 
-        // 存物理屏幕坐标：Popup 定位时由所在窗口/宿主换算成局部 DIP，
-        // 这样多显示器与高 DPI 都不会偏移。
-        _lastPenHoverScreenPoint = WorkspaceHost.PointToScreen(device.GetPosition(WorkspaceHost));
+    internal void RememberPenPosition(Point point)
+    {
+        if (!WorkspaceHost.IsVisible || !double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+            !new Rect(WorkspaceHost.RenderSize).Contains(point)) return;
+        _lastPenHoverScreenPoint = WorkspaceHost.PointToScreen(point);
     }
 
     private void TogglePenDoubleTapEraser()
@@ -2334,22 +2545,10 @@ public partial class EditorLayout : UserControl
         }
 
         FinalizeActiveInkGesture();
-        if (editor.SelectedTool == EditorToolKind.Eraser)
-        {
-            editor.SelectTool(_doubleTapRestoreTool is EditorToolKind.Pen or EditorToolKind.Highlighter
-                ? _doubleTapRestoreTool.Value
-                : EditorToolKind.Pen);
-            _doubleTapRestoreTool = null;
-            return;
-        }
-
-        _doubleTapRestoreTool = editor.SelectedTool is EditorToolKind.Pen or EditorToolKind.Highlighter
-            ? editor.SelectedTool
-            : EditorToolKind.Pen;
-        editor.SelectTool(EditorToolKind.Eraser);
+        editor.ToggleTipEraser();
     }
 
-    private bool OpenSettingsAtPenPosition()
+    private bool OpenSettingsAtPenPosition(bool useHover = true)
     {
         if (_editorViewModel is not { HasDocument: true } editor || IsPenSettingsOpen())
         {
@@ -2357,52 +2556,123 @@ public partial class EditorLayout : UserControl
         }
 
         // 使用此刻的悬停位置；驱动通道没有 StylusButton 事件时也尽量取实时笔位。
-        if (Stylus.CurrentStylusDevice is { InRange: true } livePen)
+        if (useHover && Stylus.CurrentStylusDevice is { InRange: true } livePen)
         {
             UpdatePenHoverAnchor(livePen);
         }
 
-        editor.SetSettingsInputAnchor(_lastPenHoverScreenPoint);
-        editor.OpenSettings();
+        // A remote pen may send contact only. When there is no prior sample
+        // either, use the cursor only if it is over this canvas.
+        if (_lastPenHoverScreenPoint is null && useHover)
+            RememberPenPosition(Mouse.GetPosition(WorkspaceHost));
+        editor.OpenTipToolSettings(_lastPenHoverScreenPoint);
         return editor.IsSettingsOpen;
     }
 
-    /// <summary>
-    /// Voidlink 绘图包把双击/捏合映射成键盘快捷键时使用：F13 = 切换橡皮，
-    /// F14 = 打开当前工具设置；也支持 Ctrl+Alt+E / Ctrl+Alt+S，便于没有 F13 的键盘。
-    /// </summary>
-    private bool TryHandlePenGestureShortcut(KeyEventArgs e)
+    internal bool ProcessPenFunctionKey(int message, int virtualKey, long flags, ModifierKeys modifiers, int? messageTime = null)
     {
-        if (IsTextEditingFocus() || _editorViewModel is not { HasDocument: true })
+        if (message is not (0x100 or 0x101 or 0x104 or 0x105) || virtualKey is not (0x78 or 0x79 or 0x7c or 0x7d))
+            return false;
+        var key = KeyInterop.KeyFromVirtualKey(virtualKey);
+        bool down = message is 0x100 or 0x104;
+        bool repeat = down && (flags & (1L << 30)) != 0;
+        var trace = PenSessionTrace.Current;
+        trace?.NativeFunctionKey(key, down, repeat, modifiers, messageTime);
+        if (!down) return false;
+        if (IsTextEditingFocus() ||
+            _editorViewModel is not { HasDocument:true, IsPdfEditing:false, IsPenSettingsOpen:false } editor)
         {
+            if (!repeat) trace?.KeySkipped("编辑文字、无文档或正在设置按键");
             return false;
         }
-
-        var modifiers = Keyboard.Modifiers;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        var settings = _editorViewModel.PenSettings;
-
-        // 用户在笔设置里捕获的快捷键优先；保留默认 F13/F14 与 Ctrl+Alt+E/S 作为便捷别名。
-        var isToggleShortcut =
-            settings.MatchesDoubleTapShortcut(key, modifiers) ||
-            (key == Key.F13 && modifiers == ModifierKeys.None) ||
-            (key == Key.E && modifiers == (ModifierKeys.Control | ModifierKeys.Alt));
-        if (isToggleShortcut)
+        var kind = editor.PenSettings.ResolveGesture(key, modifiers);
+        if (kind == PenGestureKind.None)
         {
-            TogglePenDoubleTapEraser();
+            if (!repeat) trace?.KeySkipped("当前按键组合未绑定");
+            return false;
+        }
+        return RunPenGesture(kind, "keyboard", $"Windows {new PenGestureShortcut(key, modifiers)}", repeat);
+    }
+
+    // Return true to stop editor commands, leaving standard control navigation
+    // available when a settings panel is open. A successful action consumes the tunnel.
+    internal bool TryHandlePenShortcutFromHost(KeyEventArgs e, bool fromWindow = false)
+    {
+        if (_editorViewModel is not { } editor) return false;
+        if (editor.IsPenSettingsOpen)
+        {
+            if (editor.PenSettings.IsCapturingShortcut)
+            {
+                PenSettingsPanel.CaptureKey(e);
+            }
+            else if (e.Key == Key.Escape)
+            {
+                editor.ClosePenSettings();
+                e.Handled = true;
+            }
+            else if (!e.IsRepeat && PenGestureShortcut.TryCreate(PenGestureShortcut.MainKey(e), Keyboard.Modifiers, out var observed))
+            {
+                editor.PenSettings.RecordRawInput($"键盘：{observed}");
+            }
             return true;
         }
 
-        var isSettingsShortcut =
-            settings.MatchesSqueezeShortcut(key, modifiers) ||
-            (key == Key.F14 && modifiers == ModifierKeys.None) ||
-            (key == Key.S && modifiers == (ModifierKeys.Control | ModifierKeys.Alt));
-        if (isSettingsShortcut)
-        {
-            return OpenSettingsAtPenPosition();
-        }
+        if (!editor.HasDocument || IsTextEditingFocus() || e.OriginalSource is TextBoxBase or PasswordBox ||
+            editor.IsCommentEditorOpen || editor.IsPageOperationInProgress || editor.IsVersionBusy) return false;
 
-        return false;
+        var key = PenGestureShortcut.MainKey(e);
+        var modifiers = Keyboard.Modifiers;
+        var kind = editor.PenSettings.ResolveGesture(key, modifiers);
+        if (kind == PenGestureKind.None)
+        {
+            if (!e.IsRepeat && fromWindow)
+                PenSessionTrace.Current?.UnknownKey(key, modifiers);
+            return false;
+        }
+        e.Handled = true;
+        RunPenGesture(kind, "keyboard", new PenGestureShortcut(key, modifiers).ToString(), e.IsRepeat);
+        return true;
+    }
+
+    private bool RunPenGesture(PenGestureKind kind, string source, string description, bool repeat = false)
+    {
+        var trace = PenSessionTrace.Current;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_editorViewModel is not { HasDocument: true } editor || editor.IsPenSettingsOpen ||
+            editor.IsPageOperationInProgress || editor.IsVersionBusy || editor.IsCommentEditorOpen ||
+            Proof.IsVisible || Comparison.IsVisible || Versions.IsVisible)
+        {
+            trace?.KeySkipped("当前编辑器正在执行其他操作");
+            return false;
+        }
+        if (!_gestureGate.Accept(kind, source, started, repeat))
+        {
+            if (!repeat) trace?.KeySkipped("同一动作从两个通道重复到达");
+            return true;
+        }
+        var closingTip = kind == PenGestureKind.Squeeze && editor.IsSettingsOpen && editor.IsTipToolSettings;
+        switch (kind)
+        {
+            case PenGestureKind.DoubleTap:
+                TogglePenDoubleTapEraser();
+                break;
+            case PenGestureKind.Squeeze:
+                if (closingTip) editor.CloseSettings();
+                else if (!OpenSettingsAtPenPosition()) return false;
+                break;
+            default:
+                return false;
+        }
+        var executed = kind == PenGestureKind.DoubleTap
+            ? $"双击 · {description} → {editor.ActiveToolSettings?.QuickTitle}"
+            : closingTip ? $"轻捏 · {description} → 收起笔尖设置"
+                         : $"轻捏 · {description} → {editor.ActiveToolSettings?.QuickTitle}设置";
+        editor.PenSettings.RecordRawInput(executed);
+        var effect = kind == PenGestureKind.DoubleTap ? editor.ActiveToolSettings?.QuickTitle :
+            closingTip ? "收起笔尖设置" : "打开笔尖设置";
+        trace?.Gesture(kind, source, description, started, effect);
+        if (trace is not null) PenTraceHint.Text = $"{trace.GestureCounts} · {effect}";
+        return true;
     }
 
     private void WorkspaceHost_PreviewMouseLeftButtonDownForPenGesture(object sender, MouseButtonEventArgs e)
@@ -2417,15 +2687,14 @@ public partial class EditorLayout : UserControl
             return;
         }
 
-        // 笔悬停时不可能同时书写：此时来自左键的左键双击只可能是远程手势映射。
-        if (Stylus.CurrentStylusDevice is not { InRange: true, InAir: true })
+        // A mouse can double-click while a pen is nearby. Proximity alone isn't evidence.
+        if (e.StylusDevice is not { InRange: true, InAir: true, TabletDevice.Type: TabletDeviceType.Stylus })
         {
             return;
         }
 
         _lastPenHoverScreenPoint = WorkspaceHost.PointToScreen(e.GetPosition(WorkspaceHost));
-        TogglePenDoubleTapEraser();
-        e.Handled = true;
+        e.Handled = RunPenGesture(PenGestureKind.DoubleTap, "promoted", "笔提升双击");
     }
 
     private bool HandlePenMouseButtonGesture(MouseButtonEventArgs e, PenButtonPhase phase)
@@ -2445,6 +2714,7 @@ public partial class EditorLayout : UserControl
             ? PenButtonMapping.RightClickKey
             : PenButtonMapping.MiddleClickKey;
         var heldButtonName = PenButtonInputService.GetHeldSideButtonName(stylusDevice);
+        if (e.StylusDevice is null && heldButtonName is null) return false;
         var gestureInput = PenButtonInputService.CreatePromotedMouseEvent(
             key,
             phase,
@@ -2467,13 +2737,12 @@ public partial class EditorLayout : UserControl
 
         // 只有真实侧键槽位，或明确命名为 squeeze/pinch/doubletap 的远程手势按钮才参与识别。
         // 匿名 GUID 按钮继续走原有绑定逻辑，不能被猜成双击。
-        var isGestureNamedButton = PenButtonMapping.IsSqueezeButton(input.ButtonId, input.RawName) ||
-                                   input.ButtonId.Contains("doubletap", StringComparison.OrdinalIgnoreCase) ||
-                                   (input.RawName?.Contains("double tap", StringComparison.OrdinalIgnoreCase) ?? false);
+        if (IsPenSettingsOpen() || _editorViewModel?.IsPenButtonCustomized(
+            input.ButtonId, input.DeviceId, rawName: input.RawName) == true) return false;
+        var isGestureNamedButton = PenGestureRecognizer.NamedGesture(input) != PenGestureKind.None;
         var isSideButton = string.Equals(canonicalButton, PenButtonMapping.CanonicalSide1Id, StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(canonicalButton, PenButtonMapping.CanonicalSide2Id, StringComparison.OrdinalIgnoreCase);
-        // 提升鼠标按键只在“笔仍在范围内”时才进入本方法（见 HandlePenMouseButtonGesture），
-        // 因此可安全参与双击识别：覆盖 Voidlink 把双击映射成右键/中键的情况。
+        // 只允许带实际笔来源的鼠标提升事件，普通鼠标双击不切换工具。
         var isPromotedPenButton = input.IsPromotedMouseEvent &&
                                   PenButtonMapping.IsVirtualMouseKey(input.ButtonId);
         if (!isGestureNamedButton && !isSideButton && !isPromotedPenButton)
@@ -2488,22 +2757,10 @@ public partial class EditorLayout : UserControl
 
         var position = _lastPenHoverScreenPoint ?? new Point();
         var result = _penGestureRecognizer.Observe(input, position.X, position.Y);
-        if (result.Kind != PenGestureKind.None)
-        {
-            DebugLog.Write(
-                $"[PenGesture] kind={result.Kind}, device={input.DeviceId}, button={input.ButtonId}, raw={input.RawName ?? "<null>"}");
-        }
-
-        switch (result.Kind)
-        {
-            case PenGestureKind.DoubleTap:
-                TogglePenDoubleTapEraser();
-                return true;
-            case PenGestureKind.Squeeze:
-                return OpenSettingsAtPenPosition();
-            default:
-                return false;
-        }
+        if (result.Kind == PenGestureKind.None)
+            return isGestureNamedButton && input.Phase == PenButtonPhase.Down;
+        return RunPenGesture(result.Kind, input.IsPromotedMouseEvent ? "promoted" : "button",
+            isGestureNamedButton ? "具名笔手势" : "笔侧键双按");
     }
 
     private void WorkspaceHost_PreviewStylusDown(object sender, StylusDownEventArgs e)
@@ -2635,6 +2892,9 @@ public partial class EditorLayout : UserControl
             return;
         }
 
+        // WM_POINTER can retire the device packet before the routed up. Keep
+        // the last verified hover/contact rather than querying an absent packet.
+        UpdatePenHoverAnchor(e.StylusDevice);
         _stylusTipIsDown = false;
         _activeStylusDevice = null;
         if (_stylusButtonRightClickGuid is not null)
@@ -2939,6 +3199,7 @@ public partial class EditorLayout : UserControl
         var rawName = e.StylusButton?.Name;
         var key = PenButtonMapping.BuildStylusButtonKey(e.StylusButton?.Guid, rawName);
         var deviceId = PenButtonInputService.GetDeviceId(e.StylusDevice);
+        if (SkipUnmappedTip(key, rawName, deviceId)) return;
         var stylusInput = PenButtonInputService.CreateStylusButtonEvent(
             key,
             rawName,
@@ -3000,6 +3261,7 @@ public partial class EditorLayout : UserControl
         var rawName = e.StylusButton?.Name;
         var key = PenButtonMapping.BuildStylusButtonKey(e.StylusButton?.Guid, rawName);
         var deviceId = PenButtonInputService.GetDeviceId(e.StylusDevice);
+        if (SkipUnmappedTip(key, rawName, deviceId)) return;
         var stylusInput = PenButtonInputService.CreateStylusButtonEvent(
             key,
             rawName,

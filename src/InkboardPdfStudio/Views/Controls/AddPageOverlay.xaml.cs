@@ -1,8 +1,6 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using InkboardPdfStudio.Editor.Ink;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.ViewModels;
 using Microsoft.Win32;
@@ -42,9 +40,8 @@ public partial class AddPageOverlay : UserControl
     {
         if (_isBusy || Editor is not { HasDocument: true } editor) return;
         var currentPage = editor.CurrentPageNumber;
-        // 保存可能把文档重定位到文档库副本，插页时再读取当前路径。
-        await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.CopyPage(editor.DocumentPath, currentPage, currentPage));
+        await InsertAndReload(editor,
+            () => editor.CopyPageTransactionalAsync(currentPage, currentPage));
     }
 
     private async void BtnBlankPage_Click(object sender, RoutedEventArgs e)
@@ -53,8 +50,8 @@ public partial class AddPageOverlay : UserControl
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
-        await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertBlankPage(editor.DocumentPath, currentPage, pageWidth, pageHeight));
+        await InsertAndReload(editor,
+            () => editor.InsertBlankPageTransactionalAsync(currentPage, pageWidth, pageHeight));
     }
 
     private async void BtnNarrowRuled_Click(object sender, RoutedEventArgs e)
@@ -63,8 +60,8 @@ public partial class AddPageOverlay : UserControl
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
-        await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertLinedPage(editor.DocumentPath, currentPage, pageWidth, pageHeight, 30));
+        await InsertAndReload(editor,
+            () => editor.InsertLinedPageTransactionalAsync(currentPage, pageWidth, pageHeight, 30));
     }
 
     private async void BtnWideRuled_Click(object sender, RoutedEventArgs e)
@@ -73,8 +70,8 @@ public partial class AddPageOverlay : UserControl
         var currentPage = editor.CurrentPageNumber;
         var pageWidth = editor.CurrentPageLayoutWidth;
         var pageHeight = editor.CurrentPageLayoutHeight;
-        await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertLinedPage(editor.DocumentPath, currentPage, pageWidth, pageHeight, 50));
+        await InsertAndReload(editor,
+            () => editor.InsertLinedPageTransactionalAsync(currentPage, pageWidth, pageHeight, 50));
     }
 
     private async void BtnFromFile_Click(object sender, RoutedEventArgs e)
@@ -90,138 +87,30 @@ public partial class AddPageOverlay : UserControl
         if (dialog.ShowDialog() != true) return;
 
         var currentPage = editor.CurrentPageNumber;
-        await InsertAndReload(editor, afterPage: currentPage,
-            () => editor.PageOperationService.InsertPageFromImage(editor.DocumentPath, currentPage, dialog.FileName));
+        await InsertAndReload(editor,
+            () => editor.InsertImagePageTransactionalAsync(currentPage, dialog.FileName));
     }
 
-    private async System.Threading.Tasks.Task InsertAndReload(
-        EditorViewModel editor,
-        int afterPage,
-        Action insertAction)
+    private async Task InsertAndReload(EditorViewModel editor, Func<Task> insert)
     {
-        if (_isBusy) return;
-
+        if (_isBusy || editor.IsPageOperationInProgress) return;
         _isBusy = true;
         SetBusyState(true);
-        var documentPath = string.Empty;
-        string? backupPath = null;
-        HandwritingDocumentState? originalState = null;
-        var mutationStarted = false;
-
         try
         {
-            editor.SaveDocument();
-            // 保存可能把文档重定位到文档库副本，备份和后续写入都要用保存后的路径。
-            documentPath = editor.DocumentPath;
-            originalState = editor.CaptureCurrentHandwritingDocumentState();
-            backupPath = CreateBackupPath(documentPath);
-            File.Copy(documentPath, backupPath, overwrite: false);
-
-            editor.CacheThumbnailPreviews();
-            mutationStarted = true;
-            editor.RemapPageData(p => p > afterPage ? p + 1 : p);
-            editor.SaveDocument();
-            await System.Threading.Tasks.Task.Run(insertAction);
-            await editor.ReloadAfterPageChange();
+            await insert();
             editor.CloseAllPopups();
         }
         catch (Exception ex)
         {
-            var rollback = await TryRollbackAsync(
-                editor,
-                documentPath,
-                backupPath,
-                originalState,
-                mutationStarted);
             DebugLog.WriteException("Insert page failed", ex);
-            if (rollback.Error is not null)
-            {
-                DebugLog.WriteException("Insert page rollback failed", rollback.Error);
-            }
-
-            var recoveryMessage = rollback switch
-            {
-                { Attempted: false } => "文档尚未发生更改。",
-                { Succeeded: true } => "原 PDF 和批注内容已恢复。",
-                _ => "自动恢复未完全成功，请先关闭文档并检查原文件。",
-            };
-            MessageBox.Show(
-                $"插入页面失败：{ex.Message}\n\n{recoveryMessage}",
-                "插入失败",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            MessageBox.Show($"插入页面失败。{ex.Message}", "页面操作",
+                MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
-            DeleteBackupFile(backupPath);
             _isBusy = false;
             SetBusyState(false);
-        }
-    }
-
-    private static string CreateBackupPath(string documentPath)
-    {
-        var fullPath = Path.GetFullPath(documentPath);
-        var directory = Path.GetDirectoryName(fullPath) ?? Path.GetTempPath();
-        return Path.Combine(
-            directory,
-            $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.add-page.backup");
-    }
-
-    private static async System.Threading.Tasks.Task<(bool Attempted, bool Succeeded, Exception? Error)>
-        TryRollbackAsync(
-            EditorViewModel editor,
-            string documentPath,
-            string? backupPath,
-            HandwritingDocumentState? originalState,
-            bool mutationStarted)
-    {
-        if (!mutationStarted)
-        {
-            return (false, true, null);
-        }
-
-        try
-        {
-            if (string.IsNullOrWhiteSpace(backupPath) || !File.Exists(backupPath))
-            {
-                throw new FileNotFoundException("找不到插页操作的恢复备份。", backupPath);
-            }
-
-            if (originalState is null)
-            {
-                throw new InvalidOperationException("找不到插页前的批注状态。");
-            }
-
-            File.Copy(backupPath, documentPath, overwrite: true);
-            editor.RestoreHandwritingDocumentState(originalState);
-            editor.SaveDocument();
-            await editor.ReloadAfterPageChange();
-            return (true, true, null);
-        }
-        catch (Exception rollbackException)
-        {
-            return (true, false, rollbackException);
-        }
-    }
-
-    private static void DeleteBackupFile(string? backupPath)
-    {
-        if (string.IsNullOrWhiteSpace(backupPath))
-        {
-            return;
-        }
-
-        try
-        {
-            if (File.Exists(backupPath))
-            {
-                File.Delete(backupPath);
-            }
-        }
-        catch (Exception cleanupException)
-        {
-            DebugLog.WriteException("Insert page backup cleanup failed", cleanupException);
         }
     }
 

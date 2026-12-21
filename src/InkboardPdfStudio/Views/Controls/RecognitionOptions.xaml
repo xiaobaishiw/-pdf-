@@ -16,6 +16,8 @@
                           ToolTip="直接选取框内文字。未识别的区域会自动识别。"/>
                 <MenuItem Header="指定页码…" Tag="range" Click="Choose"/>
                 <MenuItem Header="识别全部页面" Tag="all" Click="Choose"/>
+                <MenuItem x:Name="Review" Header="校对存疑文字…" Tag="review" Click="Choose"
+                          ToolTip="从当前页起逐行核对已识别页面中把握较低的文字" ToolTipService.ShowOnDisabled="True"/>
                 <Separator/>
                 <MenuItem Header="文字方向" x:Name="Orientation">
                     <MenuItem Header="自动判断" Tag="-1" Click="SetOrientation"/>
@@ -30,7 +32,15 @@
                           IsCheckable="True" ToolTipService.ShowOnDisabled="True"/>
                 <MenuItem x:Name="ClearResults" Header="清除临时结果" Tag="clear" Click="Choose"/>
                 <Separator/>
-                <MenuItem Header="导出可搜索 PDF 副本…" Tag="export" Click="Choose"/>
+                <MenuItem Header="导出可搜索 PDF 副本" x:Name="SearchExport" AutomationProperties.Name="导出可搜索 PDF 副本">
+                    <MenuItem x:Name="CopyScope" Header="保留全部页面和批注" IsEnabled="False"
+                              FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                    <Separator/>
+                    <MenuItem x:Name="ExportReady" Header="仅用已有识别结果…" Tag="exportAvailable" Click="Choose"
+                              ToolTipService.ShowOnDisabled="True"/>
+                    <MenuItem Header="识别全部后导出…" Tag="export" Click="Choose"
+                              ToolTip="复用已完成的整页识别，补齐剩余页面。遮挡下的文字仍可能被复制，分享前请检查。插入的图片将合入页面。"/>
+                </MenuItem>
             </ContextMenu>
         </Button.ContextMenu>
     </Button>

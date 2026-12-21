@@ -16,14 +16,35 @@ public sealed record PdfEditBlock(string Id, int Page, Rect Bounds, PdfBlockKind
     internal IReadOnlyList<ScanLineChange> ScanPatches { get; init; } = [];
     internal ScanLineChange? ScanChange => ScanPatches.FirstOrDefault();
     internal bool ConvertOnApply { get; init; }
+    internal Rect? SourceClip { get; init; }
+    internal IReadOnlySet<string>? JoinedIds { get; init; }
+    internal bool Includes(PdfEditBlock other) => other.Id == Id || JoinedIds?.Contains(other.Id) == true;
     internal IReadOnlyList<TextLine> SourceLines { get; init; } = [];
     public bool IsRecognition => Kind == PdfBlockKind.Recognized;
     // A wide text frame may be almost entirely empty. Preserve the original line
     // positions for native/OCR blocks and use the PDF writer's metrics for our boxes.
     internal IReadOnlyList<Rect>? TextAreas { get; init; }
     internal IReadOnlyList<Rect> Occupied => TextAreas is { Count: > 0 } ? TextAreas : [Bounds];
-    internal bool Covers(Point point) => Occupied.Any(r => r.Contains(point));
-    public string Tooltip => ReadOnlyReason ?? Kind switch
+    internal TextQuad? Orientation
+    {
+        get
+        {
+            if (TextBox is { IsOblique: true } text)
+                return TextQuad.FromRect(text.LocalBounds).Map(text.PagePoint);
+            if (IsRecognition && SourceLines.Count == 1 && SourceLines[0].Atoms is { Count: > 0 } atoms)
+            {
+                var a = atoms[0].Quad;
+                var b = atoms[^1].Quad;
+                var d = b.TopRight - a.TopLeft;
+                if (Math.Abs(d.X) > .01 && Math.Abs(d.Y) > .01)
+                    return new(a.TopLeft,b.TopRight,a.BottomLeft,b.BottomRight);
+            }
+            return null;
+        }
+    }
+    internal bool Contains(Point point) => Bounds.Contains(point) && (Orientation?.Contains(point, .5) ?? true);
+    internal bool Covers(Point point) => (Orientation?.Contains(point, .5) ?? true) && Occupied.Any(r => r.Contains(point));
+    public string Tooltip => TextBox?.Locked==true ? "已锁定 · 在多选中解锁" : ReadOnlyReason ?? Kind switch
     {
         PdfBlockKind.Picture => "拖动图片，或拖动控制点调整大小",
         PdfBlockKind.Recognized => "单击在原位改字，应用前可预览，按 Esc 取消",
@@ -39,7 +60,7 @@ internal static class PdfEditBlocks
     internal static IReadOnlyList<PdfEditBlock> Read(byte[] source, int pageNumber, PdfStudioState state,
         IReadOnlyList<TextLine> recognized, CancellationToken token)
     {
-        using var reader = new PdfReader(new MemoryStream(source, false));
+        using var reader = PdfReaders.Open(source);
         using var document = new PdfDocument(reader);
         var page = document.GetPage(pageNumber);
         var analysis = PdfPageAnalysis.Read(page, token);
@@ -56,12 +77,24 @@ internal static class PdfEditBlocks
             .Select(a => (Op: analysis.Runs[a.Run].Operator, Row: i))).GroupBy(x => x.Op)
             .ToDictionary(g => g.Key, g => g.Select(e => e.Row).Distinct().Count());
         var rows = new List<Row>();
+        var fonts = new PdfEditFonts();
         foreach (var line in PageTextIndex.Ordered(analysis.Lines))
         {
             token.ThrowIfCancellationRequested();
             var runs = line.Atoms.Where(a => a.Run >= 0).Select(a => a.Run).Distinct().Select(i => analysis.Runs[i]).ToArray();
             if (runs.Length == 0) continue;
             var ops = runs.Select(r => r.Operator).Distinct().ToArray();
+            if (line.Atoms.Any(a => a.Origin == TextOrigin.EmbeddedOcr))
+            {
+                foreach (var part in PdfScanTextEditor.RemainingLayer(analysis, line, removed, boxes, token))
+                {
+                    var allowed = program != null && PdfScanTextEditor.CanReplaceLayer(analysis, part, program, out _);
+                    blocks.Add(new($"search-{pageNumber}-{blocks.Count}", pageNumber, part.Bounds,
+                        PdfBlockKind.Recognized, null, allowed ? null : "无法单独替换这一行的隐藏文字和图像，已保留原版。")
+                        { TextAreas = Words(part).ToArray(), SourceLines = [part] });
+                }
+                continue;
+            }
             if (ops.Any(removed.Contains)) continue;
             var known = ops.Select(i => program?.Owner(i)).OfType<string>().Distinct().ToArray();
             if (known.Length > 0)
@@ -71,14 +104,6 @@ internal static class PdfEditBlocks
             }
             var first = runs[0];
             string? reason = null;
-            if (line.Atoms.Any(a => a.Origin == TextOrigin.EmbeddedOcr))
-            {
-                if (program == null || !PdfScanTextEditor.CanReplaceLayer(analysis, line, program, out _))
-                    reason = "无法单独替换这一行的隐藏文字和图像，已保留原版。";
-                blocks.Add(new($"search-{pageNumber}-{blocks.Count}", pageNumber, line.Bounds,
-                    PdfBlockKind.Recognized, null, reason) { TextAreas = Words(line).ToArray(), SourceLines = [line] });
-                continue;
-            }
             if (analysis.ProtectedAreas.Any(r => r.IntersectsWith(line.Bounds)))
                 reason = "此处包含表单、链接或遮盖区域，保留原版";
             else if (runs.FirstOrDefault(r => r.Restriction != null) is { } limited)
@@ -91,6 +116,8 @@ internal static class PdfEditBlocks
                 reason = "当前页面的绘制指令无法完整读取，已保留原版。";
             else if (program.CheckRemoval(ops.ToHashSet()) is { } restriction)
                 reason = restriction + "，已保留原版。";
+            else if (runs.Any(r => Math.Abs(Math.IEEERemainder(r.Rotation - first.Rotation,360)) > .08))
+                reason = "原文有多个方向，请保留原版";
             else if (runs.Any(r => Math.Abs(r.FontSize - first.FontSize) > first.FontSize * .38))
                 reason = "此处有上下标或跨行排版，已保留原版";
             else if (runs.Any(r => r.Text.Contains('\0')) || line.Text.Any(char.IsControl) ||
@@ -124,8 +151,46 @@ internal static class PdfEditBlocks
                 Formatting = spans,
                 LineSpacing = group.Count > 1 ? (group[^1].Line.Bounds.Y - group[0].Line.Bounds.Y) / (group.Count - 1) : null
             };
-            blocks.Add(new(id, pageNumber, bounds, PdfBlockKind.Text, box, row.Reason, note)
+            var blocked = row.Reason;
+            if (face.Rotation != 0 && blocked == null)
             {
+                // Only a complete, uniformly oriented, independent native line
+                // reaches this point. Work in reading coordinates without
+                // flattening the page or changing adjacent text operators.
+                var axes = new TextAxes(face.Rotation);
+                var line = row.Line.Map(axes.Align);
+                var local = line.Bounds;
+                var frame = axes.Project(local);
+                var measured = line.Atoms.Where(a => !a.IsSpace).ToArray();
+                if (measured.Length == 0 || measured.Any(a =>
+                    Math.Abs(a.Quad.TopLeft.Y - measured[0].Quad.TopLeft.Y) > style.Size * .10 ||
+                    Math.Abs(a.Quad.Height - measured[0].Quad.Height) > style.Size * .13) ||
+                    !space.Bounds.Contains(frame) || row.Cell is { } cell && !cell.Contains(frame))
+                    blocked = "旋转文字跨越基线或裁剪边界，已保留原版。";
+                else
+                {
+                    try
+                    {
+                        var flat = box with { X = 0, Y = 0, Width = 10_000_000, Height = local.Height, FirstBaseline = face.Ascent };
+                        var natural = PdfTextLayout.Create(flat, fonts);
+                        var scale = local.Width / natural.Width;
+                        if (scale is >= .70 and <= 1.45 && natural.RowCount == 1)
+                        {
+                            box = flat with
+                            {
+                                X = frame.Left, Y = frame.Top, Width = local.Width,
+                                Rotation = face.Rotation, HorizontalScale = scale
+                            };
+                            bounds = box.Bounds;
+                        }
+                        else blocked = "无法匹配旋转文字的字宽，已保留原版。";
+                    }
+                    catch (InvalidDataException) { blocked = "无法匹配旋转文字的字体，已保留原版。"; }
+                }
+            }
+            blocks.Add(new(id, pageNumber, bounds, PdfBlockKind.Text, box, blocked, note)
+            {
+                SourceClip = row.Cell,
                 TextAreas = group.SelectMany(r => Words(r.Line)).ToArray(),
                 SourceLines = group.Select(r => r.Line).ToArray()
             });
@@ -159,7 +224,10 @@ internal static class PdfEditBlocks
             { Image = placement });
         }
 
-        foreach (var line in recognized.Where(l => l.HasOcr))
+        // Use the same visible OCR rows for hit testing and for editing.
+        // Keep every raw row for the independent pixel/adjacency checks.
+        var visible = PageTextIndex.MergeRecognized([], recognized.Where(l => l.HasOcr && !l.Excluded));
+        foreach (var line in visible)
         {
             if (line.Atoms.All(a => a.IsSpace) || analysis.Lines.Any(native =>
                 native.Bounds.IntersectsWith(line.Bounds) && line.Atoms.Any(a => !a.IsSpace &&
@@ -169,7 +237,6 @@ internal static class PdfEditBlocks
             blocks.Add(new($"ocr-{pageNumber}-{blocks.Count}", pageNumber, line.Bounds, PdfBlockKind.Recognized, null, reason)
                 { TextAreas = Words(line).ToArray(), SourceLines = [line] });
         }
-        var fonts = new PdfEditFonts();
         foreach (var b in boxes)
         {
             token.ThrowIfCancellationRequested();
@@ -269,6 +336,12 @@ internal static class PdfEditBlocks
 
     private static IEnumerable<Rect> Words(TextLine line)
     {
+        if (line.Atoms.Count > 0 && line.Atoms[0].Quad.Direction is { } d && Math.Abs(d.X) > .001 && Math.Abs(d.Y) > .001)
+        {
+            foreach (var atom in line.Atoms)
+                if (!atom.IsSpace) yield return atom.Quad.Bounds;
+            yield break;
+        }
         var area = Rect.Empty;
         foreach (var atom in line.Atoms)
         {
@@ -291,15 +364,7 @@ internal static class PdfEditBlocks
         for (var i = 1; i < rows.Count; i++)
         {
             var previous = rows[i - 1].Line;
-            var a = previous.Text.TrimEnd();
-            var b = rows[i].Line.Text.TrimStart();
-            if (a.Length == 0 || b.Length == 0 || previous.Bounds.Width < width * .77 ||
-                "。？！：.?!:".Contains(a[^1]) || "•▪●◦◆".Contains(b[0]) ||
-                char.IsDigit(b[0]) && b.Length > 1 && "、.)".Contains(b[1]))
-                result.Append('\n');
-            else if (a[^1] < 0x2e80 && b[0] < 0x2e80 && a[^1] != '-' &&
-                     previous.Text.Length == a.Length && b.Length == rows[i].Line.Text.Length)
-                result.Append(' ');
+            result.Append(PdfParagraphs.Separator(previous.Text, rows[i].Line.Text, previous.Bounds.Width < width * .77));
             result.Append(rows[i].Line.Text);
         }
         return result.ToString();
@@ -309,7 +374,8 @@ internal static class PdfEditBlocks
     {
         var first = group[0];
         var last = group[^1];
-        if (first.Reason != null || next.Reason != null || first.Cell != next.Cell || next.First.Font != first.First.Font ||
+        if (first.First.Rotation != 0 || next.First.Rotation != 0 ||
+            first.Reason != null || next.Reason != null || first.Cell != next.Cell || next.First.Font != first.First.Font ||
             next.First.Color != first.First.Color || Math.Abs(next.First.FontSize - first.First.FontSize) > .2) return false;
         // Code, aligned values and console output have intentional hard
         // returns. Joining them as a paragraph can also destroy indentation.

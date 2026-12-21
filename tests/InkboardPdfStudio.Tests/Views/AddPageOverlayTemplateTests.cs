@@ -52,23 +52,20 @@ public static class AddPageOverlayTemplateTests
             "Controls",
             "AddPageOverlay.xaml.cs");
         var source = File.ReadAllText(path);
+        TestAssert.True(!source.Contains("editor.RemapPageData") && !source.Contains("editor.PageOperationService.")
+            && !source.Contains("File.Copy("), "The overlay must never rewrite the original or shift live annotations.");
 
         foreach (var requirement in new[]
         {
             "private bool _isBusy",
             "public bool IsOperationInProgress => _isBusy",
             "SetBusyState(true)",
-            "CreateBackupPath(documentPath)",
-            "File.Copy(documentPath, backupPath, overwrite: false)",
-            "CaptureCurrentHandwritingDocumentState()",
-            "RemapPageData",
-            "Task.Run(insertAction)",
-            "TryRollbackAsync",
-            "RestoreHandwritingDocumentState(originalState)",
-            "editor.SaveDocument()",
-            "editor.ReloadAfterPageChange()",
+            "InsertImagePageTransactionalAsync(",
+            "InsertLinedPageTransactionalAsync(",
+            "CopyPageTransactionalAsync(",
+            "InsertBlankPageTransactionalAsync(",
+            "await insert()",
             "editor.CloseAllPopups()",
-            "DeleteBackupFile(backupPath)",
             "SetBusyState(false)",
         })
         {

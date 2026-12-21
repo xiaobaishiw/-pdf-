@@ -8,6 +8,7 @@ public static class EditorLayoutTemplateTests
     public static void Run()
     {
         EditorLayout_ShouldKeepOnlyThumbnailCardsAndPageNumbers();
+        SaveFeedback_ShouldOverlayTheSharedWorkspace();
         EditorLayout_ThumbnailCards_ShouldKeepCurrentPageBadge();
         EditorLayout_ThumbnailCards_ShouldBindRealPreviewImage();
         EditorLayout_ThumbnailCards_ShouldExposeLayerRenameActions();
@@ -25,6 +26,18 @@ public static class EditorLayoutTemplateTests
         EditorLayout_ShouldProtectInteractiveControlNavigation();
         CommentActionOverlay_ShouldHideWhiteboardCommentsInsideChildLayers();
         EditorLayout_ShouldRoutePenDoubleTapAndSqueezeGestures();
+    }
+
+    private static void SaveFeedback_ShouldOverlayTheSharedWorkspace()
+    {
+        var document = LoadEditorLayoutDocument();
+        var toast = document.Descendants().Single(e => e.Name.LocalName == "SaveStatusToast");
+        var host = toast.Parent!;
+        TestAssert.True(host.Elements().Any(e => e.Name.LocalName == "PdfWorkspace")
+            && host.Elements().Any(e => e.Name.LocalName == "WhiteboardWorkspace"));
+        TestAssert.Equal("Center", (string?)toast.Attribute("HorizontalAlignment"));
+        TestAssert.Equal("Top", (string?)toast.Attribute("VerticalAlignment"));
+        TestAssert.True(((string?)toast.Attribute("Status"))?.Contains("SaveFeedback") == true);
     }
 
     private static void EditorLayout_ShouldRoutePenDoubleTapAndSqueezeGestures()
@@ -45,7 +58,9 @@ public static class EditorLayoutTemplateTests
         TestAssert.True(
             layoutSource.Contains("HandlePenGestureInput(stylusInput)", StringComparison.Ordinal) &&
             layoutSource.Contains("PenGestureKind.Squeeze", StringComparison.Ordinal) &&
-            layoutSource.Contains("SetSettingsInputAnchor(_lastPenHoverScreenPoint)", StringComparison.Ordinal),
+            layoutSource.Contains("OpenTipToolSettings(_lastPenHoverScreenPoint)", StringComparison.Ordinal) &&
+            viewModelSource.Contains("SetSettingsInputAnchor(screenPosition)", StringComparison.Ordinal) &&
+            viewModelSource.Contains("OpenToolPanel(quick: true)", StringComparison.Ordinal),
             "Squeeze must open the current tool settings anchored at the pen hover point.");
 
         TestAssert.True(
@@ -54,11 +69,11 @@ public static class EditorLayoutTemplateTests
             "The editor view model must expose the pen-anchored settings position to the toolbar popup.");
 
         TestAssert.True(
-            layoutSource.Contains("Key.F13", StringComparison.Ordinal) &&
-            layoutSource.Contains("Key.F14", StringComparison.Ordinal) &&
+            layoutSource.Contains("editor.PenSettings.ResolveGesture(key, modifiers)", StringComparison.Ordinal) &&
+            layoutSource.Contains("RunPenGesture(kind", StringComparison.Ordinal) &&
             layoutSource.Contains("WorkspaceHost_PreviewMouseLeftButtonDownForPenGesture", StringComparison.Ordinal) &&
             layoutSource.Contains("HandlePenMouseButtonGesture", StringComparison.Ordinal),
-            "Voidlink may map Pencil gestures to keyboard shortcuts or promoted mouse clicks; all paths must be recognized.");
+            "Inkboard should route configured shortcuts and actual pen-promoted events through the shared gate.");
 
         TestAssert.True(
             layoutSource.Contains("var scrollDelta = delta;", StringComparison.Ordinal) &&

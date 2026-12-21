@@ -19,8 +19,6 @@ namespace InkboardPdfStudio.ViewModels;
 
 public sealed partial class EditorViewModel : ObservableObject
 {
-    private const int MaxCachedPageImages = 8;
-    private const int ContinuousPageBuffer = 2;
     private const int MaxInsertedImagePixelDimension = 4096;
     private const long MaxInsertedImagePixelCount = 16_777_216;
     private const double InitialImageMaxPageFraction = 0.72;
@@ -34,6 +32,9 @@ public sealed partial class EditorViewModel : ObservableObject
     private readonly IClipboardService _clipboardService;
     private readonly IHandwritingPersistenceService _handwritingPersistenceService;
     private readonly IToolSettingsStore _toolSettingsStore;
+    private bool _loadingToolSettings;
+    private bool _thicknessChanged;
+    private EditorToolKind _toolBeforeEraser = EditorToolKind.Pen;
     private readonly Dictionary<EditorToolKind, EditorToolSettingsViewModel> _toolSettings = new();
     private EditorToolKind _selectedTool = EditorToolKind.Select;
     private EditorToolKind _lastDrawingTool = EditorToolKind.Pen;
@@ -95,6 +96,9 @@ public sealed partial class EditorViewModel : ObservableObject
     private string _currentPageRenderErrorMessage = string.Empty;
     private bool _hasUnsavedChanges;
     private bool _isSaving;
+    private DocumentSaveProgress? _saveProgress;
+    internal (DocumentSaveStep Step, TimeSpan Duration) SaveProgress =>
+        IsSaving && _saveProgress is { } live ? (live.Step, live.Duration) : default;
     private bool _hasEditableSelection;
     private int _documentVersion;
     private int _documentChangeVersion;
@@ -120,10 +124,8 @@ public sealed partial class EditorViewModel : ObservableObject
     private CancellationTokenSource? _continuousScaleRefreshDebounceCancellationSource;
     private CancellationTokenSource? _whiteboardRecoverySaveDebounceCancellationSource;
     private readonly SemaphoreSlim _whiteboardRecoverySaveGate = new(1, 1);
-    private readonly object _pageImageCacheLock = new();
-    private readonly Dictionary<(int PageNumber, int ScaleBucket), ImageSource> _pageImageCache = new();
-    private readonly Dictionary<(int PageNumber, int ScaleBucket), LinkedListNode<(int PageNumber, int ScaleBucket)>> _pageImageCacheNodes = new();
-    private readonly LinkedList<(int PageNumber, int ScaleBucket)> _pageImageCacheRecency = new();
+    private readonly PageImageCache _pageImageCache = new();
+    private readonly HashSet<int> _renderedContinuousPages = [];
     private readonly Dictionary<int, StrokeCollection> _pageInkStrokes = new();
     private readonly HashSet<StrokeCollection> _trackedStrokeCollections = new();
     private readonly HashSet<CommentAnnotationViewModel> _trackedComments = new();
@@ -209,7 +211,10 @@ public sealed partial class EditorViewModel : ObservableObject
         bool RecordWhiteboardRecent,
         PdfDocumentInfo? RecentPdfDocument,
         OcrResultCache.PendingSave? Recognition = null,
-        int? ContentRevision = null);
+        int? ContentRevision = null,
+        LocalVersionSession? Versions = null,
+        int VersionPage = 1,
+        int VersionPages = 0);
 
     private sealed record SaveWriteOutcome(PreparedDocumentSave Prepared, string? RelocatedFromPath);
 
@@ -227,13 +232,15 @@ public sealed partial class EditorViewModel : ObservableObject
     private bool _isRestoringHistory;
 
     private sealed record EditorHistoryEntry(EditorHistorySnapshot Before, EditorHistorySnapshot After,
-        RecognitionCorrection? Correction=null, DraftStep? Draft=null);
+        RecognitionCorrection? Correction=null, DraftStep? Draft=null, string? Action=null)
+    {
+        public DateTime At { get; } = DateTime.Now;
+    }
 
     private sealed record EditorHistorySnapshot(
         int PageNumber,
-        string? SerializedInk,
+        InkHistorySnapshot Ink,
         int InkStrokeCount,
-        int InkPointCount,
         double LayoutWidth,
         double LayoutHeight,
         IReadOnlyList<HandwritingCommentState> Comments,
@@ -346,6 +353,12 @@ public sealed partial class EditorViewModel : ObservableObject
         CloseInlineCommentSettingsCommand = new RelayCommand(_ => CloseInlineCommentSettings());
         ResetCommentSettingsCommand = new RelayCommand(_ => ResetCommentSettings());
         CloseSettingsCommand = new RelayCommand(CloseSettings);
+        ToggleTipEraserCommand = new RelayCommand(() =>
+        {
+            if (!IsSettingsOpen || !IsTipToolSettings || IsPenSettingsOpen || !HasDocument) return;
+            FinalizeActiveInkGesture("tip eraser");
+            ToggleTipEraser();
+        });
         ClosePenSettingsCommand = new RelayCommand(_ => ClosePenSettings());
         ResetPenButtonBindingsCommand = new RelayCommand(_ => PenSettings.ResetToDefaults());
         ToggleToolbarOrientationCommand = new RelayCommand(ToggleToolbarOrientation);
@@ -410,7 +423,7 @@ public sealed partial class EditorViewModel : ObservableObject
         SaveCommentPresetCommand = new RelayCommand(_ => SaveCommentPreset());
         ApplyCommentPresetCommand = new RelayCommand(_ => ApplyCommentPreset());
         DeleteCommentPresetCommand = new RelayCommand(_ => DeleteCommentPreset());
-        ExportDocumentCommand = new RelayCommand(_ => ExportDocument());
+        ExportDocumentCommand = new RelayCommand(ExportDocument, () => !IsExporting && !IsOcrBusy && !IsSaving);
         RotateSelectedImagesCommand = new RelayCommand(_ => RotateSelectedImages());
         DeleteCurrentPageCommand = new AsyncRelayCommand(
             _ => DeletePageTransactionalAsync(CurrentPageNumber),
@@ -422,7 +435,15 @@ public sealed partial class EditorViewModel : ObservableObject
                 MessageBoxImage.Error));
 
         InitializeToolSettings();
-        LoadToolSettings();
+        _loadingToolSettings = true;
+        try
+        {
+            LoadToolSettings();
+        }
+        finally
+        {
+            _loadingToolSettings = false;
+        }
         _selectedColorSlot = ColorSlots.FirstOrDefault(slot => slot.IsSelected) ?? ColorSlots.FirstOrDefault();
         if (_selectedColorSlot is not null)
         {
@@ -851,28 +872,22 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
-    public double CurrentPageLayoutWidth
-    {
-        get => _currentPageLayoutWidth;
-        private set
-        {
-            if (SetProperty(ref _currentPageLayoutWidth, value))
-            {
-                RaisePageDisplaySizePropertiesChanged();
-            }
-        }
-    }
+    public double CurrentPageLayoutWidth => _currentPageLayoutWidth;
+    public double CurrentPageLayoutHeight => _currentPageLayoutHeight;
 
-    public double CurrentPageLayoutHeight
+    // Listeners use both dimensions to fit a page. Publishing one axis first
+    // can fit a new portrait page to the previous landscape height, and the
+    // pending zoom anchor then prevents a correction on the second event.
+    private void SetCurrentPageSize(double width, double height)
     {
-        get => _currentPageLayoutHeight;
-        private set
-        {
-            if (SetProperty(ref _currentPageLayoutHeight, value))
-            {
-                RaisePageDisplaySizePropertiesChanged();
-            }
-        }
+        var widthChanged = !_currentPageLayoutWidth.Equals(width);
+        var heightChanged = !_currentPageLayoutHeight.Equals(height);
+        if (!widthChanged && !heightChanged) return;
+        _currentPageLayoutWidth = width;
+        _currentPageLayoutHeight = height;
+        if (widthChanged) RaisePropertyChanged(nameof(CurrentPageLayoutWidth));
+        if (heightChanged) RaisePropertyChanged(nameof(CurrentPageLayoutHeight));
+        RaisePageDisplaySizePropertiesChanged();
     }
 
     public double CurrentPageDisplayWidth => CurrentPageLayoutWidth * PageScale;
@@ -931,7 +946,13 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool IsSaving
     {
         get => _isSaving;
-        private set => SetProperty(ref _isSaving, value);
+        private set
+        {
+            if (_isSaving != value) _saveProgress = value ? new() : null;
+            if (!SetProperty(ref _isSaving, value)) return;
+            ExportDocumentCommand?.RaiseCanExecuteChanged();
+            if (_versions?.Enabled == true) RaiseHistoryStateChanged();
+        }
     }
     public bool HasDocumentLoadError => !string.IsNullOrWhiteSpace(DocumentLoadErrorMessage);
     public bool HasCurrentPageRenderError => !string.IsNullOrWhiteSpace(CurrentPageRenderErrorMessage);
@@ -954,11 +975,12 @@ public sealed partial class EditorViewModel : ObservableObject
         CommandManager.InvalidateRequerySuggested();
     }
 
-    private bool CanChangeHistory => !IsApplyingEdit && _transformStart == null;
+    private bool CanChangeHistory => !IsApplyingEdit && !IsVersionBusy && !IsPageOperationInProgress && _transformStart == null;
     public bool CanUndo => CanChangeHistory && (_editorUndoStack.Count > 0 ||
-        _editorHistoryBaseline != null && _historyMutationTimer?.IsEnabled == true);
+        _editorHistoryBaseline != null && _historyMutationTimer?.IsEnabled == true || HistoryVersion(true) != null);
 
-    public bool CanRedo => CanChangeHistory && _editorRedoStack.Count > 0 && _historyMutationTimer?.IsEnabled != true;
+    public bool CanRedo => CanChangeHistory && _historyMutationTimer?.IsEnabled != true &&
+        (_editorRedoStack.Count > 0 || HistoryVersion(false) != null);
 
     public void BeginHistoryTransaction()
     {
@@ -978,7 +1000,10 @@ public sealed partial class EditorViewModel : ObservableObject
         _historyTransactionDepth++;
     }
 
-    public void EndHistoryTransaction(bool commitIfChanged = true)
+    public void EndHistoryTransaction(bool commitIfChanged = true) =>
+        FinishHistoryTransaction(commitIfChanged, null);
+
+    private void FinishHistoryTransaction(bool commitIfChanged, string? action)
     {
         if (_historyTransactionDepth <= 0)
         {
@@ -1000,7 +1025,7 @@ public sealed partial class EditorViewModel : ObservableObject
             var after = CaptureEditorHistorySnapshot();
             if (before.RelatedComments != null)
                 after = after with { RelatedComments = CaptureRelatedComments(before.RelatedComments.Keys) };
-            CommitHistoryEntry(before, after);
+            CommitHistoryEntry(before, after, action);
         }
     }
 
@@ -1010,7 +1035,7 @@ public sealed partial class EditorViewModel : ObservableObject
         FlushPendingHistoryMutation();
         if (_editorUndoStack.Count == 0)
         {
-            return false;
+            return NavigateVersion(true);
         }
 
         var entry = _editorUndoStack.Pop();
@@ -1038,7 +1063,7 @@ public sealed partial class EditorViewModel : ObservableObject
         FlushPendingHistoryMutation();
         if (_editorRedoStack.Count == 0)
         {
-            return false;
+            return NavigateVersion(false);
         }
 
         var entry = _editorRedoStack.Pop();
@@ -1110,7 +1135,8 @@ public sealed partial class EditorViewModel : ObservableObject
         var strokes = _pageInkStrokes.TryGetValue(pageNumber, out var pageStrokes)
             ? pageStrokes
             : new StrokeCollection();
-        var serializedInk = HandwritingInkCodec.Encode(strokes);
+        var previous = _editorHistoryBaseline;
+        var ink = InkHistorySnapshot.Capture(strokes, previous?.PageNumber == pageNumber ? previous.Ink : null);
         var comments = (_pageCommentAnnotations.TryGetValue(pageNumber, out var pageComments)
                 ? pageComments.AsEnumerable()
                 : Enumerable.Empty<CommentAnnotationViewModel>())
@@ -1165,9 +1191,8 @@ public sealed partial class EditorViewModel : ObservableObject
 
         return new EditorHistorySnapshot(
             pageNumber,
-            serializedInk,
+            ink,
             strokes.Count,
-            strokes.Sum(stroke => stroke.StylusPoints.Count),
             layout.Item1,
             layout.Item2,
             comments,
@@ -1189,7 +1214,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _studio);
     }
 
-    private void CommitHistoryEntry(EditorHistorySnapshot before, EditorHistorySnapshot after)
+    private void CommitHistoryEntry(EditorHistorySnapshot before, EditorHistorySnapshot after, string? action = null)
     {
         if (before.Signature == after.Signature)
         {
@@ -1197,7 +1222,8 @@ public sealed partial class EditorViewModel : ObservableObject
             return;
         }
 
-        _editorUndoStack.Push(new EditorHistoryEntry(before, after));
+        if (_viewing == null) _manualPoint = null;
+        _editorUndoStack.Push(new EditorHistoryEntry(before, after, Action: action));
         _editorRedoStack.Clear();
         _editorHistoryBaseline = after;
         RaiseHistoryStateChanged();
@@ -1219,11 +1245,8 @@ public sealed partial class EditorViewModel : ObservableObject
         RaiseHistoryStateChanged();
     }
 
-    /// <summary>
-    /// ??ʷ???պϲ????ȣ?ȫҳ ISF ???뿪????ʼ???????????????д??????
-    /// ÿһ??ͬ???????ֱ?Ӱ??????߳??Ͽ塣????ϲ??? Background??
-    /// ?????仯ֻ?ύһ?Σ????????Ȱ?ͣ?ٷ???????
-    /// </summary>
+    // Group consecutive pen events on the dispatcher. History reuses
+    // unchanged stroke blocks and only encodes the affected runs.
     private void ScheduleHistoryMutation()
     {
         var dispatcher = Application.Current?.Dispatcher;
@@ -1299,7 +1322,7 @@ public sealed partial class EditorViewModel : ObservableObject
         _historyTransactionChanged = false;
         _historyTransactionBefore = null;
         _contentRevision = _documentChangeVersion;
-        _savedContentRevision = IsPdfDocument && !_hasUnsavedChanges ? _contentRevision : null;
+        _savedContentRevision = HasDocument && !_isEmbeddedWhiteboardDocument && !_hasUnsavedChanges ? _contentRevision : null;
         _editorHistoryBaseline = HasDocument ? CaptureEditorHistorySnapshot() : null;
         RaiseHistoryStateChanged();
     }
@@ -1315,6 +1338,8 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private void RaiseHistoryStateChanged()
     {
+        _openHistory = null;
+        if (_seekingHistory) return;
         RaisePropertyChanged(nameof(CanUndo));
         RaisePropertyChanged(nameof(CanRedo));
         CommandManager.InvalidateRequerySuggested();
@@ -1338,7 +1363,7 @@ public sealed partial class EditorViewModel : ObservableObject
                 ClearTextRange();
                 RestoreStudio(snapshot.Studio);
             }
-            var restoreInk = pageChanged || current is null || !string.Equals(current.SerializedInk, snapshot.SerializedInk, StringComparison.Ordinal);
+            var restoreInk = pageChanged || current is null || !ReferenceEquals(current.Ink, snapshot.Ink);
             var restoreComments = pageChanged || current is null || !current.Comments.SequenceEqual(snapshot.Comments);
             var restoreShapes = pageChanged || current is null || !current.Shapes.SequenceEqual(snapshot.Shapes);
             var restoreImages = pageChanged || current is null || !current.Images.SequenceEqual(snapshot.Images);
@@ -1366,10 +1391,7 @@ public sealed partial class EditorViewModel : ObservableObject
             }
             if (restoreInk)
             {
-                var decodedStrokes = HandwritingInkCodec.TryDecode(snapshot.SerializedInk, out var decodedStrokesValue)
-                    ? decodedStrokesValue
-                    : new StrokeCollection();
-                RestoreStrokeCollection(pageNumber, decodedStrokes);
+                RestoreStrokeCollection(pageNumber, snapshot.Ink.Decode());
             }
 
             if (snapshot.RelatedComments != null)
@@ -1397,14 +1419,13 @@ public sealed partial class EditorViewModel : ObservableObject
                     images.Add(CreateImageAnnotation(imageState, snapshot.ImageSources));
                 }
                 _pageImageAnnotations[pageNumber] = images;
-                _mergedText.Remove(pageNumber);
+                InvalidateTextIndex(pageNumber);
             }
 
             if (restoreLayout)
             {
                 SetPageLayoutMetrics(pageNumber, snapshot.LayoutWidth, snapshot.LayoutHeight);
-                CurrentPageLayoutWidth = snapshot.LayoutWidth;
-                CurrentPageLayoutHeight = snapshot.LayoutHeight;
+                SetCurrentPageSize(snapshot.LayoutWidth, snapshot.LayoutHeight);
             }
             CurrentPageInkStrokes = _pageInkStrokes[pageNumber];
             CurrentPageCommentAnnotations = _pageCommentAnnotations[pageNumber];
@@ -1470,8 +1491,11 @@ public sealed partial class EditorViewModel : ObservableObject
             }
             RaiseWorkspaceStatePropertiesChanged();
             _documentChangeVersion++;
+            ReviewContentChanged?.Invoke(this, EventArgs.Empty);
             _contentRevision = snapshot.ContentRevision;
-            HasUnsavedChanges = !IsPdfDocument || _contentRevision != _savedContentRevision;
+            HasUnsavedChanges = _isEmbeddedWhiteboardDocument || _contentRevision != _savedContentRevision;
+            SchedulePdfRecovery();
+            if (!_seekingHistory) RefreshWhiteboardHistoryRecovery();
             _closePersistenceCompleted = false;
         }
         finally
@@ -1818,7 +1842,7 @@ public sealed partial class EditorViewModel : ObservableObject
                 // ????????????????֪ͨ?ͻ?ͣ?ھ?ֵ????????Ϊ??ʵ??????ѡȡ?????Ը???????
                 RaisePropertyChanged(nameof(DisplayedTool));
                 RaisePropertyChanged(nameof(CanPanPageWithTouch));
-                RebuildToolbarEntries();
+                UpdateToolbarSelection();
             }
         }
     }
@@ -1886,6 +1910,7 @@ public sealed partial class EditorViewModel : ObservableObject
             if (SetProperty(ref _isSettingsOpen, value) && !value)
             {
                 SettingsInputAnchorPoint = null;
+                IsTipToolSettings = false;
             }
         }
     }
@@ -1905,6 +1930,19 @@ public sealed partial class EditorViewModel : ObservableObject
     public bool HasSettingsInputAnchor => SettingsInputAnchorPoint is not null;
 
     public void SetSettingsInputAnchor(Point? point) => SettingsInputAnchorPoint = point;
+
+    private bool _isTipToolSettings;
+    public bool IsTipToolSettings
+    {
+        get => _isTipToolSettings;
+        private set => SetProperty(ref _isTipToolSettings, value);
+    }
+
+    public void OpenTipToolSettings(Point? screenPosition)
+    {
+        SetSettingsInputAnchor(screenPosition);
+        OpenToolPanel(quick: true);
+    }
 
     public bool IsCommentSettingsOpen
     {
@@ -2089,6 +2127,7 @@ public sealed partial class EditorViewModel : ObservableObject
     public RelayCommand CloseInlineCommentSettingsCommand { get; }
     public RelayCommand ResetCommentSettingsCommand { get; }
     public RelayCommand CloseSettingsCommand { get; }
+    public RelayCommand ToggleTipEraserCommand { get; }
     public RelayCommand ClosePenSettingsCommand { get; }
     public RelayCommand ResetPenButtonBindingsCommand { get; }
     public RelayCommand ToggleToolbarOrientationCommand { get; }
@@ -2194,18 +2233,26 @@ public sealed partial class EditorViewModel : ObservableObject
         ApplyTool(_selectionFromSpace ? EditorToolKind.Select : _toolBeforeSelection);
     }
 
+    internal void ToggleTipEraser()
+    {
+        CloseSettings();
+        SelectTool(SelectedTool == EditorToolKind.Eraser ? _toolBeforeEraser : EditorToolKind.Eraser);
+    }
+
     public void SelectTool(EditorToolKind tool)
     {
         if (IsPdfEditing) { FinishEditing(); if (IsPdfEditing) return; }
         // ?????л???ϣ???Ԥ???л????硰???κ??????????????ɴ˶?λ??????Դ??
-        DebugLog.Write($"[Tool] SelectTool → {tool}; {CaptureCallerStack()}");
+        // The remote trace already records tool transitions. Avoid walking
+        // the stack and synchronously appending to disk on the input thread.
+        if (!RemotePenMode.Enabled) DebugLog.Write($"[Tool] SelectTool → {tool}; {CaptureCallerStack()}");
         if (tool is EditorToolKind.Pen or EditorToolKind.Highlighter)
         {
             _lastDrawingTool = tool;
         }
         _selectionFromSpace = false;
         ApplyTool(tool);
-        SaveToolSettings();
+        SaveToolSettings(queueWrite: RemotePenMode.Enabled);
     }
 
     private void ApplyTool(EditorToolKind tool)
@@ -2220,6 +2267,8 @@ public sealed partial class EditorViewModel : ObservableObject
 
         if (tool != EditorToolKind.Select && ShowTextBar) ClearTextRange();
         if (tool != EditorToolKind.Select && IsChoosingOcrArea) CancelRecognition();
+        if (tool == EditorToolKind.Eraser && SelectedTool != EditorToolKind.Eraser)
+            _toolBeforeEraser = SelectedTool;
         SelectedTool = tool;
         ActiveToolSettings = ResolveToolSettings(tool);
         ApplyCurrentToolSettingsToWorkspace();
@@ -2800,8 +2849,7 @@ public sealed partial class EditorViewModel : ObservableObject
         _isInitialWhiteboardViewportPending = false;
         TotalPages = Math.Max(1, layer.Content.Pages.Count == 0 ? 1 : layer.Content.Pages.Max(page => page.PageNumber));
         CurrentPageNumber = Math.Clamp(layer.CurrentPageNumber, 1, TotalPages);
-        CurrentPageLayoutWidth = _whiteboardCanvasWidth;
-        CurrentPageLayoutHeight = _whiteboardCanvasHeight;
+        SetCurrentPageSize(_whiteboardCanvasWidth, _whiteboardCanvasHeight);
         SetPageLayoutMetrics(CurrentPageNumber, _whiteboardCanvasWidth, _whiteboardCanvasHeight);
         CurrentPageInkStrokes = GetOrCreatePageInkStrokes(CurrentPageNumber);
         CurrentPageCommentAnnotations = GetOrCreatePageCommentAnnotations(CurrentPageNumber);
@@ -2925,8 +2973,7 @@ public sealed partial class EditorViewModel : ObservableObject
             _whiteboardBackgroundOriginY = snapshot.BackgroundOriginY;
             _isInitialWhiteboardViewportPending = snapshot.InitialViewportPending;
             TotalPages = Math.Max(1, snapshot.Content.Pages.Count);
-            CurrentPageLayoutWidth = _whiteboardCanvasWidth;
-            CurrentPageLayoutHeight = _whiteboardCanvasHeight;
+            SetCurrentPageSize(_whiteboardCanvasWidth, _whiteboardCanvasHeight);
             SetPageLayoutMetrics(1, _whiteboardCanvasWidth, _whiteboardCanvasHeight);
         }
         else
@@ -3636,8 +3683,11 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
-    public void OpenSettings()
+    public void OpenSettings() => OpenToolPanel(quick: false);
+
+    private void OpenToolPanel(bool quick)
     {
+        IsTipToolSettings = quick;
         ActiveToolSettings = ResolveToolSettings(SelectedTool);
         IsCommentSettingsOpen = false;
         IsPenSettingsOpen = false;
@@ -3758,77 +3808,15 @@ public sealed partial class EditorViewModel : ObservableObject
             : new[] { CurrentPageNumber };
 
         var currentPage = CurrentPageNumber;
-        CacheThumbnailPreviews();
-        SaveDocument();
-        // 保存可能在原位置不可写时把文档重定位到文档库副本，后续操作必须用新路径。
-        var documentPath = DocumentPath;
-        var originalState = CaptureCurrentHandwritingDocumentState();
-        var transformedState = WhiteMarginStateTransformer.Transform(
-            BuildHandwritingDocumentState(),
-            affectedPages,
-            marginSize,
-            normalizedDirection);
-        var backupPath = Path.Combine(
-            Path.GetDirectoryName(documentPath) ?? Path.GetTempPath(),
-            $".{Path.GetFileName(documentPath)}.{Guid.NewGuid():N}.margin.backup");
-
-        try
+        await ExecutePageTransactionAsync("white-margin", page => page, stage =>
         {
-            await Task.Run(() =>
-            {
-                File.Copy(documentPath, backupPath, overwrite: true);
-                if (applyToAll)
-                {
-                    _pageOperationService.AddWhiteMarginToAll(documentPath, marginSize, normalizedDirection, color);
-                }
-                else
-                {
-                    _pageOperationService.AddWhiteMargin(documentPath, currentPage, marginSize, normalizedDirection, color);
-                }
-
-                _handwritingPersistenceService.SaveEditableState(documentPath, transformedState);
-            });
-
-            await ReloadAfterPageChange();
-            IsWhiteMarginOpen = false;
-            RaisePropertyChanged(nameof(IsAnyPopupOpen));
-        }
-        catch (Exception operationException)
-        {
-            if (File.Exists(backupPath))
-            {
-                try
-                {
-                    File.Copy(backupPath, documentPath, overwrite: true);
-                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
-                    RestoreHandwritingDocumentState(originalState);
-                    SaveDocument();
-                    await ReloadAfterPageChange();
-                }
-                catch (Exception restoreException)
-                {
-                    throw new AggregateException(
-                        "Adding white margin failed, and restoring the original file also failed.",
-                        operationException,
-                        restoreException);
-                }
-            }
-            throw;
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(backupPath))
-                {
-                    File.Delete(backupPath);
-                }
-            }
-            catch
-            {
-                // Best-effort cleanup only.
-            }
-        }
+            if (applyToAll)
+                _pageOperationService.AddWhiteMarginToAll(stage, marginSize, normalizedDirection, color);
+            else
+                _pageOperationService.AddWhiteMargin(stage, currentPage, marginSize, normalizedDirection, color);
+        }, currentPage, margin:new PdfMargin(affectedPages.ToHashSet(), normalizedDirection, marginSize));
+        IsWhiteMarginOpen = false;
+        RaisePropertyChanged(nameof(IsAnyPopupOpen));
     }
 
     public void ToggleWhiteboardAppearancePicker()
@@ -3968,6 +3956,7 @@ public sealed partial class EditorViewModel : ObservableObject
             {
                 _editorHistoryBaseline = start;
                 _documentChangeVersion++;
+                ReviewContentChanged?.Invoke(this, EventArgs.Empty);
                 _contentRevision = start.ContentRevision;
                 if (IsPdfDocument) HasUnsavedChanges = _contentRevision != _savedContentRevision;
                 RaiseHistoryStateChanged();
@@ -4028,40 +4017,6 @@ public sealed partial class EditorViewModel : ObservableObject
         InsertImageFromPath(dialog.FileName);
     }
 
-    private void ExportDocument()
-    {
-        if (!HasDocument)
-        {
-            return;
-        }
-
-        var dialog = new Microsoft.Win32.SaveFileDialog
-        {
-            Title = "保存文件",
-            Filter = IsWhiteboardDocument
-                ? "Inkboard 白板 (*.inkboard)|*.inkboard"
-                : "PDF 文件 (*.pdf)|*.pdf",
-            DefaultExt = IsWhiteboardDocument ? ".inkboard" : ".pdf",
-            AddExtension = true,
-            OverwritePrompt = true,
-            FileName = Path.GetFileName(DocumentPath),
-        };
-
-        if (dialog.ShowDialog() != true)
-        {
-            return;
-        }
-
-        SaveDocument();
-        if (!string.Equals(
-                Path.GetFullPath(DocumentPath),
-                Path.GetFullPath(dialog.FileName),
-                StringComparison.OrdinalIgnoreCase))
-        {
-            File.Copy(DocumentPath, dialog.FileName, overwrite: true);
-        }
-    }
-
     private void RotateSelectedImages()
     {
         if (RotateSelectedImageAnnotations(90) == 0)
@@ -4071,71 +4026,6 @@ public sealed partial class EditorViewModel : ObservableObject
                 "旋转图片",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
-        }
-    }
-
-    private async Task DeleteCurrentPageAsync()
-    {
-        if (!IsPdfDocument || !HasDocument || TotalPages <= 1)
-        {
-            return;
-        }
-
-        var deletedPage = CurrentPageNumber;
-        CacheThumbnailPreviews();
-        SaveDocument();
-        var documentPath = DocumentPath;
-        var originalState = CaptureCurrentHandwritingDocumentState();
-        var backupPath = Path.Combine(
-            Path.GetDirectoryName(documentPath) ?? Path.GetTempPath(),
-            $".{Path.GetFileName(documentPath)}.{Guid.NewGuid():N}.delete-page.backup");
-
-        try
-        {
-            File.Copy(documentPath, backupPath, overwrite: false);
-            await Task.Run(() => _pageOperationService.DeletePage(documentPath, deletedPage));
-            RemapPageData(page => page > deletedPage ? page - 1 : (page == deletedPage ? -1 : page));
-            await SaveRemappedStateAsync(documentPath);
-            SelectPage(Math.Min(deletedPage, TotalPages - 1));
-            await ReloadAfterPageChange();
-        }
-        catch (Exception operationException)
-        {
-            try
-            {
-                if (File.Exists(backupPath))
-                {
-                    File.Copy(backupPath, documentPath, overwrite: true);
-                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
-                }
-
-                RestoreHandwritingDocumentState(originalState);
-                SaveDocument();
-                await ReloadAfterPageChange();
-            }
-            catch (Exception restoreException)
-            {
-                throw new AggregateException(
-                    "Delete page failed, and restoring the original PDF or editable annotation state also failed.",
-                    operationException,
-                    restoreException);
-            }
-
-            throw;
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(backupPath))
-                {
-                    File.Delete(backupPath);
-                }
-            }
-            catch (Exception cleanupException)
-            {
-                DebugLog.WriteException("Delete page backup cleanup failed", cleanupException);
-            }
         }
     }
 
@@ -4221,6 +4111,10 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         get
         {
+            // Keep the original temporary stylus eraser and local mode synced
+            // to the drawing tool. The dedicated remote eraser has its own size.
+            if (RemotePenMode.Enabled && SelectedTool == EditorToolKind.Eraser)
+                return ResolveToolSettings(EditorToolKind.Eraser).Thickness;
             var tool = SelectedTool is EditorToolKind.Pen or EditorToolKind.Highlighter
                 ? SelectedTool
                 : _lastDrawingTool;
@@ -4245,7 +4139,7 @@ public sealed partial class EditorViewModel : ObservableObject
             "copy-page",
             page => page > afterPage ? page + 1 : page,
             documentPath => _pageOperationService.CopyPage(documentPath, copiedPage, afterPage),
-            Math.Min(afterPage + 1, TotalPages + 1));
+            afterPage + 1, delta:1, copiedPage:copiedPage);
     }
 
     public Task InsertImagePageTransactionalAsync(int afterPage, string imagePath)
@@ -4264,7 +4158,7 @@ public sealed partial class EditorViewModel : ObservableObject
             "insert-image-page",
             page => page > afterPage ? page + 1 : page,
             documentPath => _pageOperationService.InsertPageFromImage(documentPath, afterPage, imagePath),
-            Math.Min(afterPage + 1, TotalPages + 1));
+            afterPage + 1, delta:1);
     }
 
     public Task DeletePageTransactionalAsync(int deletedPage)
@@ -4283,73 +4177,114 @@ public sealed partial class EditorViewModel : ObservableObject
             "delete-page",
             page => page > deletedPage ? page - 1 : (page == deletedPage ? -1 : page),
             documentPath => _pageOperationService.DeletePage(documentPath, deletedPage),
-            Math.Min(deletedPage, TotalPages - 1));
+            Math.Min(deletedPage, TotalPages - 1), delta:-1);
+    }
+
+    public Task InsertLinedPageTransactionalAsync(int afterPage, double width, double height, double lineSpacing)
+    {
+        if (!IsPdfDocument || !HasDocument || afterPage < 1 || afterPage > TotalPages)
+            return Task.CompletedTask;
+        return ExecutePageTransactionAsync(
+            "insert-lined-page", page => page > afterPage ? page + 1 : page,
+            stage => _pageOperationService.InsertLinedPage(stage, afterPage,
+                width > 0 ? width : 595, height > 0 ? height : 842, lineSpacing),
+            afterPage + 1, delta:1);
     }
 
     private async Task ExecutePageTransactionAsync(
-        string operationName,
-        Func<int, int> remapPageData,
-        Action<string> mutatePdf,
-        int? selectPageAfterReload = null)
+        string operationName, Func<int, int> remapPageData, Action<string> mutatePdf,
+        int selectPageAfterReload, int delta = 0, int? copiedPage = null, PdfMargin? margin = null)
     {
-        if (!IsPdfDocument || !HasDocument || IsPageOperationInProgress)
-        {
-            return;
-        }
-
-        CacheThumbnailPreviews();
-        SaveDocument();
-        // 保存可能在原位置不可写时把文档重定位到文档库副本，后续操作必须用新路径。
-        var documentPath = DocumentPath;
-        var originalState = CaptureCurrentHandwritingDocumentState();
-        var backupPath = CreatePageOperationBackupPath(documentPath, operationName);
-
+        if (!IsPdfDocument || !HasDocument || IsPageOperationInProgress) return;
+        if (IsVersionBusy || IsOcrBusy || IsApplyingEdit || IsSaving)
+            throw new InvalidOperationException("请等待当前任务结束后再更改页面。");
+        if (!CanModifyPdf()) throw new InvalidOperationException(RecognitionMessage);
         IsPageOperationInProgress = true;
+        RaiseHistoryStateChanged();
         try
         {
-            File.Copy(documentPath, backupPath, overwrite: false);
-            await Task.Run(() => mutatePdf(documentPath));
-            RemapPageData(remapPageData);
-            await SaveRemappedStateAsync(documentPath);
-            if (selectPageAfterReload is int targetPage)
-            {
-                CurrentPageNumber = Math.Max(1, Math.Min(targetPage, Math.Max(1, TotalPages)));
-            }
-
-            await ReloadAfterPageChange();
-            if (selectPageAfterReload is int pageAfterReload && TotalPages > 0)
-            {
-                SelectPage(Math.Max(1, Math.Min(pageAfterReload, TotalPages)));
-            }
-        }
-        catch (Exception operationException)
-        {
+            // Finish the active text draft and capture an independent save
+            // point before starting any structural write.
+            if (!await SaveDocumentAsync() || HasUnsavedChanges || _pdfRevision == null)
+                throw new InvalidOperationException("请先保存当前更改，再执行页面操作。");
+            await _saveGate.WaitAsync();
             try
             {
-                if (File.Exists(backupPath))
+                var number = _documentVersion;
+                var documentPath = DocumentPath;
+                var revision = _pdfRevision;
+                var before = revision.Current;
+                var session = _versions;
+                var change = new PdfPageChange(TotalPages, delta, remapPageData, copiedPage, margin);
+                await ActiveOcrCache;
+                if (number != _documentVersion || HasUnsavedChanges || revision != _pdfRevision)
+                    throw new InvalidOperationException("文档内容已变化，请重新执行页面操作。");
+                var originalState = CaptureCurrentHandwritingDocumentState();
+                var edited = change.MoveAnnotations(originalState);
+                var previousRecognition = CaptureOcrSnapshot();
+                var recognition = change.MoveRecognition(previousRecognition);
+                var previousPages = _openPageHistory;
+                var originalPage = CurrentPageNumber;
+                var copied = Math.Max(0,change.Destination(CopiedPageNumber));
+                var cache = RememberOcrResults ? _ocrCache : null;
+                var target = Math.Clamp(selectPageAfterReload, 1, change.NewCount);
+                await Task.Run(() =>
                 {
-                    File.Copy(backupPath, documentPath, overwrite: true);
-                    _pdfRevision?.Accepted(PdfFileTransaction.Hash(documentPath));
+                    PdfHandwritingPersistenceService.ChangePages(documentPath, revision, change, mutatePdf, edited);
+                    session?.Saved(before, revision.Current, target, change.NewCount);
+                });
+                // Once the validated PDF was atomically replaced, a cache error
+                // or a tab switch must not roll back or retry that write.
+                if (cache != null)
+                {
+                    try
+                    {
+                        await cache.StoreAsync(revision.Snapshot, recognition, enable:false,
+                            session is { Enabled:true } ? session.Journal : null, before.Digest);
+                    }
+                    catch (Exception ex) { DebugLog.Write($"Page-change OCR cache update failed ({ex.GetType().Name})."); }
                 }
-
-                RestoreHandwritingDocumentState(originalState);
-                SaveDocument();
+                if (number != _documentVersion || revision != _pdfRevision) return;
                 await ReloadAfterPageChange();
+                await ActiveVersions;
+                await ActiveOcrCache;
+                if (_pdfRevision is not { } loaded || !PathsEqual(DocumentPath, documentPath) || !HasDocument ||
+                    !await Task.Run(() => loaded.Expected.AsSpan().SequenceEqual(revision.Expected)) ||
+                    loaded != _pdfRevision) return;
+                CopiedPageNumber = copied;
+                if (_versions is { HasData:false, Problem:null })
+                {
+                    _openPageHistory = TemporaryPageHistory.AfterPageChange(previousPages,before,originalPage,
+                        change.OldCount,previousRecognition,loaded.Current,target,change.NewCount);
+                    if (_openPageHistory == null && (before.Bytes == null || loaded.Current.Bytes == null))
+                        Notice("页面已保存。此文件超过当前窗口的页面撤回容量。", 5600);
+                }
+                foreach (var (page, result) in recognition.Pages)
+                {
+                    if (!MatchesInput(result, GetOcrImages(page), result.Orientation) ||
+                        PageSpace(page) is not { } space || Math.Abs(space.Size.Width-result.Space.Size.Width)>.025 ||
+                        Math.Abs(space.Size.Height-result.Space.Size.Height)>.025 || space.Rotation != result.Space.Rotation)
+                        continue;
+                    _recognizedPages.TryAdd(page,result with { Space=space });
+                    InvalidateTextIndex(page);
+                }
+                if (recognition.Pages.Count>0) OcrOrientation = recognition.Orientation;
+                SelectPage(target);
+                NotifyTextSurface();
+                if (cache != null && !RememberOcrResults)
+                    Notice("页面已保存，当前识别结果仍可用。未更新本机识别记录，请检查存储空间。", 6500);
             }
-            catch (Exception restoreException)
-            {
-                throw new AggregateException(
-                    $"{operationName} failed, and restoring the original PDF or editable annotation state also failed.",
-                    operationException,
-                    restoreException);
-            }
-
+            finally { _saveGate.Release(); }
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Write($"Page operation {operationName} failed ({ex.GetType().Name}).");
             throw;
         }
         finally
         {
             IsPageOperationInProgress = false;
-            DeletePageOperationBackupFile(backupPath, operationName);
+            RaiseHistoryStateChanged();
         }
     }
 
@@ -4430,29 +4365,6 @@ public sealed partial class EditorViewModel : ObservableObject
             }
 
             return value;
-        }
-    }
-
-    private static string CreatePageOperationBackupPath(string documentPath, string operationName)
-    {
-        var fullPath = Path.GetFullPath(documentPath);
-        return Path.Combine(
-            Path.GetDirectoryName(fullPath) ?? Path.GetTempPath(),
-            $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.{operationName}.backup");
-    }
-
-    private static void DeletePageOperationBackupFile(string backupPath, string operationName)
-    {
-        try
-        {
-            if (File.Exists(backupPath))
-            {
-                File.Delete(backupPath);
-            }
-        }
-        catch (Exception cleanupException)
-        {
-            DebugLog.WriteException($"{operationName} page-operation backup cleanup failed", cleanupException);
         }
     }
 
@@ -5024,7 +4936,7 @@ public sealed partial class EditorViewModel : ObservableObject
                 afterPage,
                 width > 0 ? width : 595,
                 height > 0 ? height : 842),
-            Math.Min(afterPage + 1, TotalPages + 1));
+            afterPage + 1, delta:1);
     }
 
     private static bool ClipboardContainsText()
@@ -5628,49 +5540,6 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return Path.Combine(baseDir, "InkboardPdfStudio", "image-annotations");
-    }
-
-    private async Task SaveRemappedStateAsync(string path)
-    {
-        // The page tree now contains the edited PDF content in its new order. Never
-        // reapply a pre-move preview or attach the same markup a second time.
-        var state = BuildHandwritingDocumentState();
-        await Task.Run(() => _handwritingPersistenceService.SaveEditableState(path,state));
-    }
-
-    public void RemapPageData(Func<int, int> pageMapping)
-    {
-        _studio = _studio with
-        {
-            Marks = _studio.Marks.Select(m => m with { PageNumber = pageMapping(m.PageNumber) }).Where(m => m.PageNumber > 0).ToArray(),
-            Boxes = _studio.Boxes.Select(b => b with { PageNumber = pageMapping(b.PageNumber) }).Where(b => b.PageNumber > 0).ToArray()
-        };
-        RemapDictionary(_pageInkStrokes, pageMapping);
-        RemapDictionary(_pageCommentAnnotations, pageMapping);
-        RemapDictionary(_pageShapeAnnotations, pageMapping);
-        RemapDictionary(_pageImageAnnotations, pageMapping);
-
-        if (CurrentPageNumber > 0)
-        {
-            CurrentPageInkStrokes = GetOrCreatePageInkStrokes(CurrentPageNumber);
-            CurrentPageCommentAnnotations = GetOrCreatePageCommentAnnotations(CurrentPageNumber);
-            CurrentPageShapeAnnotations = GetOrCreatePageShapeAnnotations(CurrentPageNumber);
-            CurrentPageImageAnnotations = GetOrCreatePageImageAnnotations(CurrentPageNumber);
-        }
-    }
-
-    private static void RemapDictionary<T>(Dictionary<int, T> dict, Func<int, int> mapping)
-    {
-        var entries = dict.ToList();
-        dict.Clear();
-        foreach (var (oldPage, value) in entries)
-        {
-            var newPage = mapping(oldPage);
-            if (newPage >= 1)
-            {
-                dict[newPage] = value;
-            }
-        }
     }
 
     public void CacheThumbnailPreviews()
@@ -6581,12 +6450,14 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
+    // The viewport rewrites X/Y/Width/Height for every page on fit and zoom.
+    // Only page-space geometry is persisted or participates in undo.
     private void ShapeAnnotation_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ShapeAnnotationViewModel.X)
-            or nameof(ShapeAnnotationViewModel.Y)
-            or nameof(ShapeAnnotationViewModel.Width)
-            or nameof(ShapeAnnotationViewModel.Height)
+        if (e.PropertyName is nameof(ShapeAnnotationViewModel.BaseX)
+            or nameof(ShapeAnnotationViewModel.BaseY)
+            or nameof(ShapeAnnotationViewModel.BaseWidth)
+            or nameof(ShapeAnnotationViewModel.BaseHeight)
             or nameof(ShapeAnnotationViewModel.StrokeColor)
             or nameof(ShapeAnnotationViewModel.FillColor)
             or nameof(ShapeAnnotationViewModel.StrokeThickness))
@@ -6600,15 +6471,15 @@ public sealed partial class EditorViewModel : ObservableObject
         if (sender is ImageAnnotationViewModel image && e.PropertyName is nameof(image.BaseX) or nameof(image.BaseY)
             or nameof(image.BaseWidth) or nameof(image.BaseHeight) or nameof(image.Rotation) or nameof(image.Image))
         {
-            _mergedText.Remove(image.PageNumber);
+            InvalidateTextIndex(image.PageNumber);
             PictureGeometryChanged(image);
             if (e.PropertyName == nameof(image.Image)) _recognizedPages.Remove(image.PageNumber);
             else if (_recognizedPages.TryGetValue(image.PageNumber, out var entry) && entry.CoveredAreas.Count > 0)
                 _recognizedPages[image.PageNumber] = entry with { CoveredAreas = [] };
             if (_activeRange?.PageNumber == image.PageNumber) ClearTextRange();
         }
-        if (e.PropertyName is nameof(ImageAnnotationViewModel.X) or nameof(ImageAnnotationViewModel.Y)
-            or nameof(ImageAnnotationViewModel.Width) or nameof(ImageAnnotationViewModel.Height)
+        if (e.PropertyName is nameof(ImageAnnotationViewModel.BaseX) or nameof(ImageAnnotationViewModel.BaseY)
+            or nameof(ImageAnnotationViewModel.BaseWidth) or nameof(ImageAnnotationViewModel.BaseHeight)
             or nameof(ImageAnnotationViewModel.Rotation) or nameof(ImageAnnotationViewModel.BorderColor)
             or nameof(ImageAnnotationViewModel.BorderThickness))
         {
@@ -6626,8 +6497,11 @@ public sealed partial class EditorViewModel : ObservableObject
             _closePersistenceCompleted = false;
             _discardWhiteboardRecoveryOnClose = false;
             _documentChangeVersion++;
+            ReviewContentChanged?.Invoke(this, EventArgs.Empty);
+            if (_preparedSave != null) DiscardSavePreparation();
             if (!_isRestoringHistory) _contentRevision = _documentChangeVersion;
             HasUnsavedChanges = true;
+            SchedulePdfRecovery();
             if (!_isRestoringHistory && recordHistory)
             {
                 if (_historyTransactionDepth > 0)
@@ -6697,10 +6571,17 @@ public sealed partial class EditorViewModel : ObservableObject
 
     public Task EnsureCurrentPagePreviewLoadedAsync() => _currentPageRenderTask;
 
+    private void AdvanceDocumentVersion()
+    {
+        _exportJob?.Cancel();
+        ResetAgainList();
+        _documentVersion++;
+    }
+
     public void PrepareDocumentOpen(string path)
     {
         var fullPath = Path.GetFullPath(path);
-        _documentVersion++;
+        AdvanceDocumentVersion();
         ResetDocumentState(Path.GetFileName(fullPath));
         DocumentPath = fullPath;
         _initialDocumentLoadRequested = true;
@@ -6743,7 +6624,7 @@ public sealed partial class EditorViewModel : ObservableObject
             return;
         }
 
-        _documentVersion++;
+        AdvanceDocumentVersion();
         _deferredOpenVersion++;
         IsInitializingDocument = false;
         DocumentLoadErrorMessage = string.Empty;
@@ -6781,8 +6662,7 @@ public sealed partial class EditorViewModel : ObservableObject
         CurrentPageImageAnnotations = GetOrCreatePageImageAnnotations(nextPage);
         if (!ApplyPageLayoutMetrics(nextPage))
         {
-            CurrentPageLayoutWidth = 0;
-            CurrentPageLayoutHeight = 0;
+            SetCurrentPageSize(0, 0);
         }
         else
         {
@@ -6808,107 +6688,110 @@ public sealed partial class EditorViewModel : ObservableObject
     /// <summary>保存重定位成功后在 UI 线程通知宿主（旧路径, 新路径）。</summary>
     public Action<string, string>? DocumentRelocatedCallback { get; set; }
 
+    // Include the open generation. Reopening the very same file still creates a different editor session.
+    internal (int Document, string Path) SaveTarget => (_documentVersion, DocumentPath);
+
     public void SaveDocument()
     {
-        if (!HasDocument)
+        if (!HasDocument) return;
+        var target = SaveTarget;
+        // Completion must be dispatched back to the owner before another write can start.
+        // Never synchronously wait for that dispatcher from the dispatcher itself.
+        if (SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext ||
+            Application.Current?.Dispatcher.CheckAccess() == true)
         {
-            return;
+            if (!_saveGate.Wait(0)) throw new InvalidOperationException("正在保存，请等当前保存完成后再试。");
         }
-
-        _saveGate.Wait();
+        else _saveGate.Wait();
         try
         {
+            if (!HasDocument || SaveTarget != target) return;
             IsSaving = true;
+            if (SaveTarget != target) return;
             var prepared = PrepareDocumentSave();
-            if (prepared is null)
-            {
-                return;
-            }
-
-            var outcome = ApplyRelocatedSave(WritePreparedDocumentSaveWithFallback(prepared));
-            CompleteDocumentSave(outcome.Prepared);
+            if (prepared is not null) FinishSave(WritePreparedDocumentSaveWithFallback(prepared));
         }
         catch (Exception exception)
         {
-            DebugLog.WriteException($"Document save failed: {DocumentPath}", exception);
+            DebugLog.WriteException($"Document save failed: {target.Path}", exception);
             throw;
         }
         finally
         {
-            IsSaving = false;
-            _saveGate.Release();
+            try { IsSaving = false; }
+            finally { _saveGate.Release(); }
         }
     }
 
-    public async Task SaveDocumentAsync()
+    /// <returns>True when the write completed for the document still open in this editor.</returns>
+    public async Task<bool> SaveDocumentAsync()
     {
-        if (!HasDocument)
-        {
-            return;
-        }
-
+        if (!HasDocument) return false;
+        var target = SaveTarget;
         await _saveGate.WaitAsync().ConfigureAwait(true);
-        PreparedDocumentSave? prepared;
         try
         {
+            if (!HasDocument || SaveTarget != target) return false;
             IsSaving = true;
-            prepared = PrepareDocumentSave();
-            if (prepared is null)
+            if (SaveTarget != target) return false;
+            if (IsPdfEditing && HasDraftChanges) _saveProgress!.Step = DocumentSaveStep.ApplyingText;
+            if (IsPdfEditing && HasDraftChanges && !_blocksReady.IsCompleted)
             {
-                IsSaving = false;
-                _saveGate.Release();
-                return;
+                await _blocksReady;
+                if (SaveTarget != target) return false;
             }
+            if (IsPdfEditing && HasDraftChanges)
+            {
+                var accepted = await ApplyEditAsync();
+                if (SaveTarget != target) return false;
+                if (!accepted) throw new InvalidDataException(RecognitionMessage);
+            }
+            _saveProgress!.Step = DocumentSaveStep.Document;
+            var prepared = PrepareDocumentSave();
+            if (prepared is null) return false;
+            var outcome = await Task.Run(() => WritePreparedDocumentSaveWithFallback(prepared)).ConfigureAwait(false);
+            var saved = false;
+            RunOnUiThread(() => saved = FinishSave(outcome));
+            return saved;
         }
         catch (Exception exception)
         {
-            DebugLog.WriteException($"Document save failed: {DocumentPath}", exception);
-            IsSaving = false;
-            _saveGate.Release();
+            DebugLog.WriteException($"Document save failed: {target.Path}", exception);
             throw;
-        }
-
-        SaveWriteOutcome? writeOutcome = null;
-        Exception? saveException = null;
-        try
-        {
-            writeOutcome = await Task.Run(() => WritePreparedDocumentSaveWithFallback(prepared)).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            saveException = exception;
         }
         finally
         {
-            _saveGate.Release();
-        }
-
-        RunOnUiThread(() =>
-        {
-            IsSaving = false;
-            if (saveException is null && writeOutcome is not null)
-            {
-                CompleteDocumentSave(ApplyRelocatedSave(writeOutcome).Prepared);
-            }
-        });
-
-        if (saveException is not null)
-        {
-            DebugLog.WriteException($"Document save failed: {prepared.Path}", saveException);
-            throw saveException;
+            // Keep the gate through relocation, save-point bookkeeping and busy-state notification.
+            // Otherwise an older completion can clear the next writer's indicator or its dirty flag.
+            try { RunOnUiThread(() => IsSaving = false); }
+            finally { _saveGate.Release(); }
         }
     }
 
-    private PreparedDocumentSave? PrepareDocumentSave()
+    private bool FinishSave(SaveWriteOutcome outcome)
+    {
+        var saved = outcome.Prepared;
+        var original = outcome.RelocatedFromPath ?? saved.Path;
+        if (!HasDocument || saved.DocumentVersion != _documentVersion ||
+            !string.Equals(original, DocumentPath, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return CompleteDocumentSave(ApplyRelocatedSave(outcome).Prepared);
+    }
+
+    private PreparedDocumentSave? PrepareDocumentSave(bool forCopy = false)
     {
         if (!HasDocument)
         {
             return null;
         }
 
+        if (IsVersionBusy) throw new InvalidOperationException("正在切换本机版本，请稍候再保存。");
         if (IsPdfEditing && !FlushEditDraft()) throw new InvalidDataException(RecognitionMessage);
         var documentPath = DocumentPath;
         FinalizeActiveInkGesture("save");
+        // A stroke drawn immediately after Save must not coalesce with ink
+        // already in the file. Close the pending batch at the save point.
+        FlushPendingHistoryMutation();
         DebugLog.Write($"Saving document: {documentPath}; kind={DocumentKind}");
 
         if (_isEmbeddedWhiteboardDocument)
@@ -6956,14 +6839,21 @@ public sealed partial class EditorViewModel : ObservableObject
                 ForPdfWrite(parentState),
                 DeleteWhiteboardRecovery: false,
                 RecordWhiteboardRecent: false,
-                RecentPdfDocument: null);
+                RecentPdfDocument: null,
+                Versions: _versions,
+                VersionPage: _embeddedWhiteboardSnapshot.CurrentPageNumber,
+                VersionPages: _embeddedWhiteboardSnapshot.ParentDocumentKind == DocumentKind.Pdf
+                    ? _currentDocument?.PageCount ?? 0 : 0);
         }
 
         if (IsWhiteboardDocument)
         {
             CaptureLiveWhiteboardViewport();
-            CompactWhiteboardWorldIfNeeded();
-            CancelWhiteboardRecoverySave();
+            if (!forCopy)
+            {
+                CompactWhiteboardWorldIfNeeded();
+                CancelWhiteboardRecoverySave();
+            }
             var whiteboard = BuildWhiteboardDocument();
             DebugLog.Write($"Whiteboard save begin: {DescribeWhiteboardDocument(whiteboard)}");
             return new PreparedDocumentSave(
@@ -6974,7 +6864,8 @@ public sealed partial class EditorViewModel : ObservableObject
                 null,
                 DeleteWhiteboardRecovery: true,
                 RecordWhiteboardRecent: true,
-                RecentPdfDocument: null);
+                RecentPdfDocument: null,
+                ContentRevision: _contentRevision);
         }
 
         return new PreparedDocumentSave(
@@ -6982,21 +6873,32 @@ public sealed partial class EditorViewModel : ObservableObject
             _documentVersion,
             _documentChangeVersion,
             null,
-            ForPdfWrite(BuildHandwritingDocumentState()),
+            ForPdfWrite(BuildHandwritingDocumentState()) with { PendingWrite = forCopy ? null : TakeSavePreparation() },
             DeleteWhiteboardRecovery: false,
             RecordWhiteboardRecent: false,
             RecentPdfDocument: _currentDocument,
-            Recognition: CaptureOcrForSave(),
-            ContentRevision: _contentRevision);
+            Recognition: forCopy ? null : CaptureOcrForSave(),
+            ContentRevision: _contentRevision,
+            Versions: _versions,
+            VersionPage: CurrentPageNumber,
+            VersionPages: TotalPages);
     }
 
     private void WritePreparedDocumentSave(PreparedDocumentSave prepared)
     {
         if (prepared.Whiteboard is { } whiteboard)
         {
-            _whiteboardDocumentService.Save(prepared.Path, whiteboard);
-            var verified = _whiteboardDocumentService.Load(prepared.Path);
-            EnsureWhiteboardSaveMatches(whiteboard, verified);
+            WhiteboardDocument verified;
+            if (_whiteboardDocumentService is WhiteboardDocumentService files)
+            {
+                verified = files.SaveVerified(prepared.Path, whiteboard, EnsureWhiteboardSaveMatches);
+            }
+            else
+            {
+                _whiteboardDocumentService.Save(prepared.Path, whiteboard);
+                verified = _whiteboardDocumentService.Load(prepared.Path);
+                EnsureWhiteboardSaveMatches(whiteboard, verified);
+            }
             if (prepared.DeleteWhiteboardRecovery)
             {
                 _whiteboardRecoveryService.Delete(prepared.Path);
@@ -7009,7 +6911,27 @@ public sealed partial class EditorViewModel : ObservableObject
         }
         else if (prepared.Handwriting is { } handwriting)
         {
+            var before = handwriting.FileRevision?.Current;
+            var versions = before != null && prepared.Versions is { } session && PathsEqual(session.Path, prepared.Path)
+                ? session : null;
+            if (versions is { Enabled: true, Journal: { } journal })
+                handwriting = handwriting with { VersionWrite = new(versions.Store, journal) };
+            handwriting = handwriting with { Progress = _saveProgress };
             _handwritingPersistenceService.SaveEditableState(prepared.Path, handwriting);
+            if (before != null && versions != null)
+            {
+                if (handwriting.VersionWrite != null && _saveProgress is { } active)
+                    active.Step = DocumentSaveStep.Versions;
+                try
+                {
+                    versions.Saved(before, handwriting.FileRevision!.Current, prepared.VersionPage, prepared.VersionPages,
+                        handwriting.VersionWrite);
+                }
+                finally
+                {
+                    if (_saveProgress != null) _saveProgress.Step = DocumentSaveStep.Document;
+                }
+            }
         }
 
     }
@@ -7018,7 +6940,8 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         using var recognition = prepared.Recognition;
         var outcome = WriteWithAccessRetry(prepared);
-        recognition?.Commit(outcome.Prepared.Path);
+        recognition?.Commit(outcome.Prepared.Path, outcome.Prepared.Versions is { Enabled:true } versions
+            ? versions.Journal : null);
         return outcome;
     }
 
@@ -7188,7 +7111,7 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
-    private void CompleteDocumentSave(PreparedDocumentSave prepared)
+    private bool CompleteDocumentSave(PreparedDocumentSave prepared)
     {
         if (prepared.RecordWhiteboardRecent && prepared.Whiteboard is not null)
         {
@@ -7200,8 +7123,8 @@ public sealed partial class EditorViewModel : ObservableObject
         }
 
         if (_documentVersion != prepared.DocumentVersion ||
-            !string.Equals(DocumentPath, prepared.Path, StringComparison.OrdinalIgnoreCase)) return;
-        if (prepared.ContentRevision is { } saved && IsPdfDocument)
+            !string.Equals(DocumentPath, prepared.Path, StringComparison.OrdinalIgnoreCase)) return false;
+        if (prepared.ContentRevision is { } saved && !_isEmbeddedWhiteboardDocument)
         {
             _savedContentRevision = saved;
             HasUnsavedChanges = _contentRevision != saved;
@@ -7220,6 +7143,10 @@ public sealed partial class EditorViewModel : ObservableObject
                 else if (RememberOcrResults || _openingOcr != null) ObserveSavedOcr(prepared.Recognition);
             }
         }
+
+        if (prepared.Handwriting != null && IsPdfDocument) ObserveSavedAgainList();
+        if (prepared.Handwriting != null) CompleteVersionSave(prepared);
+        return true;
     }
 
     public void SaveRecoverySnapshotNow()
@@ -7376,19 +7303,18 @@ public sealed partial class EditorViewModel : ObservableObject
                 {
                     var expectedPoint = expectedStroke.Points[pointIndex];
                     var actualPoint = actualStroke.Points[pointIndex];
-                    Require(
-                        SameDouble(expectedPoint.X, actualPoint.X) &&
-                        SameDouble(expectedPoint.Y, actualPoint.Y) &&
-                        SameDouble(expectedPoint.Pressure, actualPoint.Pressure) &&
-                        SameDouble(expectedPoint.TimestampMs, actualPoint.TimestampMs),
-                        $"{fieldPrefix}第 {pointIndex + 1} 个点");
+                    if (!SameDouble(expectedPoint.X, actualPoint.X) ||
+                        !SameDouble(expectedPoint.Y, actualPoint.Y) ||
+                        !SameDouble(expectedPoint.Pressure, actualPoint.Pressure) ||
+                        !SameDouble(expectedPoint.TimestampMs, actualPoint.TimestampMs))
+                        Require(false, $"{fieldPrefix}第 {pointIndex + 1} 个点");
                 }
             }
         }
 
         Require(SequenceEqual(expected.Content.Comments, actual.Content.Comments), "批注");
         Require(SequenceEqual(expected.Content.Shapes, actual.Content.Shapes), "图形");
-        Require(SequenceEqual(expected.Content.Images, actual.Content.Images), "ͼƬ");
+        Require(SequenceEqual(expected.Content.Images, actual.Content.Images), "图片");
         Require(SequenceEqual(expected.Resources, actual.Resources), "图片资源");
         Require(Equals(expected.Appearance, actual.Appearance), "外观");
         Require(Equals(expected.ExpansionRestrictions, actual.ExpansionRestrictions), "扩展限制");
@@ -7414,7 +7340,7 @@ public sealed partial class EditorViewModel : ObservableObject
         });
 
         var openVersion = ++_deferredOpenVersion;
-        _documentVersion++;
+        AdvanceDocumentVersion();
         try
         {
             if (IsWhiteboardPath(fullPath))
@@ -7468,6 +7394,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         var documentPath = DocumentPath;
         var state = ForPdfWrite(BuildHandwritingDocumentState());
+        var previous = _pdfRevision?.Current;
         try
         {
             _handwritingPersistenceService.MergeIntoPdf(documentPath, state);
@@ -7487,6 +7414,9 @@ public sealed partial class EditorViewModel : ObservableObject
             documentPath = relocatedPath;
         }
 
+        if (_versions is { } versions && PathsEqual(versions.Path, documentPath) &&
+            previous != null && _pdfRevision is { } revision)
+            versions.Saved(previous, revision.Current, CurrentPageNumber, TotalPages);
         OpenDocument(documentPath);
         ClearUnsavedChanges();
     }
@@ -7551,6 +7481,11 @@ public sealed partial class EditorViewModel : ObservableObject
 
     public bool TryCloseDocument(IUnsavedChangesPromptService promptService)
     {
+        if (IsPageOperationInProgress || IsVersionBusy)
+        {
+            Notice("请等待页面或版本操作完成后再关闭。");
+            return false;
+        }
         if (!HasDocument)
         {
             return true;
@@ -7573,6 +7508,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         if (!HasUnsavedChanges)
         {
+            if (IsPdfDocument && !ForgetMyDraftOnClose()) return false;
             if (IsWhiteboardDocument)
             {
                 try
@@ -7602,6 +7538,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         if (decision == UnsavedChangesDecision.DontSave)
         {
+            if (IsPdfDocument && !ForgetMyDraftOnClose()) return false;
             if (IsWhiteboardDocument)
             {
                 try
@@ -7708,28 +7645,13 @@ public sealed partial class EditorViewModel : ObservableObject
         var pages = pageNumbers
             .Select(pageNumber =>
             {
-                var strokes = _pageInkStrokes.TryGetValue(pageNumber, out var pageStrokes)
-                    ? ConvertStrokeCollection(pageStrokes, pageNumber)
-                    : Array.Empty<HandwritingStroke>();
-
+                _pageInkStrokes.TryGetValue(pageNumber, out var pageStrokes);
                 var (layoutWidth, layoutHeight) = TryGetDocumentPageLayoutMetrics(pageNumber, out var documentLayoutWidth, out var documentLayoutHeight)
                     ? (documentLayoutWidth, documentLayoutHeight)
                     : TryGetPageLayoutMetrics(pageNumber, out var cachedLayoutWidth, out var cachedLayoutHeight)
                         ? (cachedLayoutWidth, cachedLayoutHeight)
                         : (0d, 0d);
-                var serializedInk = _pageInkStrokes.TryGetValue(pageNumber, out var rawPageStrokes)
-                    ? HandwritingInkCodec.Encode(rawPageStrokes)
-                    : null;
-                var serializedStrokeCount = rawPageStrokes?.Count ?? 0;
-                var serializedPointCount = rawPageStrokes?.Sum(stroke => stroke.StylusPoints.Count) ?? 0;
-                return new HandwritingPageState(
-                    pageNumber,
-                    strokes,
-                    layoutWidth,
-                    layoutHeight,
-                    serializedInk,
-                    serializedStrokeCount,
-                    serializedPointCount);
+                return InkSnapshotCache.Capture(pageStrokes, pageNumber, layoutWidth, layoutHeight);
             })
             .ToArray();
 
@@ -7804,8 +7726,34 @@ public sealed partial class EditorViewModel : ObservableObject
             comment.MarkerCornerRadius,
             comment.MarkerPadding,
             comment.BoundaryRadius);
-    private static IReadOnlyList<HandwritingStroke> ConvertStrokeCollection(StrokeCollection strokes, int pageNumber)
-        => HandwritingStrokeCollectionConverter.Convert(strokes, pageNumber);
+
+    // Switching tools does not change the palette. Leave the other WPF item
+    // containers (and their icon templates) in place instead of clearing the bar.
+    private void UpdateToolbarSelection()
+    {
+        var selected = DisplayedTool;
+        var settings = ToolbarEntries.FirstOrDefault(item => item.IsSettingsButton);
+        if (settings is null || !ToolbarEntries.Any(item => !item.IsSettingsButton && item.Tool == selected))
+        {
+            RebuildToolbarEntries();
+            return;
+        }
+        if (settings.Tool == selected) return;
+        ToolbarEntries.Remove(settings);
+        int target = 0;
+        for (var i = 0; i < ToolbarEntries.Count; i++)
+        {
+            var item = ToolbarEntries[i];
+            var active = item.Tool == selected;
+            if (active) target = i;
+            if (item.IsSelected != active)
+                ToolbarEntries[i] = item with { IsSelected = active };
+        }
+        ToolbarEntries.Insert(target + 1, new EditorToolbarEntryViewModel(selected, true, false)
+        {
+            ToolIconBrush = ToolbarEntries[target].ToolIconBrush
+        });
+    }
 
     private void RebuildToolbarEntries()
     {
@@ -7846,11 +7794,18 @@ public sealed partial class EditorViewModel : ObservableObject
         _toolSettings[EditorToolKind.Comment] = new EditorToolSettingsViewModel(EditorToolKind.Comment, Color.FromRgb(37, 99, 235), 2.5, 1.0, true);
         foreach (var settings in _toolSettings.Values)
         {
-            settings.PropertyChanged += (_, _) =>
+            settings.PropertyChanged += (_, change) =>
             {
                 if (ReferenceEquals(settings, ActiveToolSettings) || settings.Tool == SelectedTool)
                 {
                     ApplyCurrentToolSettingsToWorkspace();
+                }
+                if (change.PropertyName == nameof(EditorToolSettingsViewModel.Thickness))
+                {
+                    // Changing width doesn't change either toolbar icon's colour.
+                    if (!_loadingToolSettings) _thicknessChanged = true;
+                    SaveToolSettings(queueWrite: RemotePenMode.Enabled);
+                    return;
                 }
                 if (settings.Tool == EditorToolKind.Pen)
                 {
@@ -7877,8 +7832,46 @@ public sealed partial class EditorViewModel : ObservableObject
         ActiveToolSettings = ResolveToolSettings(SelectedTool);
     }
 
-    private void SaveToolSettings()
+    // Already-open tabs can otherwise overwrite newer slots with their old
+    // snapshot on the next unrelated tool change. Keep tab-local tools intact.
+    internal void ShareThicknessPresets(IEnumerable<EditorViewModel> editors)
     {
+        if (!_thicknessChanged || _toolSettingsStore is not ToolSettingsStore local) return;
+        _thicknessChanged = false;
+        var widths = _toolSettings.Values.Where(s => s.HasThickness)
+            .ToDictionary(s => s.Tool.ToString(), s => new ToolSettingsEntry
+            {
+                Thickness = s.Thickness, ActiveThicknessPreset = s.ActiveThicknessPreset,
+                ThicknessPresets = s.ThicknessPresets.Select(p => p.Value).ToArray()
+            });
+        foreach (var editor in editors)
+            if (editor != this && editor._toolSettingsStore is ToolSettingsStore other && local.SharesProfileWith(other))
+                editor.ImportThicknessPresets(widths);
+    }
+
+    internal void ImportThicknessPresets(IReadOnlyDictionary<string, ToolSettingsEntry> widths)
+    {
+        _loadingToolSettings = true;
+        try
+        {
+            foreach (var settings in _toolSettings.Values)
+            {
+                if (!settings.HasThickness || !widths.TryGetValue(settings.Tool.ToString(), out var entry) ||
+                    entry?.ThicknessPresets is not { Length: 4 } values || entry.ActiveThicknessPreset is not (>= 0 and < 4) ||
+                    values.Any(v => v is < 0.5 or > 24 || !double.IsFinite(v))) continue;
+                var index = entry.ActiveThicknessPreset.Value;
+                settings.RestoreThickness(values[index], values, index);
+            }
+        }
+        finally { _loadingToolSettings = false; }
+    }
+
+    private void SaveToolSettings()
+        => SaveToolSettings(queueWrite: false);
+
+    private void SaveToolSettings(bool queueWrite)
+    {
+        if (_loadingToolSettings) return;
         try
         {
             var snapshot = new ToolSettingsSnapshot
@@ -7896,6 +7889,8 @@ public sealed partial class EditorViewModel : ObservableObject
                     Green = settings.Green,
                     Blue = settings.Blue,
                     Thickness = settings.Thickness,
+                    ThicknessPresets = settings.HasThickness ? settings.ThicknessPresets.Select(p => p.Value).ToArray() : null,
+                    ActiveThicknessPreset = settings.HasThickness ? settings.ActiveThicknessPreset : null,
                     Opacity = settings.Opacity,
                     SmoothLines = settings.SmoothLines,
                     PenTipHighlightEnabled = settings.PenTipHighlightEnabled,
@@ -7941,7 +7936,10 @@ public sealed partial class EditorViewModel : ObservableObject
             snapshot.PenSqueezeShortcut = PenSettings.SqueezeShortcutText;
             snapshot.CommentPresets = CommentPresets.ToList();
 
-            _toolSettingsStore.Save(snapshot);
+            if (queueWrite && _toolSettingsStore is ToolSettingsStore local)
+                local.Save(snapshot, queueWrite: true);
+            else
+                _toolSettingsStore.Save(snapshot);
         }
         catch (Exception exception)
         {
@@ -7989,7 +7987,7 @@ public sealed partial class EditorViewModel : ObservableObject
                 settings.Red = entry.Red;
                 settings.Green = entry.Green;
                 settings.Blue = entry.Blue;
-                settings.Thickness = entry.Thickness;
+                settings.RestoreThickness(entry.Thickness, entry.ThicknessPresets, entry.ActiveThicknessPreset);
                 settings.Opacity = entry.Opacity;
                 settings.SmoothLines = entry.SmoothLines;
                 settings.PenTipHighlightEnabled = entry.PenTipHighlightEnabled;
@@ -8303,17 +8301,25 @@ public sealed partial class EditorViewModel : ObservableObject
     }
 
     private void ApplyDocument(PdfDocumentInfo document, bool skipEditableStateLoad = false,
-        bool skipThumbnailRefresh = false, HandwritingDocumentState? editableState = null)
+        bool skipThumbnailRefresh = false, HandwritingDocumentState? editableState = null,
+        PdfFileRevision? localDisk = null, int startPage = 1)
     {
-        _documentVersion++;
+        AdvanceDocumentVersion();
         CancelContinuousScaleRefreshDebounce();
         CancelContinuousPagesRefresh();
         CancelCurrentPageRefresh();
         CancelThumbnailRefresh();
         ClearPageImageCache();
         if (_textSelectionService is PdfTextSelectionService previous) previous.Invalidate(_currentDocument?.EngineDocument);
+        // The shell reuses its first editor after the last tab was closed.
+        // A close decision belongs to the old tab only. Inheriting it would
+        // reject an immediate Ctrl+Z on the newly reopened PDF.
+        _closePersistenceCompleted = false;
+        _discardWhiteboardRecoveryOnClose = false;
+        CopiedPageNumber = 0;
         _currentDocument = document;
-        _pdfRevision = document.EngineDocument is { } source ? new(source.Content) : null;
+        _pdfRevision = localDisk ?? (document.EngineDocument is { } source ? new(source.Content,
+            source.CheckedWriteRestrictions && !source.IsWriteProtected ? source.PageCount : 0) : null);
         DocumentKind = DocumentKind.Pdf;
         _pageInkStrokes.Clear();
         _pageCommentAnnotations.Clear();
@@ -8338,8 +8344,7 @@ public sealed partial class EditorViewModel : ObservableObject
         IsInitializingDocument = false;
         DocumentLoadErrorMessage = string.Empty;
         ClearSelectedTextStateForCurrentPage();
-        CurrentPageLayoutWidth = 0;
-        CurrentPageLayoutHeight = 0;
+        SetCurrentPageSize(0, 0);
         CurrentPageImage = null;
         CurrentPageRenderErrorMessage = string.Empty;
         TotalPages = document.PageCount;
@@ -8355,9 +8360,13 @@ public sealed partial class EditorViewModel : ObservableObject
             try
             {
                 ApplyEditableState(editableState);
+                if (localDisk == null && _pdfRevision is not null && document.EngineDocument?.IsWriteProtected == false &&
+                    _handwritingPersistenceService is PdfHandwritingPersistenceService)
+                    PdfHandwritingPersistenceService.RecordOpened(_pdfRevision, editableState);
             }
             catch (Exception exception)
             {
+                if (localDisk != null) throw;
                 DebugLog.WriteException("Editable state restore failed", exception);
             }
         }
@@ -8382,15 +8391,20 @@ public sealed partial class EditorViewModel : ObservableObject
         {
             ContinuousPages.Clear();
         }
-        SelectPage(1);
+        SelectPage(Math.Clamp(startPage, 1, Math.Max(1, document.PageCount)));
         if (!skipThumbnailRefresh)
         {
             StartThumbnailRefresh(document);
         }
         ClearUnsavedChanges();
         ResetEditorHistory();
-        _recentDocumentsService.RecordOpened(document);
-        BeginOcrRestore();
+        if (localDisk == null)
+        {
+            _recentDocumentsService.RecordOpened(document);
+            BeginOcrRestore();
+            TrackAgainRevision();
+            BeginLocalVersions();
+        }
         RaiseWorkspaceStatePropertiesChanged();
     }
 
@@ -8433,7 +8447,7 @@ public sealed partial class EditorViewModel : ObservableObject
             DebugLog.Write($"Restored whiteboard recovery snapshot: {sourcePath}");
         }
 
-        _documentVersion++;
+        AdvanceDocumentVersion();
         _deferredOpenVersion++;
         CancelThumbnailRefresh();
         CancelCurrentPageRefresh();
@@ -8481,8 +8495,7 @@ public sealed partial class EditorViewModel : ObservableObject
         _whiteboardExpansionRestrictions = document.ExpansionRestrictions ?? WhiteboardExpansionRestrictions.None;
         PageFitScale = 1;
         PageZoom = 1;
-        CurrentPageLayoutWidth = _whiteboardCanvasWidth;
-        CurrentPageLayoutHeight = _whiteboardCanvasHeight;
+        SetCurrentPageSize(_whiteboardCanvasWidth, _whiteboardCanvasHeight);
         CurrentPageHasNativeText = false;
 
         RestoreWhiteboardResources(document.Resources);
@@ -8632,8 +8645,7 @@ public sealed partial class EditorViewModel : ObservableObject
         IsSampleDocument = false;
         TotalPages = 0;
         CurrentPageNumber = 0;
-        CurrentPageLayoutWidth = 0;
-        CurrentPageLayoutHeight = 0;
+        SetCurrentPageSize(0, 0);
         CurrentPageHasNativeText = false;
         Thumbnails.Clear();
         ContinuousPages.Clear();
@@ -8863,6 +8875,7 @@ public sealed partial class EditorViewModel : ObservableObject
             (pageState.SerializedInkPointCount <= 0 ||
              serializedStrokes.Sum(stroke => stroke.StylusPoints.Count) == pageState.SerializedInkPointCount))
         {
+            InkSnapshotCache.BindRestored(serializedStrokes, pageState);
             return serializedStrokes;
         }
 
@@ -8988,15 +9001,10 @@ public sealed partial class EditorViewModel : ObservableObject
 
     private void SelectThumbnail(object? parameter)
     {
-        switch (parameter)
-        {
-            case ThumbnailItem thumbnail:
-                SelectPage(thumbnail.PageNumber);
-                break;
-            case int pageNumber:
-                SelectPage(pageNumber);
-                break;
-        }
+        var page = parameter switch { ThumbnailItem thumbnail => thumbnail.PageNumber, int n => n, _ => 0 };
+        if (page < 1 || page > TotalPages) return;
+        if (page != CurrentPageNumber) ReadingJumpStarting?.Invoke(this, EventArgs.Empty);
+        SelectPage(page);
     }
 
     private void GoToPreviousPage()
@@ -9470,7 +9478,7 @@ public sealed partial class EditorViewModel : ObservableObject
                     versionAtStart == _currentPageRenderVersion &&
                     pageNumber == CurrentPageNumber)
                 {
-                    CachePageImage(pageNumber, scale, pageImage);
+                    _pageImageCache.Store(CreatePageImageCacheKey(pageNumber, scale), pageImage);
                     _currentPageImageRenderScale = scale;
                     CurrentPageImage = pageImage;
                     UpdateContinuousPageImage(pageNumber, pageImage, scale);
@@ -9562,6 +9570,7 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         CancelContinuousPagesRefresh();
         _continuousViewport = default;
+        _renderedContinuousPages.Clear();
         var pages = new List<ContinuousPageItemViewModel>(document.PageCount);
         for (var pageNumber = 1; pageNumber <= document.PageCount; pageNumber++)
         {
@@ -9616,6 +9625,8 @@ public sealed partial class EditorViewModel : ObservableObject
     {
         if (pageNumber < 1 || pageNumber > ContinuousPages.Count) return;
         var item = ContinuousPages[pageNumber - 1];
+        if (pageImage is null) _renderedContinuousPages.Remove(pageNumber);
+        else _renderedContinuousPages.Add(pageNumber);
         item.PageImage = pageImage;
         item.RenderedScale = pageImage is null ? null : renderScale;
         if (_pageLayoutMetrics.TryGetValue(pageNumber, out var layout))
@@ -9716,8 +9727,7 @@ public sealed partial class EditorViewModel : ObservableObject
         if (!IsContinuousPageMode || first < 1 || last < first || last > ContinuousPages.Count ||
             _continuousViewport == (first, last)) return;
         _continuousViewport = (first, last);
-        if (CurrentPageNumber >= first && CurrentPageNumber <= last &&
-            (first < CurrentPageNumber - ContinuousPageBuffer || last > CurrentPageNumber + ContinuousPageBuffer))
+        if (CurrentPageNumber >= first && CurrentPageNumber <= last)
         {
             RefreshContinuousPagesAroundCurrent();
         }
@@ -9731,13 +9741,8 @@ public sealed partial class EditorViewModel : ObservableObject
 
         double scale = GetPageRenderScale();
         var center = CurrentPageNumber;
-        var first = Math.Max(1, center - ContinuousPageBuffer);
-        var last = Math.Min(ContinuousPages.Count, center + ContinuousPageBuffer);
-        if (center >= _continuousViewport.First && center <= _continuousViewport.Last)
-        {
-            first = Math.Min(first, _continuousViewport.First);
-            last = Math.Max(last, _continuousViewport.Last);
-        }
+        var (first, last) = center >= _continuousViewport.First && center <= _continuousViewport.Last
+            ? _continuousViewport : (center, center);
         var target = (center, CreatePageImageCacheKey(center, scale).ScaleBucket, first, last);
         if (!forceRender && _continuousRenderTarget == target && !_continuousPagesRenderTask.IsCompleted) return;
 
@@ -9756,15 +9761,15 @@ public sealed partial class EditorViewModel : ObservableObject
                           !ReferenceEquals(document, _currentDocument) || !IsContinuousPageMode;
         try
         {
-            ReleaseDistantContinuousPageImages(first, last);
-            // The dedicated current-page request already updates both views. A
-            // jump should start its neighbour immediately, not render the centre twice.
-            int radius = Math.Max(centerPage - first, last - centerPage);
-            for (int step = 0; step <= radius * 2; step++)
+            var pages = PagePreviewPlan.Schedule(centerPage, first, last, ContinuousPages.Count, number =>
+            {
+                var item = ContinuousPages[number - 1];
+                return PagePreviewPlan.For(item.LayoutWidth, item.LayoutHeight, scale).Bytes;
+            });
+            ReleaseDistantContinuousPageImages(pages);
+            foreach (var pageNumber in pages)
             {
                 if (IsStale()) return;
-                int pageNumber = centerPage + (step % 2 == 0 ? -step / 2 : (step + 1) / 2);
-                if (pageNumber < first || pageNumber > last) continue;
                 if (pageNumber == centerPage && IsCurrentPageRendering) continue;
 
                 var item = ContinuousPages[pageNumber - 1];
@@ -9774,9 +9779,19 @@ public sealed partial class EditorViewModel : ObservableObject
                 {
                     // Resume on the dispatcher that owns ContinuousPages. Never
                     // enumerate a live WPF collection on a PDF renderer thread.
-                    image = await _pageImageService.RenderPageAsync(document, pageNumber, scale, token);
+                    try
+                    {
+                        image = await _pageImageService.RenderPageAsync(document, pageNumber, scale, token);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+                    {
+                        // A damaged neighbour must not leave the remaining visible pages blank.
+                        if (IsStale()) return;
+                        DebugLog.WriteException($"PDF preview failed on page {pageNumber}", error);
+                        continue;
+                    }
                     if (IsStale()) return;
-                    CachePageImage(pageNumber, scale, image);
+                    _pageImageCache.Store(CreatePageImageCacheKey(pageNumber, scale), image);
                 }
 
                 UpdateContinuousPageImage(pageNumber, image, scale);
@@ -9791,86 +9806,59 @@ public sealed partial class EditorViewModel : ObservableObject
         }
     }
 
-    private void ReleaseDistantContinuousPageImages(int first, int last)
+    private void ReleaseDistantContinuousPageImages(int[] scheduled)
     {
-        // Keep two more rows to avoid flashing when a pan reverses direction.
-        foreach (var page in ContinuousPages)
+        // Iterate only rows with a bitmap. The LRU is the sole owner of distant previews.
+        var keep = scheduled.ToHashSet();
+        foreach (var number in _renderedContinuousPages.ToArray())
         {
-            if (page.PageImage is not null && (page.PageNumber < first - 2 || page.PageNumber > last + 2))
-            {
-                page.PageImage = null;
-                page.RenderedScale = null;
-            }
+            if (keep.Contains(number)) continue;
+            _renderedContinuousPages.Remove(number);
+            if (number > ContinuousPages.Count) continue;
+            var page = ContinuousPages[number - 1];
+            page.PageImage = null;
+            page.RenderedScale = null;
         }
     }
 
-    private static bool HasCurrentResolution(ContinuousPageItemViewModel item, int pageNumber, double renderScale)
+    private bool HasCurrentResolution(ContinuousPageItemViewModel item, int pageNumber, double renderScale)
         => item.PageImage is not null
            && item.RenderedScale is double renderedScale
            && CreatePageImageCacheKey(pageNumber, renderedScale).ScaleBucket
                == CreatePageImageCacheKey(pageNumber, renderScale).ScaleBucket;
 
-    private static (int PageNumber, int ScaleBucket) CreatePageImageCacheKey(int pageNumber, double scale)
-        => (pageNumber, (int)Math.Round(Math.Log(Math.Max(0.25, scale), 1.15), MidpointRounding.AwayFromZero));
+    private (int PageNumber, int ScaleBucket) CreatePageImageCacheKey(int pageNumber, double scale)
+    {
+        // The engine clamps high zoom to 240 DPI. Do not accumulate identical large bitmaps.
+        if (_pageImageService is PdfPageImageService && _currentDocument?.EngineDocument is not null)
+            return (pageNumber, PagePreviewPlan.RenderDpi(scale));
+        return (pageNumber, (int)Math.Round(Math.Log(Math.Max(0.25, scale), 1.15), MidpointRounding.AwayFromZero));
+    }
 
     private bool TryGetCachedPageImage(int pageNumber, double scale, out ImageSource image)
     {
-        var key = CreatePageImageCacheKey(pageNumber, scale);
-        lock (_pageImageCacheLock)
+        if (_pageImageCache.TryGet(CreatePageImageCacheKey(pageNumber, scale), out image)) return true;
+        if (IsContinuousPageMode && pageNumber >= 1 && pageNumber <= ContinuousPages.Count &&
+            ContinuousPages[pageNumber - 1] is { PageImage: { } visible } item &&
+            HasCurrentResolution(item, pageNumber, scale))
         {
-            if (!_pageImageCache.TryGetValue(key, out image!))
-            {
-                return false;
-            }
-
-            if (_pageImageCacheNodes.TryGetValue(key, out var node))
-            {
-                _pageImageCacheRecency.Remove(node);
-                _pageImageCacheRecency.AddFirst(node);
-            }
+            image = visible;
             return true;
         }
-    }
-
-    private void CachePageImage(int pageNumber, double scale, ImageSource image)
-    {
-        var key = CreatePageImageCacheKey(pageNumber, scale);
-        lock (_pageImageCacheLock)
-        {
-            if (_pageImageCacheNodes.Remove(key, out var existingNode))
-            {
-                _pageImageCacheRecency.Remove(existingNode);
-            }
-
-            _pageImageCache[key] = image;
-            var node = _pageImageCacheRecency.AddFirst(key);
-            _pageImageCacheNodes[key] = node;
-
-            while (_pageImageCache.Count > MaxCachedPageImages && _pageImageCacheRecency.Last is { } last)
-            {
-                _pageImageCacheRecency.RemoveLast();
-                _pageImageCacheNodes.Remove(last.Value);
-                _pageImageCache.Remove(last.Value);
-            }
-        }
+        return false;
     }
 
     private void ClearPageImageCache()
     {
-        lock (_pageImageCacheLock)
-        {
-            _pageImageCache.Clear();
-            _pageImageCacheNodes.Clear();
-            _pageImageCacheRecency.Clear();
-        }
+        _pageImageCache.Clear();
+        _renderedContinuousPages.Clear();
     }
 
     private bool ApplyPageLayoutMetrics(int pageNumber)
     {
         if (TryGetPageLayoutMetrics(pageNumber, out var layoutWidth, out var layoutHeight))
         {
-            CurrentPageLayoutWidth = layoutWidth;
-            CurrentPageLayoutHeight = layoutHeight;
+            SetCurrentPageSize(layoutWidth, layoutHeight);
             ApplyPageNativeTextState(pageNumber);
             return true;
         }
@@ -9895,8 +9883,7 @@ public sealed partial class EditorViewModel : ObservableObject
 
         if (pageNumber == CurrentPageNumber)
         {
-            CurrentPageLayoutWidth = layoutWidth;
-            CurrentPageLayoutHeight = layoutHeight;
+            SetCurrentPageSize(layoutWidth, layoutHeight);
         }
     }
 

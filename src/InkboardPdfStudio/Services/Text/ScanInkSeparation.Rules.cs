@@ -134,13 +134,13 @@ internal static partial class ScanInkSeparation
     }
 
     private static bool TryUnderline(Color[] data, byte[] mask, byte[] contrast, int w, int h,
-        int x0, int x1, int y0, int y1, double em, Color ink, out int bottom)
+        int x0, int x1, int y0, int y1, double em, Color ink, out int top, out int bottom)
     {
         // Treat a ruling as typography only when both endpoints coincide
         // with the word, it is attached to its baseline, and the solid ink
         // matches. A page separator running beyond the text stays on paper.
         bottom = 0;
-        int top = -1;
+        top = -1;
         var spans = new List<(int Start, int End)>();
         for (int y = Math.Max(y0 + 1, (int)(y1 - em * .12)); y < Math.Min(h - 1, y1 + em * .15); y++)
         {

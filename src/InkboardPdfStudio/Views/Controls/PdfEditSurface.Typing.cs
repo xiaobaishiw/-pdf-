@@ -26,6 +26,7 @@ public sealed partial class PdfEditSurface
         DataObject.RemovePastingHandler(_input, PlainPaste);
         Children.Remove(_input);
         _input = null;
+        _spacing = null;
     }
 
     private static FlowDocument MakeDocument(PdfTextBox draft)
@@ -36,7 +37,13 @@ public sealed partial class PdfEditSurface
             FontFamily = new FontFamily(draft.Style.Family),
             FontSize = draft.Style.Size,
             Foreground = new SolidColorBrush(draft.Style.Foreground),
-            TextAlignment = TextAlignment.Left,
+            TextAlignment = draft.ParagraphStyle.Alignment switch
+            {
+                PdfParagraphAlignment.Center => TextAlignment.Center,
+                PdfParagraphAlignment.Right => TextAlignment.Right,
+                PdfParagraphAlignment.Justify => TextAlignment.Justify,
+                _ => TextAlignment.Left
+            },
             IsHyphenationEnabled = false
         };
         // Keep the source baseline pitch when it exceeds the font's natural
@@ -49,7 +56,13 @@ public sealed partial class PdfEditSurface
         var offset = 0;
         foreach (var line in draft.Text.Split('\n'))
         {
-            var paragraph = new Paragraph { Margin = new Thickness(0), Padding = new Thickness(0) };
+            var options = draft.ParagraphStyle;
+            var paragraph = new Paragraph
+            {
+                Margin = new Thickness(0),
+                Padding = new Thickness(0,options.Before,0,options.After),
+                TextIndent = Math.Min(999999,options.FirstLineEm * draft.Style.Size / draft.WidthScale)
+            };
             document.Blocks.Add(paragraph);
             var limit = offset + line.Length;
             do
@@ -65,7 +78,7 @@ public sealed partial class PdfEditSurface
                     FontStyle = style.Italic ? FontStyles.Italic : FontStyles.Normal,
                     Foreground = new SolidColorBrush(style.Foreground),
                     Background = new SolidColorBrush(style.Background),
-                    TextDecorations = style.Underline ? TextDecorations.Underline : null
+                    TextDecorations = Decorations(style)
                 };
                 paragraph.Inlines.Add(run);
                 offset = stop;
@@ -74,6 +87,8 @@ public sealed partial class PdfEditSurface
         }
         return document;
     }
+
+    internal void ReturnToText() => _input?.Focus();
 
     private void RestoreDraftText(object? sender, EventArgs args)
     {
@@ -192,21 +207,25 @@ public sealed partial class PdfEditSurface
     private void PositionEditor()
     {
         if (_input is null || _editor is not { BoxDraft: { } box } || Space is not { } page || ActualWidth < 1 || ActualHeight < 1) return;
-        var bounds = page.ToView(box.Bounds, RenderSize);
         var sx = ActualWidth / page.Size.Width;
         var sy = ActualHeight / page.Size.Height;
         // WPF reserves a caret gutter on both sides, even when Padding is zero.
         // Keep that gutter outside the actual line width. The preview grows with the text.
-        SetLeft(_input, bounds.Left - 4 * sx * box.WidthScale);
         var em = box.Style.Size;
         var baseline = box.FirstBaseline is { } source && source >= em * .55 && source <= em * 1.18 ? source : em * .91;
         var baselineOffset = baseline - new FontFamily(box.Style.Family).Baseline * em;
-        SetTop(_input, bounds.Top + baselineOffset * sy);
-        _input.Width = Math.Max(10, box.Width / box.WidthScale + 12);
-        _input.MaxHeight = Math.Max(1, page.Size.Height - box.Y);
+        var horizontal = box.WidthScale * InputSpacing(box, _input);
+        var anchor = page.ToView(box.PagePoint(new(-4 * horizontal, baselineOffset)), RenderSize);
+        SetLeft(_input, anchor.X);
+        SetTop(_input, anchor.Y);
+        _input.Width = Math.Max(10, box.Width / horizontal + 12);
+        _input.MaxHeight = box.Rotation == 0 ? Math.Max(1, page.Size.Height - box.Y) : page.Size.Width + page.Size.Height;
         _input.MinHeight = Math.Min(_input.MaxHeight, Math.Max(box.Style.Size * 1.24, box.Height));
         _input.Height = double.NaN;
-        _input.LayoutTransform = new ScaleTransform(sx * box.WidthScale, sy);
+        _input.LayoutTransform = new ScaleTransform(sx * horizontal, sy);
+        var axes = box.Axes;
+        _input.RenderTransform = box.Rotation == 0 ? Transform.Identity :
+            new MatrixTransform(axes.C, axes.S * sy / sx, -axes.S * sx / sy, axes.C, 0, 0);
     }
 
     // Replacing an entire styled run in WPF can inherit the preceding run,
@@ -221,24 +240,24 @@ public sealed partial class PdfEditSurface
     private bool ReplaceStyledRun(string value)
     {
         if (_formatting || _input is not { IsReadOnly: false } input || input.Selection.IsEmpty ||
-            _editor?.BoxDraft is not { Formatting.Count: > 0 } box || value.Length == 0 ||
-            value.Contains('\n') || value.Contains('\r')) return false;
-        var selected = input.Selection.Text;
-        if (selected.Length == 0 || selected.Contains('\n') || selected.Contains('\r')) return false;
+            _editor?.BoxDraft is not { } box || value.Length == 0) return false;
+        var selected = input.Selection.Text.ReplaceLineEndings("\n");
+        if (selected.Length == 0) return false;
+        value = value.ReplaceLineEndings("\n");
+        if (box.Formatting.Count == 0 && !selected.Contains('\n') && !value.Contains('\n')) return false;
         var start = new TextRange(input.Document.ContentStart, input.Selection.Start).Text.ReplaceLineEndings("\n").Length;
         if (start + selected.Length > box.Text.Length ||
             !box.Text.AsSpan(start, selected.Length).SequenceEqual(selected)) return false;
+        // A replacement spanning several formatted runs/paragraphs inherits
+        // its first selected glyph. Leave both unselected ends untouched.
         var style = box.StyleAt(start);
-        if (box.Formatting.Any(r => r.Start > start && r.Start < start + selected.Length ||
-                                   r.Start + r.Length > start && r.Start + r.Length < start + selected.Length))
-            return false;
 
         _formatting = true;
         try
         {
             using (input.DeclareChangeBlock())
             {
-                input.Selection.Text = value;
+                input.Selection.Text = value.ReplaceLineEndings("\r\n");
                 var range = new TextRange(AtOffset(input.Document, start, true), AtOffset(input.Document, start + value.Length));
                 range.ApplyPropertyValue(TextElement.FontFamilyProperty, new FontFamily(style.Family));
                 range.ApplyPropertyValue(TextElement.FontSizeProperty, style.Size);
@@ -247,7 +266,7 @@ public sealed partial class PdfEditSurface
                 range.ApplyPropertyValue(TextElement.ForegroundProperty, new SolidColorBrush(style.Foreground));
                 range.ApplyPropertyValue(TextElement.BackgroundProperty, new SolidColorBrush(style.Background));
                 range.ApplyPropertyValue(Inline.TextDecorationsProperty,
-                    style.Underline ? TextDecorations.Underline : new TextDecorationCollection());
+                    Decorations(style));
                 input.CaretPosition = range.End.GetInsertionPosition(LogicalDirection.Backward);
             }
         }
@@ -292,7 +311,8 @@ public sealed partial class PdfEditSurface
         return new(element.FontFamily.Source, element.FontSize, element.FontWeight.ToOpenTypeWeight() >= 600,
             element.FontStyle != FontStyles.Normal, (element.Foreground as SolidColorBrush)?.Color ?? basis.Foreground,
             (element.Background as SolidColorBrush)?.Color ?? Colors.Transparent,
-            decorations?.Any(t => t.Location == TextDecorationLocation.Underline) == true);
+            decorations?.Any(t => t.Location == TextDecorationLocation.Underline) == true,
+            decorations?.Any(t => t.Location == TextDecorationLocation.Strikethrough) == true);
     }
 
     private void TextChanged(object sender, TextChangedEventArgs e)
@@ -361,8 +381,43 @@ public sealed partial class PdfEditSurface
         {
             case Key.B: Format(TextElement.FontWeightProperty, CaretStyle.Bold ? FontWeights.Normal : FontWeights.Bold); break;
             case Key.I: Format(TextElement.FontStyleProperty, CaretStyle.Italic ? FontStyles.Normal : FontStyles.Italic); break;
-            case Key.U: Format(Inline.TextDecorationsProperty, CaretStyle.Underline ? new TextDecorationCollection() : TextDecorations.Underline); break;
+            case Key.U: Format(Inline.TextDecorationsProperty, Decorations(CaretStyle with {Underline=!CaretStyle.Underline})); break;
+            case Key.D: Format(Inline.TextDecorationsProperty, Decorations(CaretStyle with {Strike=!CaretStyle.Strike})); break;
         }
+    }
+
+    private static TextDecorationCollection Decorations(PdfTextStyle style)
+    {
+        var output=new TextDecorationCollection();
+        if(style.Underline)foreach(var line in TextDecorations.Underline)output.Add(line);
+        if(style.Strike)foreach(var line in TextDecorations.Strikethrough)output.Add(line);
+        output.Freeze();
+        return output;
+    }
+
+    internal void PaintFormat(PdfTextStyle? style)
+    {
+        if (_input is not { } input || _editor is not {BoxDraft:{ } box, IsApplyingEdit:false})return;
+        var basis=_editor.EditTarget?.TextBox?.Style??box.Style;
+        style ??= basis with { Bold=false, Italic=false, Underline=false, Strike=false,
+            Background=Colors.Transparent };
+        _formatting=true;
+        try
+        {
+            using var change=input.DeclareChangeBlock();
+            TextRange selection=input.Selection.IsEmpty && box.Text.Length>0
+                ? new TextRange(input.Document.ContentStart,input.Document.ContentEnd) : input.Selection;
+            selection.ApplyPropertyValue(TextElement.FontFamilyProperty,new FontFamily(style.Family));
+            selection.ApplyPropertyValue(TextElement.FontSizeProperty,style.Size);
+            selection.ApplyPropertyValue(TextElement.FontWeightProperty,style.Bold?FontWeights.Bold:FontWeights.Normal);
+            selection.ApplyPropertyValue(TextElement.FontStyleProperty,style.Italic?FontStyles.Italic:FontStyles.Normal);
+            selection.ApplyPropertyValue(TextElement.ForegroundProperty,new SolidColorBrush(style.Foreground));
+            selection.ApplyPropertyValue(TextElement.BackgroundProperty,new SolidColorBrush(style.Background));
+            selection.ApplyPropertyValue(Inline.TextDecorationsProperty,Decorations(style));
+            input.Focus();
+        }
+        finally { _formatting=false; }
+        SyncInput();
     }
 
     public void Format(DependencyProperty property, object value)

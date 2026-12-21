@@ -129,7 +129,23 @@ public static class EditorViewModelTests
 
     private static void PenButtonBindings_ShouldDriveTheEditorActionLookup()
     {
-        var viewModel = CreateViewModel();
+        // This case intentionally disables a side button. Give it its own file
+        // so a later overlay test starts with its own default bindings.
+        var path = Path.Combine(Path.GetTempPath(), $"pen-action-{Guid.NewGuid():N}.json");
+        try
+        {
+            VerifyPenActionLookup(new ToolSettingsStore(path));
+        }
+        finally
+        {
+            ToolSettingsStore.FlushPenWrites();
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private static void VerifyPenActionLookup(ToolSettingsStore store)
+    {
+        var viewModel = CreateViewModelWithToolSettingsStore(store);
         var key = PenButtonMapping.BuildStylusButtonKey(Guid.NewGuid(), "Barrel Button 2");
 
         TestAssert.Equal(
@@ -159,6 +175,18 @@ public static class EditorViewModelTests
         TestAssert.True(!viewModel.IsSettingsOpen, "Opening the pen settings must close the tool settings popover.");
         viewModel.ClosePenSettings();
         TestAssert.True(!viewModel.IsPenSettingsOpen);
+        viewModel.SelectTool(EditorToolKind.Pen);
+        var pen = viewModel.ActiveToolSettings!;
+        pen.ThicknessPresets[3].ChooseCommand.Execute(null);
+        pen.Thickness = 7.25;
+        var reopened = CreateViewModelWithToolSettingsStore(store);
+        // The random hardware GUID is only an alias during a session.
+        // A fresh stylus report supplies the raw name again.
+        TestAssert.True(reopened.IsPenButtonExplicitlyDisabled(key, rawName: "Barrel Button 2"));
+        TestAssert.True(reopened.IsPenButtonExplicitlyDisabled(button.Key));
+        TestAssert.Equal(3, reopened.ActiveToolSettings!.ActiveThicknessPreset);
+        TestAssert.Equal(7.25, reopened.ActiveToolSettings.Thickness);
+        TestAssert.Equal(1, store.Load()!.PenButtonBindings.Count);
     }
 
     private static void ToolbarSequence_ShouldInsertSettingsButtonAfterSelectedTool()
@@ -370,11 +398,11 @@ public static class EditorViewModelTests
         foreach (var requirement in new[]
         {
             "CaptureCurrentHandwritingDocumentState()",
-            ".delete-page.backup",
-            "File.Copy(documentPath, backupPath, overwrite: false)",
-            "Task.Run(() => _pageOperationService.DeletePage",
-            "RestoreHandwritingDocumentState(originalState)",
-            "Delete page backup cleanup failed",
+            "_ => DeletePageTransactionalAsync(CurrentPageNumber)",
+            "_pageOperationService.DeletePage(documentPath, deletedPage)",
+            "change.MoveAnnotations(originalState)",
+            "PdfHandwritingPersistenceService.ChangePages(",
+            "await ReloadAfterPageChange()",
         })
         {
             TestAssert.True(source.Contains(requirement, StringComparison.Ordinal),

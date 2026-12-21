@@ -33,12 +33,12 @@
                             Command="{Binding ClosePopupCommand}" />
                 </Grid>
 
-                <TextBlock Text="&#x53F3;&#x952E;&#x70B9;&#x51FB;&#x9875;&#x9762;&#x53EF;&#x590D;&#x5236;/&#x7C98;&#x8D34;/&#x5220;&#x9664;"
-                           DockPanel.Dock="Bottom"
-                           FontSize="12"
-                           Foreground="{DynamicResource AppMutedTextBrush}"
-                           HorizontalAlignment="Center"
-                           Margin="0,8,0,0" />
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBlock Text="拖动页面调整顺序，右键复制、粘贴或删除。" TextAlignment="Center"
+                               FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                    <TextBlock Text="{Binding PageWriteHint}" Margin="0,4,0,0" TextAlignment="Center" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                </StackPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">

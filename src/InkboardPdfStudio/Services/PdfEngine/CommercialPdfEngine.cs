@@ -15,9 +15,6 @@ namespace InkboardPdfStudio.Services.PdfEngine;
 
 public sealed class CommercialPdfEngine : IPdfEngine
 {
-    private const int DefaultPageDpi = 168;
-    private const int InteractivePreviewPageDpi = 108;
-
     public PdfEngineCapabilities Capabilities { get; } = new(
         IsOffline: true,
         SupportsPageLayout: true,
@@ -34,10 +31,17 @@ public sealed class CommercialPdfEngine : IPdfEngine
         }
 
         var content = File.ReadAllBytes(fullPath);
-        using var contentStream = new MemoryStream(content, writable: false);
-        using var reader = new PdfReader(contentStream);
+        return OpenSnapshot(fullPath,content);
+    }
+
+    internal static PdfEngineDocument OpenSnapshot(string fullPath,byte[] content)
+    {
+        using var reader = PdfReaders.Open(content);
         using var document = new PdfDocument(reader);
         var pageLayouts = new PdfEnginePageLayout[document.GetNumberOfPages()];
+        var oldInk = new PdfHandwritingPersistenceService.LegacyInkReader(document);
+        var attached = new Lazy<bool>(() => PdfHandwritingPersistenceService.HasEditableAttachment(document));
+        var links = new PageLinks();
         for (var pageNumber = 1; pageNumber <= pageLayouts.Length; pageNumber++)
         {
             var page = document.GetPage(pageNumber);
@@ -47,9 +51,14 @@ public sealed class CommercialPdfEngine : IPdfEngine
                 pageSize.Width,
                 pageSize.Height,
                 page.GetRotation(),
-                PageContainsNativeText(page)) { Coordinates = coordinates };
+                PageContainsNativeText(page))
+            {
+                Coordinates = coordinates,
+                Annotations = AnnotationDisplay.Inspect(page, pageNumber, oldInk, attached, links)
+            };
         }
 
+        links.Attach(document, pageLayouts);
         return new PdfEngineDocument(
             fullPath,
             System.IO.Path.GetFileName(fullPath),
@@ -57,6 +66,7 @@ public sealed class CommercialPdfEngine : IPdfEngine
             content,
             pageLayouts)
         {
+            CheckedWriteRestrictions = true,
             IsWriteProtected = reader.IsEncrypted() || HasSignedFields(document)
         };
     }
@@ -83,12 +93,13 @@ public sealed class CommercialPdfEngine : IPdfEngine
             throw new ArgumentOutOfRangeException(nameof(scale), scale, "The render scale must be greater than zero.");
         }
 
-        var effectiveBaseDpi = scale > 1.35 ? DefaultPageDpi : InteractivePreviewPageDpi;
-        var scaledDpi = effectiveBaseDpi * Math.Pow(Math.Max(0.5, scale), 0.82);
-        var renderDpi = Math.Clamp((int)Math.Round(scaledDpi, MidpointRounding.AwayFromZero), 72, 240);
+        var layout = document.PageLayouts[pageNumber - 1];
+        var preview = PagePreviewPlan.For(layout.Width, layout.Height, scale);
         var renderOptions = new PdfRenderOptions
         {
-            Dpi = renderDpi,
+            Dpi = preview.Dpi,
+            Width = preview.Limited && preview.Width >= preview.Height ? preview.Width : null,
+            Height = preview.Limited && preview.Width < preview.Height ? preview.Height : null,
             WithAspectRatio = true,
             WithAnnotations = false,
             BackgroundColor = SKColors.White,
@@ -105,15 +116,34 @@ public sealed class CommercialPdfEngine : IPdfEngine
         return PdfRenderGate.RunAsync(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await foreach (var renderedBitmap in Conversion.ToImagesAsync(document.Content, new[] { pageNumber - 1 }, null, renderOptions, cancellationToken).ConfigureAwait(false))
+            async Task<ImageSource> Paint(byte[] bytes, int index, PdfRenderOptions options)
             {
-                using (renderedBitmap)
+                await foreach (var renderedBitmap in Conversion.ToImagesAsync(bytes, new[] { index }, null, options, cancellationToken).ConfigureAwait(false))
                 {
-                    return await PdfImageSourceConverter.ConvertToBitmapSourceAsync(renderedBitmap, cancellationToken).ConfigureAwait(false);
+                    using (renderedBitmap)
+                        return await PdfImageSourceConverter.ConvertToBitmapSourceAsync(renderedBitmap, cancellationToken).ConfigureAwait(false);
                 }
+                throw new InvalidOperationException("The PDF page renderer did not produce an image.");
             }
 
-            throw new InvalidOperationException("The PDF page renderer did not produce an image.");
+            var display = document.PageLayouts[pageNumber - 1].Annotations;
+            if (display.Visible)
+            {
+                try
+                {
+                    var options = renderOptions with { WithAnnotations = true };
+                    if (!display.Mixed) return await Paint(document.Content, pageNumber - 1, options).ConfigureAwait(false);
+                    var page = document.ViewWithExternalMarks(pageNumber, display, cancellationToken);
+                    return await Paint(page, 0, options).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // Keep the original page readable even if the appearance
+                    // or the mixed-page copy is malformed.
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+            return await Paint(document.Content, pageNumber - 1, renderOptions).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -136,7 +166,8 @@ public sealed class CommercialPdfEngine : IPdfEngine
             BackgroundColor = SKColors.White,
             AntiAliasing = PdfAntiAliasing.All,
         };
-        return RenderBitmapAsync(document, pageNumber, options, cancellationToken);
+        return PdfRenderGate.ThumbnailAsync(
+            ()=>RenderBitmapAsync(document,pageNumber,options,cancellationToken),cancellationToken);
     }
 
     public PdfEngineNativeTextResult GetNativeText(PdfEngineDocument document, int pageNumber)
@@ -148,7 +179,7 @@ public sealed class CommercialPdfEngine : IPdfEngine
             return new PdfEngineNativeTextResult(false, string.Empty, Array.Empty<Rect>());
         }
 
-        using var reader = new PdfReader(document.OpenReadStream());
+        using var reader = PdfReaders.Open(document.Content);
         using var pdfDocument = new PdfDocument(reader);
         var page = pdfDocument.GetPage(pageNumber);
 

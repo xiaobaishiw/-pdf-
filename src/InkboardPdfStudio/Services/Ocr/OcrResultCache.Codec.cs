@@ -8,7 +8,7 @@ namespace InkboardPdfStudio.Services.Ocr;
 
 internal sealed partial class OcrResultCache
 {
-    private const int FormatVersion = 1;
+    private const int ExclusionFormat = 2;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
     // Bound decompressed data as well as file size. Reject the whole snapshot on
@@ -38,6 +38,8 @@ internal sealed partial class OcrResultCache
     private static void Encode(BinaryWriter writer, OcrCacheSnapshot snapshot)
     {
         var budget = new Budget();
+        // Keep v1 on disk until a document actually has a negative decision.
+        var format = snapshot.Pages.Values.Any(p => p.AllLines.Any(l => l.Excluded)) ? ExclusionFormat : 1;
         void Text(string value)
         {
             var data = Utf8.GetBytes(value);
@@ -56,6 +58,7 @@ internal sealed partial class OcrResultCache
             writer.Write(budget.Items(lines.Count, 100000));
             foreach (var line in lines)
             {
+                if (format == ExclusionFormat) writer.Write(line.Excluded);
                 writer.Write(budget.Items(line.Atoms.Count, 100000));
                 foreach (var atom in line.Atoms)
                 {
@@ -71,7 +74,7 @@ internal sealed partial class OcrResultCache
             }
         }
 
-        writer.Write(FormatVersion);
+        writer.Write(format);
         writer.Write(Direction(snapshot.Orientation));
         writer.Write(budget.Items(snapshot.Pages.Count, 10000));
         foreach (var (number, page) in snapshot.Pages)
@@ -98,6 +101,8 @@ internal sealed partial class OcrResultCache
     private static OcrCacheSnapshot Decode(BinaryReader reader, PdfEngineDocument document)
     {
         var budget = new Budget();
+        var format = reader.ReadInt32();
+        if (format is not (1 or ExclusionFormat)) throw new InvalidDataException();
         string Text()
         {
             var length = budget.Bytes(reader.ReadUInt16());
@@ -119,6 +124,7 @@ internal sealed partial class OcrResultCache
             var lines = new TextLine[budget.Items(reader.ReadInt32(), 100000)];
             for (var i = 0; i < lines.Length; i++)
             {
+                var excluded = format == ExclusionFormat && reader.ReadBoolean();
                 var atoms = new TextAtom[budget.Items(reader.ReadInt32(), 100000)];
                 if (atoms.Length == 0) throw new InvalidDataException();
                 for (var j = 0; j < atoms.Length; j++)
@@ -132,12 +138,11 @@ internal sealed partial class OcrResultCache
                     atoms[j] = new TextAtom(text, quad, id == null ? TextOrigin.Recognized : TextOrigin.InsertedImage,
                         confidence, ObjectId: id) { Corrected = corrected };
                 }
-                lines[i] = new(atoms);
+                lines[i] = new(atoms) { Excluded = excluded };
             }
             return lines;
         }
 
-        if (reader.ReadInt32() != FormatVersion) throw new InvalidDataException();
         var direction = Direction(reader.ReadInt32());
         var count = budget.Items(reader.ReadInt32(), Math.Min(10000, document.PageCount));
         var pages = new Dictionary<int, RecognizedPage>();

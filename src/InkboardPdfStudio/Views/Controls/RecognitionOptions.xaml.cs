@@ -1,8 +1,6 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using InkboardPdfStudio.ViewModels;
-using Microsoft.Win32;
 
 namespace InkboardPdfStudio.Views.Controls;
 
@@ -28,8 +26,20 @@ public partial class RecognitionOptions : UserControl
     {
         foreach (var item in Orientation.Items.OfType<MenuItem>())
             item.IsChecked = int.TryParse(item.Tag as string, out var direction) && direction == vm.OcrOrientation;
-        foreach (var item in Options.Items.OfType<MenuItem>().Where(m => m.Tag is not null || m == Orientation))
-            item.IsEnabled = vm.HasDocument && !vm.IsOcrBusy && (!vm.IsPdfEditing || item.Tag as string == "clear");
+        foreach (var item in Options.Items.OfType<MenuItem>().Where(m => m.Tag is not null || m == Orientation || m == SearchExport))
+            item.IsEnabled = vm.HasDocument && !vm.IsOcrBusy && !vm.IsExporting &&
+                (!vm.IsPdfEditing || item.Tag as string == "clear");
+        var ready = vm.PagesWithOcrText;
+        CopyScope.Header = $"保留全部 {vm.TotalPages} 页和批注";
+        SearchExport.IsEnabled &= vm.IsPdfDocument;
+        ExportReady.IsEnabled = vm.OcrRestore.IsCompleted && ready > 0;
+        ExportReady.InputGestureText = !vm.OcrRestore.IsCompleted ? "读取中…" : ready > 0 ? $"{ready} 页" : "";
+        ExportReady.ToolTip = ready == 0
+            ? "先识别需要的页面或区域。也可以选择识别全部后导出。"
+            : $"只写入已有的 {ready} 页识别结果，不识别其他区域。遮挡下的文字仍可能被复制，分享前请检查。插入的图片将合入页面。";
+        Review.IsEnabled &= vm.CanReviewRecognized;
+        Review.ToolTip = vm.RememberedPageCount == 0 ? "先识别文字，再逐行核对存疑字符。" :
+            $"从当前页开始，检查已识别的 {vm.RememberedPageCount} 页，不会重新识别整页。";
         Remember.IsEnabled &= vm.CanRememberOcr;
         Remember.IsChecked = vm.RememberOcrResults;
         Remember.InputGestureText = !vm.OcrRestore.IsCompleted ? "读取中…" :
@@ -59,6 +69,7 @@ public partial class RecognitionOptions : UserControl
         switch (item.Tag as string)
         {
             case "find": System.Windows.Input.ApplicationCommands.Find.Execute(null, this); break;
+            case "review": OcrProofPanel.ReviewPages.Execute(null, this); break;
             case "current": vm.StartRecognition([vm.CurrentPageNumber]); break;
             case "retry": vm.StartRecognition([vm.CurrentPageNumber], true); break;
             case "region": vm.ChooseOcrArea(); break;
@@ -79,18 +90,8 @@ public partial class RecognitionOptions : UserControl
                 if (prompt.ShowDialog() == true) vm.StartRecognition(pages);
                 break;
             case "all": vm.StartRecognition(Enumerable.Range(1, vm.TotalPages)); break;
-            case "export":
-                var dialog = new SaveFileDialog
-                {
-                    Title = "识别所有页面并导出可搜索副本",
-                    OverwritePrompt = true,
-                    FileName = Path.GetFileNameWithoutExtension(vm.DocumentPath) + " - 可搜索.pdf",
-                    Filter = "PDF 文档 (*.pdf)|*.pdf",
-                    DefaultExt = ".pdf"
-                };
-                if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-                    await vm.ExportSearchableAsync(dialog.FileName);
-                break;
+            case "export": vm.ChooseSearchableCopy(recognizeAll: true); break;
+            case "exportAvailable": vm.ChooseSearchableCopy(recognizeAll: false); break;
         }
     }
 }

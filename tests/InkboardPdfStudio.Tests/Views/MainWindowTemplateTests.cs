@@ -1,5 +1,9 @@
 using System.IO;
 using System.Globalization;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Markup;
 using System.Xml.Linq;
 
 namespace InkboardPdfStudio.Tests.Views;
@@ -13,6 +17,7 @@ public static class MainWindowTemplateTests
         MainWindow_ShouldAnimateViewTransitions();
         MainWindow_ShouldKeepTheThemeToggleOutOfTheTabStrip();
         MainWindow_ShouldExposeTheCoreKeyboardShortcuts();
+        SaveShortcut_ShouldResolveTheShellCommand();
         MainWindow_ShouldRouteFallbackShortcutsThroughTheActiveEditor();
         MainWindow_ShouldKeepToolShortcutsInTheEditorLayer();
     }
@@ -70,6 +75,8 @@ public static class MainWindowTemplateTests
             document.Descendants(ns + "ContentControl").Any(element =>
                 ((string?)element.Attribute("Content") ?? string.Empty).Contains("CurrentViewModel", StringComparison.Ordinal)),
             "The main window should still route the active home or editor view through CurrentViewModel.");
+        TestAssert.True(!document.Descendants().Any(e => e.Name.LocalName == "SaveStatusToast"),
+            "Save feedback belongs inside the editor workspace, away from the ribbon.");
     }
 
     private static void MainWindow_ShouldKeepTheThemeToggleOutOfTheTabStrip()
@@ -148,6 +155,19 @@ public static class MainWindowTemplateTests
             motionSource.Contains("typeof(ButtonBase)", StringComparison.Ordinal) &&
             motionSource.Contains("SystemParameters.ClientAreaAnimation", StringComparison.Ordinal),
             "Shared control motion should cover button interactions while respecting system animation preferences.");
+    }
+
+    private static void SaveShortcut_ShouldResolveTheShellCommand()
+    {
+        // KeyBinding is a Freezable. A binding against Self.DataContext looks valid in the
+        // markup but cannot resolve the command inherited from its host.
+        var node = LoadMainWindowDocument().Descendants().Single(e =>
+            e.Name.LocalName == "KeyBinding" && (string?)e.Attribute("Key") == "S" && (string?)e.Attribute("Modifiers") == "Ctrl");
+        var shortcut = (KeyBinding)XamlReader.Parse(node.ToString());
+        var host = new Grid { DataContext = new { SaveActiveDocumentCommand = ApplicationCommands.Save } };
+        host.InputBindings.Add(shortcut);
+        BindingOperations.GetBindingExpression(shortcut, InputBinding.CommandProperty)?.UpdateTarget();
+        TestAssert.Same(ApplicationCommands.Save, shortcut.Command);
     }
 
     private static void MainWindow_ShouldExposeTheCoreKeyboardShortcuts()

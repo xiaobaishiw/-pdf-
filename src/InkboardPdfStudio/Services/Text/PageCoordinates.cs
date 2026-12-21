@@ -70,6 +70,53 @@ public readonly record struct TextQuad(Point TopLeft, Point TopRight, Point Bott
         TopLeft + Direction * start, TopLeft + Direction * end,
         BottomLeft + (BottomRight - BottomLeft) * start, BottomLeft + (BottomRight - BottomLeft) * end);
     public double Projection(Point point) => Vector.Multiply(point - TopLeft, Direction) / Math.Max(0.0001, Direction.LengthSquared);
+    // Bounding rectangles of sloping lines often contain unrelated labels.
+    // Clip convex quadrilaterals in their own axes before suppressing a hit.
+    internal double SharedFraction(TextQuad other)
+    {
+        var a = Bounds;
+        var b = other.Bounds;
+        var cover = Rect.Intersect(a, b);
+        if (cover.IsEmpty || cover.Width <= 0 || cover.Height <= 0) return 0;
+        static bool Straight(TextQuad q) => Math.Abs(q.Direction.X * q.Direction.Y) < .00001 &&
+            Math.Abs((q.BottomLeft.X-q.TopLeft.X) * (q.BottomLeft.Y-q.TopLeft.Y)) < .00001;
+        if (Straight(this) && Straight(other))
+            return cover.Width * cover.Height / Math.Min(a.Width * a.Height,b.Width * b.Height);
+        var areaA = Math.Abs(Vector.CrossProduct(Direction, BottomLeft - TopLeft));
+        var areaB = Vector.CrossProduct(other.Direction, other.BottomLeft - other.TopLeft);
+        var limit = Math.Min(areaA, Math.Abs(areaB));
+        if (!(limit > .0001)) return 0;
+        var sign = Math.Sign(areaB);
+        Span<Point> points = stackalloc Point[12];
+        Span<Point> output = stackalloc Point[12];
+        points[0] = TopLeft; points[1] = TopRight; points[2] = BottomRight; points[3] = BottomLeft;
+        Span<Point> rim = stackalloc Point[] { other.TopLeft,other.TopRight,other.BottomRight,other.BottomLeft };
+        int count = 4;
+        for (int i = 0; i < rim.Length; i++)
+        {
+            var edge = rim[(i+1)%4] - rim[i];
+            var last = points[count-1];
+            var before = sign * Vector.CrossProduct(edge, last-rim[i]);
+            int n = 0;
+            for (int j = 0; j < count; j++)
+            {
+                var p = points[j];
+                var side = sign * Vector.CrossProduct(edge,p-rim[i]);
+                if ((before < 0) != (side < 0)) output[n++] = last + (p - last) * (before / (before-side));
+                if (side >= 0) output[n++] = p;
+                last = p;
+                before = side;
+            }
+            if (n < 3) return 0;
+            output[..n].CopyTo(points);
+            count = n;
+        }
+        double twice = 0;
+        for (int i = 2; i < count; i++)
+            twice += Vector.CrossProduct(points[i-1]-points[0],points[i]-points[0]);
+        return Math.Min(1, Math.Abs(twice) / (2*limit));
+    }
+
     public bool Contains(Point point, double tolerance = 0)
     {
         var u = Direction;

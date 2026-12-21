@@ -43,13 +43,15 @@ public sealed partial class EditorViewModel
             }
         }
     }
-    public bool EditNoticeAtBottom => IsPdfEditing && (!HasEditTarget ||
-        _draftBounds.Top < (PageSpace(CurrentPageNumber)?.Size.Height ?? 0) * .5);
+    public bool EditNoticeAtBottom => IsPdfEditing
+        ? !HasEditTarget || _draftBounds.Top < (PageSpace(CurrentPageNumber)?.Size.Height ?? 0) * .5
+        : HasTextRange && _activeRange is { Quads.Count: > 0 } range &&
+          range.Quads[0].Bounds.Top < _rangeSpace.Size.Height * .5;
     public string EditButtonText => IsPdfEditing ? "完成编辑" : "编辑 PDF";
     public bool IsApplyingEdit
     {
         get => _isApplyingEdit;
-        private set { if (SetProperty(ref _isApplyingEdit, value)) RaiseHistoryStateChanged(); }
+        private set { if (SetProperty(ref _isApplyingEdit, value)) { RaiseHistoryStateChanged(); RefreshObjectUI(); } }
     }
     public IReadOnlyList<PdfEditBlock> EditBlocks => _editBlocks;
     public PdfEditBlock? EditTarget => _editTarget;
@@ -59,12 +61,18 @@ public sealed partial class EditorViewModel
     public bool HasTextDraft => _boxDraft is not null;
     public bool HasDraftChanges => _draftChanged;
     public bool IsPlacingText => _placeText is not null;
-    public bool CanRemoveEdit => IsScanDraft || _editTarget is { Kind: PdfBlockKind.Text, TextBox: not null };
-    public bool CanReadEditPage => IsPdfEditing && !IsOcrBusy && !HasEditTarget && !IsPlacingText &&
+    public bool CanRemoveEdit => _boxDraft?.SplitAt is not > 0 &&
+        !(_editTarget?.JoinedIds!=null && _studio.Boxes.Any(b=>b.Id==_editTarget.Id)) &&
+        (IsScanDraft || _editTarget is { Kind: PdfBlockKind.Text, TextBox: not null });
+    public bool CanReadEditPage => IsPdfEditing && !ObjectMode && !IsOcrBusy && !HasEditTarget && !IsPlacingText &&
         _editBlocks.Any(b => b.Kind is PdfBlockKind.Scan or PdfBlockKind.Picture) &&
         (!_recognizedPages.TryGetValue(CurrentPageNumber, out var read) || !read.IsWholePage);
-    public string EditInstruction => IsPlacingText ? "单击空白处添加文字 · Esc 取消" :
+    public string EditInstruction => ObjectMode ? "拖动框选 · Ctrl 增减 · Alt 暂停吸附" : IsPlacingText ? "单击空白处添加文字 · Esc 取消" :
         _editTarget?.ScanPatches.Any(c => c.Restore?.HasShadow == true) == true ? "新文字不带阴影 · Esc 保留原图" :
+        _editTarget?.ScanChange?.Fragment is not null ? "只转换选中的字词 · Ctrl+Enter 应用 · Esc 取消" :
+        _boxDraft?.SplitAt > 0 ? "应用后拆为两个文本框 · 点对照检查" :
+        _editTarget?.JoinedIds!=null && _editTarget.ConvertOnApply ? "应用后合为一个文本框 · Esc 取消" :
+        PictureDraft && _editTarget?.ConvertOnApply==true ? "图片预览 · 应用后可撤销" :
         _editTarget?.ConvertOnApply == true ? "应用后转为可编辑文字 · Esc 取消" :
         IsScanDraft ? "拖动手柄移动 · Ctrl+Enter 原位替换" :
         HasTextDraft ? "拖动蓝色手柄移动 · Ctrl+Enter 应用" :
@@ -77,24 +85,27 @@ public sealed partial class EditorViewModel
     public event EventHandler? DraftGeometryChanged;
     public int InitialCharacter { get; private set; }
     public int InitialLength { get; private set; }
-    private bool SelectionIsImageText => _activeRange?.Atoms.Any(a => a.IsOcr || a.Origin == TextOrigin.EmbeddedOcr) == true;
+    private bool SelectionIsImageText => _activeRange?.Atoms.Any(a => a.IsImageText) == true;
     public bool CanCopySelectionToBox => HasTextRange && SelectionIsImageText;
     public string SelectionEditLabel => "编辑文字";
     public string SelectionEditHint => SelectionIsImageText
-        ? "在原位置改字或移动。应用后，图片中的原文字会替换为可编辑文字。按 Esc 保留原图。"
+        ? "点此编辑整行。要单独改字，请点“转为文本框”。也可以直接拖动选中的识别文字。"
         : "在原位置修改文字、字号、粗体、斜体及背景色";
 
     partial void ResetEditing()
     {
+        DiscardSavePreparation();
         _blockRequest++;
         _previewRequest++;
         _editRead?.Cancel();
         _blockJob?.Cancel();
         _blockJob = null;
         _editSource = null;
+        _picked=[]; _copiedBoxes=[]; _arranging=false;
         _blocksReady = _openingSelection = Task.CompletedTask;
         _checkedScans.Clear();
         _editedContent = null;
+        _recentContent.Clear();
         _preparedContent = null;
         _editBlocks = [];
         if (IsPdfEditing)
@@ -153,6 +164,7 @@ public sealed partial class EditorViewModel
         _blockJob?.Cancel();
         _blockJob = null;
         _editBlocks = [];
+        _picked=[]; _arranging=false;
         IsPdfEditing = false;
         ResetDraft();
         if (PageDisplayMode != _displayBeforeEditing) SetPageDisplayMode(_displayBeforeEditing);
@@ -163,18 +175,27 @@ public sealed partial class EditorViewModel
     public void CancelEditStep()
     {
         if (IsApplyingEdit) return;
+        if (ObjectMode) { ClearPicked(_picked.Count==0); return; }
         if (HasEditTarget || IsPlacingText) ResetDraft();
         else FinishEditing();
     }
 
-    private void RequestEditBlocks()
+    private void RequestEditBlocks(bool preserveDraft = false)
     {
+        DropPendingWork();
         if (!IsPdfEditing) return;
+        if (_seekingHistory)
+        {
+            _refreshHistoryBlocks = true;
+            if (HasEditTarget || IsPlacingText) ResetDraft();
+            return;
+        }
         var pending = _editRead == null ? Task.CompletedTask : ActiveRecognition;
         _editRead?.Cancel();
         _blockJob?.Cancel();
         _editBlocks = [];
-        ResetDraft();
+        _picked=[];
+        if (!preserveDraft) ResetDraft();
         if (_editSource?.EngineDocument is not { } original || CurrentPageNumber < 1 || CurrentPageNumber > original.PageCount) return;
         var page = CurrentPageNumber;
         var state = _studio;
@@ -293,21 +314,35 @@ public sealed partial class EditorViewModel
             await _blocksReady;
             if (!Current()) return;
             var first = range.Atoms[0].Quad.Center;
-            var target = _editBlocks.Where(b => b.TextBox != null && (b.Bounds.Contains(first) || b.Covers(first)))
+            var target = _editBlocks.Where(b => b.TextBox != null && (b.Contains(first) || b.Covers(first)))
                 .OrderByDescending(b => b.Covers(first)).ThenByDescending(b => b.Editable)
                 .ThenBy(b => b.Bounds.Width * b.Bounds.Height).FirstOrDefault();
-            if (target == null || !target.Editable || range.Atoms.Any(a => !a.IsSpace && !target.Bounds.Contains(a.Quad.Center) &&
-                    !target.Covers(a.Quad.Center)))
+            if (target != null && !target.Editable)
             {
-                Notice(target?.ReadOnlyReason ?? "选区包含多个独立区块，请单击其中一处文字进行编辑。", 6200);
+                Notice(target.ReadOnlyReason!, 6200);
                 return;
+            }
+            if (target == null || range.Atoms.Any(a => !a.IsSpace && !target.Covers(a.Quad.Center) &&
+                    (target.SourceLines.Count > 0 || !target.Contains(a.Quad.Center))))
+            {
+                target = PdfParagraphs.JoinSelection(_editBlocks, range);
+                if (target == null)
+                {
+                    Notice("选区跨越不同栏、表格或独立区块，请在同一段内选择。", 6200);
+                    return;
+                }
             }
             var lines = target.SourceLines;
             if (lines.Count == 0 && await ReadTextPageAsync(range.PageNumber) is { } page)
-                lines = page.Lines.Where(l => l.Atoms.Any(a => target.Bounds.Contains(a.Quad.Center))).ToArray();
+                lines = page.Lines.Where(l => l.Atoms.Any(a => target.Contains(a.Quad.Center))).ToArray();
             if (!Current()) return;
             var (start, length) = SelectionOffsets(target.TextBox!.Text, lines, range);
-            SelectEditBlock(target, start, length);
+            if (target.JoinedIds != null && length == 0)
+            {
+                Notice("无法精确定位这段文字，请缩小选择范围。");
+                return;
+            }
+            SelectVerifiedBlock(target, start, length);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -350,6 +385,7 @@ public sealed partial class EditorViewModel
         if (!IsPdfEditing) EnterPdfEditing();
         if (!IsPdfEditing || IsApplyingEdit || !FlushEditDraft()) return;
         ResetDraft();
+        _arranging=false; _picked=[];
         _placeText = initial.ReplaceLineEndings("\n");
         NotifyDraft();
     }
@@ -370,16 +406,25 @@ public sealed partial class EditorViewModel
         _boxDraft = box;
         _draftBounds = box.Bounds;
         _draftChanged = HasPendingEdit();
+        SchedulePdfRecovery();
         InitialCharacter = text.Length;
         InitialLength = 0;
         if (_draftChanged) RecordDraftStep(new(null, null, Rect.Empty, false, 0, 0));
         NotifyDraft();
     }
 
-    public bool SelectEditBlock(PdfEditBlock block, int start = 0, int length = 0)
+    public bool SelectEditBlock(PdfEditBlock block, int start = 0, int length = 0) =>
+        _editBlocks.Contains(block) && SelectVerifiedBlock(block, start, length);
+
+    private bool SelectVerifiedBlock(PdfEditBlock block, int start, int length)
     {
-        if (!IsPdfEditing || IsApplyingEdit || !_editBlocks.Contains(block) || block.Page != CurrentPageNumber) return false;
+        if (!IsPdfEditing || IsApplyingEdit || block.Page != CurrentPageNumber) return false;
         if (!block.Editable) { Notice(block.ReadOnlyReason!); return false; }
+        if (block.TextBox?.Locked==true)
+        {
+            Notice("文本框已锁定，请在「多选」中选中后点「解锁」。");return false;
+        }
+        if (ObjectMode)ClearPicked(true);
         if (_editTarget == block) return true;
         if (_draftChanged) { Notice("请先应用当前更改，或按 Esc 放弃"); return false; }
         _editAction++;
@@ -414,11 +459,49 @@ public sealed partial class EditorViewModel
         if (!limit.Contains(bounds)) return;
         if (!space.Bounds.Contains(bounds)) bounds.Intersect(space.Bounds);
         if (bounds == _draftBounds) return;
-        var before = CaptureDraft();
-        if (Math.Abs(_draftBounds.Width - bounds.Width) > .05) _manualLineWidth = true;
-        _draftBounds = bounds;
+        PdfTextBox? next = null;
         if (_boxDraft is { } box)
-            _boxDraft = box with { X = bounds.X, Y = bounds.Y, Width = bounds.Width, Height = bounds.Height };
+        {
+            // An oblique rectangle cannot be recovered from its envelope
+            // (at 45 degrees there are infinitely many solutions). Envelope
+            // gestures translate only. The grips pass script coordinates.
+            if (box.IsOblique)
+            {
+                if (Math.Abs(bounds.Width - box.Bounds.Width) > .05 ||
+                    Math.Abs(bounds.Height - box.Bounds.Height) > .05) return;
+                var moved = box with { X = bounds.X, Y = bounds.Y };
+                ChangeFrame(moved.Bounds, moved);
+                return;
+            }
+            var vertical = Math.Abs(box.Rotation) == 90;
+            next = box with
+            {
+                X = bounds.X, Y = bounds.Y,
+                Width = vertical ? bounds.Height : bounds.Width,
+                Height = vertical ? bounds.Width : bounds.Height
+            };
+        }
+        ChangeFrame(bounds, next);
+    }
+
+    internal void SetObliqueFrame(PdfTextBox start, Rect local)
+    {
+        if (!HasEditTarget || IsApplyingEdit || _boxDraft is not { IsOblique: true } current ||
+            start.Id != current.Id || start.Rotation != current.Rotation || local.IsEmpty ||
+            local.Width < 1 || local.Height < 1 || !double.IsFinite(local.X + local.Y + local.Width + local.Height) ||
+            PageSpace(current.PageNumber) is not { } page) return;
+        var box = start.Reframe(local);
+        if (box == current || !page.Bounds.Contains(box.Bounds)) return;
+        ChangeFrame(box.Bounds, box);
+    }
+
+    private void ChangeFrame(Rect bounds, PdfTextBox? frame)
+    {
+        var before = CaptureDraft();
+        if (_boxDraft != null && frame != null && Math.Abs(_boxDraft.Width - frame.Width) > .05)
+            _manualLineWidth = true;
+        _draftBounds = bounds;
+        _boxDraft = frame;
         DraftChanged();
         RecordDraftStep(before);
         RaisePropertyChanged(nameof(EditNoticeAtBottom));
@@ -436,7 +519,7 @@ public sealed partial class EditorViewModel
         var formatting = spans ?? (text == box.Text && box.Style == style ? box.Formatting : []);
         if (value == box.Text && style == box.Style && box.Formatting.SequenceEqual(formatting)) return;
         var before = CaptureDraft();
-        var next = box with { Text = value, Style = style, Formatting = formatting };
+        var next = box with { Text = value, Style = style, Formatting = formatting, SplitAt = value == box.Text ? box.SplitAt : 0 };
         _boxDraft = FitSingleLine(next);
         _draftBounds = _boxDraft.Bounds;
         SetDraftSelection(start, length);
@@ -446,20 +529,22 @@ public sealed partial class EditorViewModel
         RecordDraftStep(before, typing && Math.Abs(value.Length - box.Text.Length) == 1 &&
             before.Length == 0 && length == 0 && Math.Abs(start - before.Start) <= 1 &&
             (uint)position < longer.Length && longer[position] != '\n' && style == box.Style);
-        if (box.Width != _boxDraft.Width || box.Style != style)
+        if (box.Width != _boxDraft.Width || box.Style != style || box.Tracking != 0)
             DraftGeometryChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private bool HasPendingEdit()
     {
         if (_editTarget is not { } target) return false;
-        if (_boxDraft is not { } box) return _draftBounds != target.Bounds;
+        if (_boxDraft is not { } box) return target.ConvertOnApply || _draftBounds != target.Bounds;
         if (target.ConvertOnApply) return true;
         // Position and style are provisional until there is text to insert. In-place
         // scan edits also remove pixels, so they must never be treated as an insertion.
         if (target.TextBox is not { } original)
             return target.ScanChange is not null || !string.IsNullOrWhiteSpace(box.Text);
         return _draftBounds != target.Bounds || box.Text != original.Text || box.Style != original.Style ||
+            box.LineSpacing != original.LineSpacing || box.FirstBaseline != original.FirstBaseline ||
+            box.TrackingEm != original.TrackingEm || box.Paragraph != original.Paragraph || box.SplitAt != original.SplitAt ||
             !box.Formatting.SequenceEqual(original.Formatting);
     }
 
@@ -468,8 +553,13 @@ public sealed partial class EditorViewModel
         ClearEditWarning();
         var wasChanged = _draftChanged;
         _draftChanged = HasPendingEdit();
+        SchedulePdfRecovery();
+        PrepareWhenIdle();
         if (_draftChanged != wasChanged) RaisePropertyChanged(nameof(EditInstruction));
         RaisePropertyChanged(nameof(HasDraftChanges));
+        RaisePropertyChanged(nameof(CanFitOriginalWidth));
+        RaisePropertyChanged(nameof(CanFitParagraph));
+        RaisePropertyChanged(nameof(CanFlowParagraph));
         RaisePropertyChanged(nameof(HasUnsavedChanges));
     }
 
@@ -481,6 +571,7 @@ public sealed partial class EditorViewModel
 
     private void ResetDraft()
     {
+        DropPendingWork();
         DiscardDraftHistory();
         ClearDraftNote();
         ++_editAction;
@@ -492,14 +583,16 @@ public sealed partial class EditorViewModel
         _boxDraft = null;
         _draftBounds = Rect.Empty;
         _draftChanged = false;
+        SchedulePdfRecovery();
         InitialCharacter = InitialLength = 0;
         NotifyDraft();
     }
 
     private void NotifyDraft()
     {
-        foreach (var name in new[] {nameof(EditNoticeAtBottom),nameof(IsPlacingText),nameof(EditTarget),nameof(HasEditTarget),nameof(BoxDraft),
-            nameof(HasTextDraft),nameof(EditInstruction),nameof(IsScanDraft),nameof(CanReadEditPage),nameof(CanRemoveEdit),nameof(HasDraftChanges),nameof(HasUnsavedChanges)})
+        RefreshObjectUI();
+        foreach (var name in new[] {nameof(EditNoticeAtBottom),nameof(IsPlacingText),nameof(PictureDraft),nameof(EditTarget),nameof(HasEditTarget),nameof(BoxDraft),
+            nameof(CanFitOriginalWidth),nameof(CanFitParagraph),nameof(CanFlowParagraph),nameof(HasTextDraft),nameof(EditInstruction),nameof(IsScanDraft),nameof(CanReadEditPage),nameof(CanRemoveEdit),nameof(HasDraftChanges),nameof(HasUnsavedChanges)})
             RaisePropertyChanged(name);
         EditSurfaceChanged?.Invoke(this, EventArgs.Empty);
     }

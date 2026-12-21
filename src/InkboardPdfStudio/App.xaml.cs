@@ -1,10 +1,19 @@
 using InkboardPdfStudio.Infrastructure;
+using InkboardPdfStudio.Services.Input;
 using System.Windows;
 
 namespace InkboardPdfStudio;
 
 public partial class App : System.Windows.Application
 {
+    static App()
+    {
+        // The optional pointer stack must be selected before WPF creates a window.
+        // Only the separate comparison run uses it. Preserve real-time WISP by default.
+        RemotePenMode.SelectInputStack();
+        if (RemotePenMode.Trial) PenTrial.Configure();
+    }
+
     public ThemeManager ThemeManager { get; } = ThemeManager.Shared;
 
     private SingleInstanceActivation? _singleInstance;
@@ -37,12 +46,28 @@ public partial class App : System.Windows.Application
         DebugLog.Write("Application starting.");
         base.OnStartup(e);
 
+        if (RemotePenMode.Trial)
+        {
+            // A separate trial has its own document, session and settings. Never
+            // forward its blank PDF into an existing instance of the stable build.
+            PenTrial.Open(this);
+            return;
+        }
+
         // 文件关联/二次启动：命令行里带文档路径。已有实例在运行时把路径转发过去，
         // 由那个实例打开并前置窗口；否则本实例直接打开。
         var startupFiles = SingleInstanceActivation.GetSupportedDocumentPaths(e.Args);
         var activation = new SingleInstanceActivation();
         if (!activation.IsPrimaryInstance)
         {
+            if (RemotePenMode.ExplicitRemote && startupFiles.Count == 0)
+            {
+                MessageBox.Show("已有 Inkboard 在运行。请先保存并关闭日常版，再打开远程笔版。也可以直接使用独立实测入口。",
+                    "远程笔模式尚未启动", MessageBoxButton.OK, MessageBoxImage.Information);
+                activation.Dispose();
+                Shutdown();
+                return;
+            }
             if (SingleInstanceActivation.TryForward(startupFiles))
             {
                 DebugLog.Write("Activation files forwarded to the primary instance; shutting down.");
@@ -73,8 +98,12 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(System.Windows.ExitEventArgs e)
     {
+        PenTrial.Finish();
+        Services.Documents.ToolSettingsStore.FlushPenWrites();
         if (!Services.Ocr.OcrResultCache.FinishPendingWrites(TimeSpan.FromSeconds(30)))
             DebugLog.Write("OCR cache shutdown timeout.");
+        if (!Services.Documents.ReviewAgainCache.FinishPendingWrites(TimeSpan.FromSeconds(10)))
+            DebugLog.Write("Review list shutdown timeout.");
         _singleInstance?.Dispose();
         _singleInstance = null;
         ThemeManager.Dispose();

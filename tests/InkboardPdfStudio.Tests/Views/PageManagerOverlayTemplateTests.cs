@@ -77,9 +77,10 @@ public static class PageManagerOverlayTemplateTests
         foreach (var requirement in new[]
         {
             "private async Task ExecutePageTransactionAsync",
-            "CreatePageOperationBackupPath",
-            "RestoreHandwritingDocumentState(originalState)",
-            "DeletePageOperationBackupFile",
+            "PdfHandwritingPersistenceService.ChangePages(",
+            "change.MoveAnnotations(originalState)",
+            "change.MoveRecognition(",
+            "await _saveGate.WaitAsync()",
             "IsPageOperationInProgress = true",
         })
         {

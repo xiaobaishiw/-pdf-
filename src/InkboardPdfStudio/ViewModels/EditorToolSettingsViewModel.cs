@@ -5,6 +5,42 @@ using InkboardPdfStudio.Infrastructure;
 
 namespace InkboardPdfStudio.ViewModels;
 
+public sealed class ThicknessPresetViewModel : ObservableObject
+{
+    private double _value;
+    private bool _isSelected;
+    private readonly int _number;
+
+    internal ThicknessPresetViewModel(int index, Action choose)
+    {
+        _number = index + 1;
+        ChooseCommand = new RelayCommand(choose);
+    }
+
+    public RelayCommand ChooseCommand { get; }
+    public double Value
+    {
+        get => _value;
+        internal set
+        {
+            if (!SetProperty(ref _value, value)) return;
+            RaisePropertyChanged(nameof(DotSize));
+            RaisePropertyChanged(nameof(Description));
+        }
+    }
+    public bool IsSelected
+    {
+        get => _isSelected;
+        internal set
+        {
+            if (SetProperty(ref _isSelected, value)) RaisePropertyChanged(nameof(Description));
+        }
+    }
+    public double DotSize => Math.Min(17, 1.5 + 3.2 * Math.Sqrt(Value));
+    public string Description => $"第 {_number} 档 · {Value:0.#}" +
+        (IsSelected ? " · 已选中，拖动下方滑条调整" : " · 点选后可调节并记忆");
+}
+
 public sealed class EditorToolSettingsViewModel : ObservableObject
 {
     private double _thickness;
@@ -44,13 +80,36 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
         _red = color.R;
         _green = color.G;
         _blue = color.B;
-        _thickness = thickness;
+        _thickness = Math.Clamp(thickness, 0.5, 24);
+        if (HasThickness)
+        {
+            ThicknessPresets = Enumerable.Range(0, 4)
+                .Select(index => new ThicknessPresetViewModel(index, () => SelectThicknessPreset(index)))
+                .ToArray();
+            RestoreThickness(_thickness, null, null);
+        }
         _opacity = opacity;
         _smoothLines = smoothLines;
         _penTipHighlightEnabled = penTipHighlightEnabled;
     }
 
     public EditorToolKind Tool { get; }
+
+    public string QuickTitle => Tool switch
+    {
+        EditorToolKind.Select => "选取",
+        EditorToolKind.Pen => "铅笔",
+        EditorToolKind.Highlighter => "荧光笔",
+        EditorToolKind.Eraser => "整笔橡皮",
+        EditorToolKind.Shape => "形状",
+        EditorToolKind.Lasso => "套索",
+        EditorToolKind.Comment => "批注",
+        _ => "工具"
+    };
+
+    public bool IsSelectionTool => Tool is EditorToolKind.Select or EditorToolKind.Lasso;
+    public string QuickSizeLabel => Tool == EditorToolKind.Eraser ? "擦除范围" : "粗细";
+    public string QuickEraserLabel => Tool == EditorToolKind.Eraser ? "返回上个工具" : "切换橡皮";
 
     public bool HasColor => Tool is EditorToolKind.Pen or EditorToolKind.Highlighter
         or EditorToolKind.Shape or EditorToolKind.Comment;
@@ -65,10 +124,63 @@ public sealed class EditorToolSettingsViewModel : ObservableObject
 
     public bool HasHoldToShape => Tool == EditorToolKind.Pen;
 
+    public IReadOnlyList<ThicknessPresetViewModel> ThicknessPresets { get; } = [];
+    public int ActiveThicknessPreset { get; private set; }
+
+    internal void RestoreThickness(double thickness, double[]? saved, int? active)
+    {
+        if (!double.IsFinite(thickness)) thickness = _thickness;
+        thickness = Math.Clamp(thickness, 0.5, 24);
+        if (!HasThickness)
+        {
+            Thickness = thickness;
+            return;
+        }
+
+        // An older profile has only a single width. Put it in the nearest
+        // slot without snapping the user's current stroke to a new value.
+        double[] defaults = Tool switch
+        {
+            EditorToolKind.Highlighter => [5, 10, 16, 22],
+            EditorToolKind.Eraser => [4, 8, 14, 22],
+            EditorToolKind.Shape => [1, 2.5, 5, 10],
+            _ => [1, 2, 3, 6]
+        };
+        bool valid = saved is { Length: 4 } && saved.All(v => v is >= 0.5 and <= 24);
+        var values = valid ? saved! : defaults;
+        ActiveThicknessPreset = valid && active is >= 0 and < 4 ? active.Value :
+            Enumerable.Range(0, values.Length).MinBy(i => Math.Abs(values[i] - thickness));
+        for (int i = 0; i < ThicknessPresets.Count; i++)
+        {
+            var slot = ThicknessPresets[i];
+            slot.IsSelected = i == ActiveThicknessPreset;
+            slot.Value = slot.IsSelected ? thickness : values[i];
+        }
+        Thickness = thickness;
+    }
+
+    private void SelectThicknessPreset(int index)
+    {
+        if (index == ActiveThicknessPreset) return;
+        ThicknessPresets[ActiveThicknessPreset].IsSelected = false;
+        ActiveThicknessPreset = index;
+        var slot = ThicknessPresets[index];
+        slot.IsSelected = true;
+        // Two slots may intentionally have the same value. Persist the choice too.
+        _thickness = slot.Value;
+        RaisePropertyChanged(nameof(Thickness));
+    }
+
     public double Thickness
     {
         get => _thickness;
-        set => SetProperty(ref _thickness, Math.Clamp(value, 0.5, 24));
+        set
+        {
+            if (!double.IsFinite(value)) return;
+            var width = Math.Clamp(value, 0.5, 24);
+            if (HasThickness) ThicknessPresets[ActiveThicknessPreset].Value = width;
+            SetProperty(ref _thickness, width);
+        }
     }
 
     public double Opacity

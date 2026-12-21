@@ -14,6 +14,7 @@ public enum PenButtonAction
     Redo,
     RightClick,
     OpenToolSettings,
+    ToggleEraser,
 }
 
 /// <summary>

@@ -547,7 +547,7 @@
                                                    Focusable="True" />
         </Grid>
 
-        <Border HorizontalAlignment="Left" VerticalAlignment="Top"
+        <Border x:Name="BoardHeader" HorizontalAlignment="Left" VerticalAlignment="Top"
                 Margin="18" Padding="12,7" CornerRadius="11"
                 Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1">
             <StackPanel Orientation="Horizontal">

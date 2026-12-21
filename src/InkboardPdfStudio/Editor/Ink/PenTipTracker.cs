@@ -18,6 +18,13 @@ public sealed class PenTipTracker
 
     public bool SuppressMouseFallback { get; private set; }
 
+    // Only layers currently showing a remote tip listen. A packet on another
+    // page must invalidate the previous owner's visual in the same frame.
+    internal event Action? Changed;
+    internal long Expiry => _pen.HasValue
+        ? _lastPacket + (_contact ? ContactLifetimeMs : HoverLifetimeMs) + 1
+        : 0;
+
     public void RecordPen(int id, Point point, bool contact, long now)
     {
         if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
@@ -30,13 +37,14 @@ public sealed class PenTipTracker
         _contact = contact;
         _lastPacket = now;
         SuppressMouseFallback = false;
+        Changed?.Invoke();
     }
 
     public bool TryGetPen(long now, out Point point, out bool contact)
     {
         point = _point;
         contact = _contact;
-        return _pen.HasValue && now - _lastPacket <= (_contact ? ContactLifetimeMs : HoverLifetimeMs);
+        return _pen.HasValue && now < Expiry;
     }
 
     public void RecordMouse(bool promoted, long now)
@@ -48,6 +56,7 @@ public sealed class PenTipTracker
 
         _pen = null;
         SuppressMouseFallback = false;
+        Changed?.Invoke();
     }
 
     public void Leave(int id)
@@ -57,6 +66,7 @@ public sealed class PenTipTracker
             _pen = null;
             // The system cursor may remain at the last pen location after proximity loss.
             SuppressMouseFallback = true;
+            Changed?.Invoke();
         }
     }
 }

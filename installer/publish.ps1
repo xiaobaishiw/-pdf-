@@ -1,6 +1,10 @@
-param([string]$Configuration = 'Release', [version]$Version = '0.4.2', [string]$VcRuntimePath = '')
+param([string]$Configuration = 'Release', [version]$Version, [string]$VcRuntimePath = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (!$Version) {
+    $project = [xml](Get-Content -LiteralPath "$root\src\InkboardPdfStudio\InkboardPdfStudio.csproj" -Raw -Encoding UTF8)
+    $Version = [version]$project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+}
 $release = Join-Path $root "artifacts\release-$Version"
 $work = Join-Path "$root\artifacts\package-work" ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $release -Force | Out-Null

@@ -37,6 +37,10 @@ public static class ContentClipboard
 
     private static ClipboardContent? _current;
 
+    // An isolated host can use its own WPF data object without touching
+    // another application's clipboard. The desktop uses the system by default.
+    internal static System.Windows.IDataObject? LocalDataStore { get; set; }
+
     public static ClipboardContent? Current
     {
         get => _current;
@@ -78,7 +82,9 @@ public static class ContentClipboard
             }
 
             var json = System.Text.Json.JsonSerializer.Serialize(content, content.GetType());
-            System.Windows.Clipboard.SetData(SystemClipboardFormat, kind + "\n" + json);
+            var value = kind + "\n" + json;
+            if (LocalDataStore is { } local) local.SetData(SystemClipboardFormat, value);
+            else System.Windows.Clipboard.SetData(SystemClipboardFormat, value);
         }
         catch (Exception ex)
         {
@@ -91,7 +97,9 @@ public static class ContentClipboard
     {
         try
         {
-            if (System.Windows.Clipboard.GetData(SystemClipboardFormat) is string text)
+            var value = LocalDataStore is { } local
+                ? local.GetData(SystemClipboardFormat) : System.Windows.Clipboard.GetData(SystemClipboardFormat);
+            if (value is string text)
             {
                 var separator = text.IndexOf('\n');
                 if (separator > 0)

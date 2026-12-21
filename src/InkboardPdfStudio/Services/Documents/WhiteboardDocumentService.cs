@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using InkboardPdfStudio.Editor.Ink;
@@ -43,9 +42,17 @@ public sealed class WhiteboardDocumentService : IWhiteboardDocumentService
     public WhiteboardDocument Load(string path)
     {
         var fullPath = NormalizePath(path);
-        var json = File.ReadAllText(fullPath);
-        var document = JsonSerializer.Deserialize<WhiteboardDocument>(json, Options)
-            ?? throw new InvalidDataException("白板文件为空或格式无效。");
+        var json = File.ReadAllBytes(fullPath);
+        // Files from this app are UTF-8 without a BOM. Retain StreamReader's legacy BOM detection.
+        var document = json.Length > 0 && json[0] is 0xff or 0xfe or 0xef or 0x00
+            ? JsonSerializer.Deserialize<WhiteboardDocument>(File.ReadAllText(fullPath), Options)
+            : JsonSerializer.Deserialize<WhiteboardDocument>(json, Options);
+        return Validate(document, fullPath);
+    }
+
+    private static WhiteboardDocument Validate(WhiteboardDocument? document, string fullPath)
+    {
+        if (document is null) throw new InvalidDataException("白板文件为空或格式无效。");
 
         if (document.FormatVersion < 1 || document.FormatVersion > WhiteboardDocument.CurrentFormatVersion)
         {
@@ -65,7 +72,10 @@ public sealed class WhiteboardDocumentService : IWhiteboardDocumentService
         };
     }
 
-    public void Save(string path, WhiteboardDocument document)
+    public void Save(string path, WhiteboardDocument document) => SaveVerified(path, document);
+
+    internal WhiteboardDocument SaveVerified(string path, WhiteboardDocument document,
+        Action<WhiteboardDocument, WhiteboardDocument>? verify = null)
     {
         var fullPath = NormalizePath(path);
         var directory = Path.GetDirectoryName(fullPath);
@@ -74,13 +84,11 @@ public sealed class WhiteboardDocumentService : IWhiteboardDocumentService
             Directory.CreateDirectory(directory);
         }
 
-        var normalized = document with
-        {
-            FormatVersion = WhiteboardDocument.CurrentFormatVersion,
-            Content = document.Content with { SourcePath = fullPath },
-            ExpansionRestrictions = document.ExpansionRestrictions ?? WhiteboardExpansionRestrictions.None,
-        };
-        var json = JsonSerializer.Serialize(normalized, Options);
+        var normalized = NormalizeDocument(document, fullPath);
+        var json = JsonSerializer.SerializeToUtf8Bytes(normalized, Options);
+        if (File.Exists(fullPath) && FileContent.Matches(fullPath, json))
+            return normalized;
+
         var temporaryPath = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
 
         try
@@ -91,14 +99,23 @@ public sealed class WhiteboardDocumentService : IWhiteboardDocumentService
                        FileAccess.Write,
                        FileShare.None,
                        bufferSize: 64 * 1024,
-                       FileOptions.WriteThrough))
-            using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+                       FileOptions.SequentialScan))
             {
-                writer.Write(json);
-                writer.Flush();
+                stream.Write(json);
                 stream.Flush(flushToDisk: true);
             }
+            // Check the complete byte stream (including ISF and embedded resources) and
+            // run the editor's round-trip validation before replacing the user's last good file.
+            if (!FileContent.Matches(temporaryPath, json))
+                throw new IOException("白板写入不完整，已保留原文件。");
+            var verified = normalized;
+            if (verify is not null)
+            {
+                verified = Validate(JsonSerializer.Deserialize<WhiteboardDocument>(json, Options), fullPath);
+                verify(document, verified);
+            }
             File.Move(temporaryPath, fullPath, true);
+            return verified;
         }
         finally
         {
@@ -108,6 +125,28 @@ public sealed class WhiteboardDocumentService : IWhiteboardDocumentService
             }
         }
     }
+
+    internal static void ExportCopy(string source, string destination, WhiteboardDocument document,
+        Action<WhiteboardDocument, WhiteboardDocument> verify, CancellationToken token)
+    {
+        ExportFile.Write(source, destination, FileExtension, () =>
+        {
+            var copy = NormalizeDocument(document, destination);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(copy, Options);
+            token.ThrowIfCancellationRequested();
+            var restored = Validate(JsonSerializer.Deserialize<WhiteboardDocument>(bytes, Options), destination);
+            verify(copy, restored);
+            return bytes;
+        }, token);
+    }
+
+    private static WhiteboardDocument NormalizeDocument(WhiteboardDocument document, string fullPath) =>
+        document with
+        {
+            FormatVersion = WhiteboardDocument.CurrentFormatVersion,
+            Content = document.Content with { SourcePath = fullPath },
+            ExpansionRestrictions = document.ExpansionRestrictions ?? WhiteboardExpansionRestrictions.None,
+        };
 
     private static string NormalizePath(string path)
     {

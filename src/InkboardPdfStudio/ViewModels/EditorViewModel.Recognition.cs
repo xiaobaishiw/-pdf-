@@ -31,13 +31,21 @@ public sealed partial class EditorViewModel
             if (SetProperty(ref _isOcrBusy, value))
             {
                 RaisePropertyChanged(nameof(OcrButtonText));
+                ExportDocumentCommand?.RaiseCanExecuteChanged();
                 RaisePropertyChanged(nameof(CanRequestScanEdit));
             }
         }
     }
     public string OcrButtonText => IsOcrBusy ? "取消识别" : "识别文字";
     public double OcrProgressValue { get => _ocrProgress; private set => SetProperty(ref _ocrProgress, value); }
-    public string RecognitionMessage { get => _recognitionMessage; private set => SetProperty(ref _recognitionMessage, value); }
+    public string RecognitionMessage
+    {
+        get => _recognitionMessage;
+        private set
+        {
+            if (SetProperty(ref _recognitionMessage, value)) RaisePropertyChanged(nameof(WorkspaceMessage));
+        }
+    }
     public bool IsChoosingOcrArea
     {
         get => _selectOcrArea;
@@ -57,20 +65,34 @@ public sealed partial class EditorViewModel
     public static IReadOnlyList<int> ParsePageRange(string range, int pages)
     {
         var result = new SortedSet<int>();
-        foreach (var part in range.Replace('，', ',').Replace('–', '-').Replace('—', '-').Split(','))
+        foreach (var (first, last) in ParsePageIntervals(range, pages))
+            result.UnionWith(Enumerable.Range(first, last - first + 1));
+        return result.ToArray();
+    }
+
+    // OCR needs individual pages. Filtering a review list needs only membership
+    // in the typed intervals, even for a large document or overlapping ranges.
+    internal static (int First, int Last)[] ParsePageIntervals(string range, int pages)
+    {
+        var result = new List<(int, int)>();
+        var text = range.Replace('，', ',').Replace('、', ',').Replace('–', '-').Replace('—', '-')
+            .Replace('－', '-').Replace('至', '-');
+        if (text.Any(c => c is >= '０' and <= '９'))
+            text = new string(text.Select(c => c is >= '０' and <= '９' ? (char)(c - '０' + '0') : c).ToArray());
+        foreach (var part in text.Split(','))
         {
             var bounds = part.Trim().Split('-');
-            if (bounds.Length > 2 || !int.TryParse(bounds[0], out var a) ||
-                !int.TryParse(bounds[^1], out var b) || a <= 0 || b < a || b > pages)
+            if (bounds.Length > 2 || !int.TryParse(bounds[0], out var first) ||
+                !int.TryParse(bounds[^1], out var last) || first <= 0 || last < first || last > pages)
                 throw new FormatException($"请输入 1 至 {pages} 之间的页码，例如 1-3, 5。");
-            for (var i = a; i <= b; i++) result.Add(i);
+            result.Add((first, last));
         }
         return result.ToArray();
     }
 
     public void StartRecognition(IEnumerable<int> pages, bool force = false, Rect? region = null)
     {
-        if (!HasDocument || !IsPdfDocument || IsOcrBusy || _currentDocument is null) return;
+        if (!HasDocument || !IsPdfDocument || IsOcrBusy || IsExporting || _currentDocument is null) return;
         if (IsPdfEditing) { Notice("请完成 PDF 编辑后再识别文字"); return; }
         var targets = pages.Distinct().Where(p => p >= 1 && p <= TotalPages).ToArray();
         if (targets.Length == 0) return;
@@ -133,9 +155,18 @@ public sealed partial class EditorViewModel
     {
         CancelRecognition();
         ForgetCorrections();
+        _openPageHistory?.ClearRecognition();
+        if (_latestWorkspace is { } live)
+        {
+            // Returning from an earlier save must not resurrect cleared OCR.
+            RemoveCorrections(live.Undo);
+            RemoveCorrections(live.Redo);
+            _latestWorkspace = live with { Recognition = [], Lines = [], Pictures = [], Corrections = false };
+        }
         _recognizedPages.Clear();
         _editedScanLines.Clear();
-        _mergedText.Clear();
+        _pictureText.Clear();
+        InvalidateTextIndex();
         ClearTextRange();
         _pageTextSelections.Clear();
         NotifyTextSurface();
@@ -151,6 +182,7 @@ public sealed partial class EditorViewModel
 
     internal void ReleaseTextSession()
     {
+        if (!_applyingVersion) ResetLocalVersions();
         ResetOcrCache();
         _recognitionGeneration++;
         ++_noticeGeneration;
@@ -159,7 +191,8 @@ public sealed partial class EditorViewModel
         if (_textSelectionService is PdfTextSelectionService native) native.Invalidate(_currentDocument?.EngineDocument);
         _recognizedPages.Clear();
         _editedScanLines.Clear();
-        _mergedText.Clear();
+        _pictureText.Clear();
+        InvalidateTextIndex();
         _activeRange = null;
         IsChoosingOcrArea = IsOcrBusy = IsRecognitionModeEnabled = false;
         RecognitionMessage = "";
@@ -179,6 +212,7 @@ public sealed partial class EditorViewModel
         RaisePropertyChanged(nameof(CanRequestScanEdit));
         RaisePropertyChanged(nameof(SelectionEditLabel));
         RaisePropertyChanged(nameof(SelectionEditHint));
+        RaisePropertyChanged(nameof(EditNoticeAtBottom));
         TextSurfaceChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -245,6 +279,10 @@ public sealed partial class EditorViewModel
                 if (TrySelectKnownArea(page, area, prepared.Value.Analysis, prepared.Value.Index, orientation))
                     return;
             }
+            if(recognizer is WindowsOfflineOcrService && !pendingAreaLookup &&
+                document.EngineDocument is { } engine && targets.Length>0 &&
+                !engine.PageLayouts[targets[0]-1].HasNativeText)
+                NeuralOcrEngine.PrepareForPage();
             IsOcrBusy = IsRecognitionModeEnabled = true;
             OcrProgressValue = 0;
             foreach (var number in targets)
@@ -294,7 +332,7 @@ public sealed partial class EditorViewModel
                         ForgetCorrections(number);
                         _recognizedPages[number] = read;
                         updated = true;
-                        _mergedText.Remove(number);
+                        InvalidateTextIndex(number);
                         if (_activeRange?.PageNumber == number) ClearTextRange();
                     }
                     var selectedIndex = MergedPage(number, result.Index);
@@ -368,8 +406,8 @@ public sealed partial class EditorViewModel
 
     private static Point Center(Rect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
 
-    private static TextQuad PictureQuad(OcrImage image) => TextQuad.FromRect(new Rect(0, 0, 1, 1))
-        .Map(PdfTextMark.ImageTransform(image.Box, image.Angle).Transform);
+    private static TextQuad PictureQuad(OcrImage image) =>
+        new PageTextOverlays.Picture(image.Id, image.Box, image.Angle).Quad;
 
     private static RecognizedImage[] CombineImages(RecognizedPage old, RecognizedPage page) =>
         page.Inserted.Select(next =>
@@ -390,30 +428,8 @@ public sealed partial class EditorViewModel
     {
         if (_mergedText.TryGetValue(page, out var merged)) return merged;
         if (!_recognizedPages.TryGetValue(page, out var recognized)) return native;
-        var inserted = GetOcrImages(page);
-        var pictures = inserted.Select(PictureQuad).ToArray();
-        IEnumerable<TextLine> Visible(IEnumerable<TextLine> lines, int above)
-        {
-            foreach (var line in lines)
-            {
-                if (pictures.Length == 0 && native.Space.Bounds.Contains(line.Bounds)) { yield return line; continue; }
-                var atoms = new List<TextAtom>();
-                foreach (var a in line.Atoms)
-                {
-                    var p = a.Quad.Center;
-                    if (native.Space.Bounds.Contains(p) && !pictures.Skip(above).Any(q => q.Contains(p))) atoms.Add(a);
-                    else if (atoms.Count > 0)
-                    {
-                        if (atoms.Any(g => !g.IsSpace)) yield return new TextLine(atoms);
-                        atoms = [];
-                    }
-                }
-                if (atoms.Any(g => !g.IsSpace)) yield return new TextLine(atoms);
-            }
-        }
-        var imageLines = inserted.SelectMany((img, i) => Visible(recognized.Inserted.FirstOrDefault(x => x.Id == img.Id)?
-            .Project(img.Box, img.Angle) ?? [], i + 1));
-        merged = new(native.Space, PageTextIndex.MergeRecognized(Visible(native.Lines, 0), Visible(recognized.Lines, 0).Concat(imageLines)));
+        var pictures = GetOcrImages(page).Select(i => new PageTextOverlays.Picture(i.Id, i.Box, i.Angle)).ToArray();
+        merged = PageTextOverlays.Merge(native, recognized, pictures);
         if (_mergedText.Count >= 24) _mergedText.Remove(_mergedText.Keys.First());
         return _mergedText[page] = merged;
     }

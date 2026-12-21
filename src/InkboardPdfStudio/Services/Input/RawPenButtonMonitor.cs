@@ -33,7 +33,6 @@ public sealed class RawPenButtonMonitor : IDisposable
     private const int HidpStatusSuccess = 0x00110000;
 
     private const int MaxButtonsPerReport = 32;
-    private const int ArrivalLogLimit = 16;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RawInputDevice
@@ -85,11 +84,11 @@ public sealed class RawPenButtonMonitor : IDisposable
         IntPtr report,
         uint reportLength);
 
-    private readonly Dictionary<IntPtr, HashSet<ushort>> _lastButtons = new();
+    private readonly Dictionary<IntPtr, uint> _lastButtons = new();
+    private readonly ushort[] _usages = new ushort[MaxButtonsPerReport];
     private readonly Dictionary<IntPtr, IntPtr> _preparsed = new();
     private HwndSource? _hookTarget;
     private bool _stoppedLogged;
-    private int _arrivalsLogged;
 
     /// <summary>笔侧键状态变化（UI 线程触发），事件形状与 WinTab 通道一致。</summary>
     public event Action<WinTabButtonInput>? ButtonChanged;
@@ -244,18 +243,13 @@ public sealed class RawPenButtonMonitor : IDisposable
         var headerSize = (uint)Marshal.SizeOf<RawInputHeader>();
         var size = 0u;
         GetRawInputData(rawInput, RidInput, IntPtr.Zero, ref size, headerSize);
-        if (size == 0)
-        {
-            return;
-        }
+        if (size < headerSize + 8 || size > headerSize + 8 + 4096 * 64) return;
 
         var buffer = Marshal.AllocHGlobal((int)size);
         try
         {
-            if (GetRawInputData(rawInput, RidInput, buffer, ref size, headerSize) == uint.MaxValue)
-            {
-                return;
-            }
+            var bytes = GetRawInputData(rawInput, RidInput, buffer, ref size, headerSize);
+            if (bytes == uint.MaxValue || bytes < headerSize + 8 || bytes > size) return;
 
             var header = Marshal.PtrToStructure<RawInputHeader>(buffer);
             if (header.Type != RimTypeHid)
@@ -263,16 +257,11 @@ public sealed class RawPenButtonMonitor : IDisposable
                 return;
             }
 
-            if (_arrivalsLogged < ArrivalLogLimit)
-            {
-                _arrivalsLogged++;
-                DebugLog.Write($"[RawHID] HID input arrival #{_arrivalsLogged}/{ArrivalLogLimit}");
-            }
-
             var offset = (int)headerSize;
             var reportSize = (uint)Marshal.ReadInt32(buffer, offset);
             var reportCount = (uint)Marshal.ReadInt32(buffer, offset + 4);
-            if (reportSize is 0 or > 4096 || reportCount is 0 or > 64)
+            if (reportSize is 0 or > 4096 || reportCount is 0 or > 64 ||
+                reportSize * reportCount > bytes - headerSize - 8)
             {
                 return;
             }
@@ -301,13 +290,12 @@ public sealed class RawPenButtonMonitor : IDisposable
 
     private void ProcessReport(IntPtr device, IntPtr preparsed, IntPtr report, uint reportSize)
     {
-        var usages = new ushort[MaxButtonsPerReport];
-        var usageLength = (uint)usages.Length;
+        var usageLength = (uint)_usages.Length;
         if (HidP_GetUsages(
                 HidpInput,
                 UsagePageButton,
                 0,
-                usages,
+                _usages,
                 ref usageLength,
                 preparsed,
                 report,
@@ -316,40 +304,25 @@ public sealed class RawPenButtonMonitor : IDisposable
             return;
         }
 
-        var pressed = new HashSet<ushort>();
-        for (var index = 0; index < usageLength && index < usages.Length; index++)
-        {
-            pressed.Add(usages[index]);
-        }
+        UpdateUsages(device, _usages.AsSpan(0, (int)Math.Min(usageLength, (uint)_usages.Length)));
+    }
 
-        if (!_lastButtons.TryGetValue(device, out var previous))
-        {
-            // 首见登记基线；已按下的键立即上报一次按下沿，避免整段丢失。
-            _lastButtons[device] = pressed;
-            foreach (var usage in pressed)
-            {
-                Emit(device, usage, pressed: true);
-            }
-
-            return;
-        }
-
-        _lastButtons[device] = pressed;
-        foreach (var usage in previous)
-        {
-            if (!pressed.Contains(usage))
-            {
-                Emit(device, usage, pressed: false);
-            }
-        }
-
-        foreach (var usage in pressed)
-        {
-            if (!previous.Contains(usage))
-            {
-                Emit(device, usage, pressed: true);
-            }
-        }
+    // Only Button-page usages 2..8 have actions. Build the mask before calling
+    // any callback, so another input message may safely reuse the scratch array.
+    internal void UpdateUsages(IntPtr device, ReadOnlySpan<ushort> usages)
+    {
+        uint pressed = 0;
+        foreach (var usage in usages)
+            if (usage is >= 2 and <= 8) pressed |= 1u << usage;
+        _lastButtons.TryGetValue(device, out var previous);
+        if (previous == pressed) return;
+        if (pressed == 0) _lastButtons.Remove(device);
+        else _lastButtons[device] = pressed;
+        uint changed = previous ^ pressed;
+        for (ushort usage = 2; usage <= 8; usage++)
+            if ((changed & previous & (1u << usage)) != 0) Emit(device, usage, pressed: false);
+        for (ushort usage = 2; usage <= 8; usage++)
+            if ((changed & pressed & (1u << usage)) != 0) Emit(device, usage, pressed: true);
     }
 
     private void Emit(IntPtr device, ushort usage, bool pressed)
@@ -367,8 +340,6 @@ public sealed class RawPenButtonMonitor : IDisposable
             $"raw:{device.ToInt64()}",
             pressed ? PenButtonPhase.Down : PenButtonPhase.Up,
             DateTimeOffset.UtcNow);
-        DebugLog.Write(
-            $"[RawHID] usage={usage} name='{rawName}' phase={input.Phase} key={input.Key}");
         ButtonChanged?.Invoke(input);
     }
 

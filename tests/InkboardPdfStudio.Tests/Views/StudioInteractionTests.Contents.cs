@@ -1,0 +1,134 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using InkboardPdfStudio.Editor.Core;
+using InkboardPdfStudio.Infrastructure;
+using InkboardPdfStudio.Services.Documents;
+using InkboardPdfStudio.Tests.Services.Documents;
+using InkboardPdfStudio.ViewModels;
+using InkboardPdfStudio.Views;
+using InkboardPdfStudio.Views.Controls;
+
+namespace InkboardPdfStudio.Tests.Views;
+
+public static partial class StudioInteractionTests
+{
+    private static async Task ExerciseContents(Window window, EditorLayout layout, EditorViewModel vm, string sample)
+    {
+        var path = Path.ChangeExtension(sample, "contents.pdf");
+        StudioContentsTests.MakeContents(path);
+        var before = File.ReadAllBytes(path);
+        vm.OpenDocument(path);
+        window.Show();
+        await vm.EnsureCurrentPagePreviewLoadedAsync();
+        await vm.ActiveOcrCache;
+        await Settle();
+        var study = layout.Study;
+        var workspace = layout.Workspace;
+        var viewer = workspace.PageScrollViewer;
+        await InvokeButton(layout, "打开目录");
+        await study.ActiveContents;
+        await Settle();
+        TestAssert.True(study.IsVisible && study.Entries.Items.Count == 5, study.ContentsStatus.Text);
+        TestAssert.True(study.ContentsStatus.Text.Contains("跳过"));
+        vm.ZoomToPageZoom(1.85);
+        await Settle();
+        viewer.ScrollToVerticalOffset(342);
+        await Settle();
+        double Y() => viewer.VerticalOffset;
+        double X() => viewer.HorizontalOffset;
+        double original = Y(), horizontal = X();
+        TestAssert.True(original > 300 && vm.CurrentPageNumber == 1);
+        TestAssert.True(!workspace.TravelTools.IsVisible);
+        study.Entries.SelectedIndex = 2;
+        await vm.EnsureCurrentPagePreviewLoadedAsync();
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 11 && workspace.TravelBack.IsEnabled && workspace.TravelBack.IsVisible);
+        var destination = Y();
+        void Report(string step) => Console.WriteLine($"PLACE {step} p={vm.CurrentPageNumber} zoom={vm.PageZoom:F2} offset={X():F1},{Y():F1} size={viewer.ViewportWidth:F1}x{viewer.ViewportHeight:F1} fit={vm.PageFitScale:F4}");
+        Report("link");
+        TestAssert.True(destination > 5000, $"continuous jump {destination}");
+        var surface = Find<ContinuousPageSurface>(layout).First(s => s.IsLoaded && s.DataContext is ContinuousPageItemViewModel { PageNumber: 11 });
+        var point = surface.SurfaceRoot.TranslatePoint(
+            new Point(surface.SurfaceRoot.ActualWidth * 40 / 600, surface.SurfaceRoot.ActualHeight * 365 / 800), viewer);
+        TestAssert.True(Math.Abs(point.Y - 48) < 3, $"named destination location {point.Y}");
+        Capture(layout, "contents-light");
+        await InvokeButton(workspace, "返回原处");
+        await vm.EnsureCurrentPagePreviewLoadedAsync();
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 1 && Math.Abs(original - Y()) < 3 && Math.Abs(horizontal - X()) < 3,
+            $"initial place y {original} / {Y()}, x {horizontal} / {X()}");
+        await InvokeButton(workspace, "前进到阅读位置");
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 11 && Math.Abs(destination - Y()) < 3, $"forward {destination} / {Y()}");
+        Report("forward");
+        vm.ZoomToPageZoom(1.3);
+        await Settle();
+        Report("zoom");
+        TestAssert.True(workspace.Travel(false));
+        await Settle();
+        Report("back to start");
+        TestAssert.True(vm.CurrentPageNumber == 1 && Math.Abs(vm.PageZoom - 1.85) < .01 && Math.Abs(original - Y()) < 3,
+            $"expected first page 185% offset {original}");
+        TestAssert.True(workspace.Travel(true));
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 11 && Math.Abs(vm.PageZoom - 1.3) < .01);
+        ThemeManager.Shared.SetMode(AppThemeMode.Dark);
+        await InvokeButton(study, "按页查看");
+        await study.ActiveContents;
+        await Settle();
+        TestAssert.True(study.Entries.Items.Count == 14);
+        Capture(layout, "contents-previews");
+        study.Filter.Text = "12";
+        TestAssert.True(study.Entries.Items.Count == 1 && study.Entries.Items[0] is ContentsEntry { PageNumber: 12 });
+        study.Entries.SelectedIndex = 0;
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 12);
+        study.Filter.Clear();
+        await InvokeButton(study, "看 PDF 目录");
+        await study.ActiveContents;
+        TestAssert.Equal(5, study.Entries.Items.Count);
+        vm.SetPageDisplayMode(PageDisplayMode.SinglePage);
+        await Settle();
+        vm.ZoomToPageZoom(2);
+        await Settle();
+        viewer.ScrollToVerticalOffset(205);
+        viewer.ScrollToHorizontalOffset(46);
+        await Settle();
+        var single = Y();
+        var singleX = X();
+        study.Entries.SelectedIndex = 3;
+        await vm.EnsureCurrentPagePreviewLoadedAsync();
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 13 && Y() > single);
+        TestAssert.True(workspace.Travel(false));
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 12 && Math.Abs(Y() - single) < 3 && Math.Abs(X() - singleX) < 3,
+            $"single restored {single} vs {Y()}, {singleX} vs {X()}");
+        study.Close();
+        ApplicationCommands.Find.Execute(null, layout);
+        await Settle();
+        layout.FindBar.Query.Text = "Lesson 4";
+        await layout.FindBar.SearchAsync(false);
+        await Settle();
+        TestAssert.True(layout.FindBar.IsVisible && vm.CurrentPageNumber == 4);
+        TestAssert.True(workspace.Travel(false));
+        await Settle();
+        TestAssert.True(vm.CurrentPageNumber == 12 && Math.Abs(Y() - single) < 3);
+        TestAssert.True(!vm.HasUnsavedChanges && before.SequenceEqual(File.ReadAllBytes(path)));
+        vm.OpenDocument(sample);
+        await vm.EnsureCurrentPagePreviewLoadedAsync();
+        await Settle();
+        TestAssert.True(!workspace.TravelTools.IsVisible && !workspace.Travel(false) && !layout.FindBar.IsVisible);
+        var old = vm.ActiveRecognition;
+        await InvokeButton(layout, "打开目录");
+        await study.ActiveContents;
+        await Settle();
+        TestAssert.True(study.Entries.Items.Count == 2 && ReferenceEquals(old, vm.ActiveRecognition));
+        TestAssert.True(study.OutlineSource.Text == "页首摘录" && !vm.HasUnsavedChanges);
+        Capture(layout, "contents-fallback");
+        ThemeManager.Shared.SetMode(AppThemeMode.Light);
+        Console.WriteLine($"PASS CONTENTS WPF XYZ y={point.Y:F2} DIP, continuous back and forward, zoom, single, find, reopen, no scan");
+    }
+}

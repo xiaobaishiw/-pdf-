@@ -284,9 +284,12 @@
                        IsOpen="{Binding IsSettingsOpen, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
                        Placement="Right"
                        AllowsTransparency="True"
-                       PopupAnimation="Fade"
+                       PopupAnimation="None"
                        StaysOpen="False">
-                    <Grid Background="Transparent">
+                    <!-- Hide the presentation before the two-way close clears the tip
+                         anchor and switches the shared content back to the full sheet. -->
+                    <Grid Background="Transparent"
+                          Visibility="{Binding IsOpen, ElementName=SettingsPopup, FallbackValue=Collapsed, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Border Margin="8"
                                 Background="Transparent"
                                 BorderThickness="0">

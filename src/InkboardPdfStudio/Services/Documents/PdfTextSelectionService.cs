@@ -53,7 +53,7 @@ public sealed class PdfTextSelectionService : IPdfTextSelectionService
         return await PdfRenderGate.RunAsync(() =>
         {
             token.ThrowIfCancellationRequested();
-            using var reader = new PdfReader(document.EngineDocument?.OpenReadStream() ?? File.OpenRead(document.FilePath));
+            using var reader = PdfReaders.Open(document.FilePath, document.EngineDocument?.Content);
             using var pdf = new PdfDocument(reader);
             var content = PdfPageAnalysis.Read(pdf.GetPage(page), token);
             var text = new PageTextIndex(content.Space, content.Lines);

@@ -36,13 +36,13 @@
         <Style x:Key="ShapeAnnotationCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{Binding FillBrush}" />
             <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
-            <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
+            <Setter Property="BorderThickness" Value="{Binding DisplayBorder}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter Property="Background" Value="{Binding FillBrush}" />
                     <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
-                    <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
+                    <Setter Property="BorderThickness" Value="{Binding DisplayBorder}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -225,6 +225,7 @@
 
                                 <controls:PdfMarkSurface Editor="{Binding}" Page="{Binding CurrentPageNumber}" Panel.ZIndex="9" />
                                 <controls:PdfMarkSurface Editor="{Binding}" Page="{Binding CurrentPageNumber}" PicturesOnly="True" Panel.ZIndex="17"/>
+                                <controls:RecallSurface Editor="{Binding}" Page="{Binding CurrentPageNumber}" Panel.ZIndex="22"/>
                                 <controls:HandwritingLayer x:Name="HandwritingSurface"
                                                            SelectedTool="{Binding SelectedTool}"
                                                            IsRecognitionModeEnabled="{Binding IsRecognitionModeEnabled}"
@@ -627,6 +628,25 @@
                         </Grid>
                     </Grid>
                 </ScrollViewer>
+                <Border x:Name="LinkHint" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                        Margin="20,0,0,80" Padding="11,7" Panel.ZIndex="19"
+                        IsHitTestVisible="False" Visibility="Collapsed" Style="{StaticResource FloatingPagerCardStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
+                              VerticalAlignment="Center" Margin="1,0,8,0" Data="M2,1 V5 Q2,9 6,9 H15 M10,4 L15,9 L10,14"/>
+                        <TextBlock x:Name="LinkHintLabel" VerticalAlignment="Center" FontSize="13"
+                                   FontWeight="Medium" Foreground="{DynamicResource AppTextBrush}"/>
+                    </StackPanel>
+                </Border>
+
+                <Canvas x:Name="ReviewCue" IsHitTestVisible="False" Visibility="Hidden"
+                        ClipToBounds="True" Panel.ZIndex="17">
+                    <Path Stroke="White" StrokeThickness="5" Opacity=".9" StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="{Binding Data,ElementName=ReviewFocus}"/>
+                    <Path x:Name="ReviewFocus" Stroke="#2266CB" StrokeThickness="2.2" StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                </Canvas>
+
                 <controls:PdfEditBar Grid.Row="1" Panel.ZIndex="40" Surface="{Binding ElementName=BlockEditor}"
                     Visibility="{Binding IsPdfEditing,Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
@@ -676,6 +696,19 @@
                         Style="{StaticResource FloatingPagerCardStyle}">
                     <StackPanel Orientation="Horizontal"
                                 VerticalAlignment="Center">
+                        <StackPanel x:Name="TravelTools" Orientation="Horizontal" Visibility="Collapsed">
+                            <Button x:Name="TravelBack" Style="{StaticResource ViewportButton}" Click="BackToPlace"
+                                    AutomationProperties.Name="返回原处" ToolTip="返回原处 (Alt+←)" Width="31">
+                                <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round" Data="M6,1 L1,6 L6,11 M1,6 H9 Q14,6 14,11 V14"/>
+                            </Button>
+                            <Button x:Name="TravelForward" Style="{StaticResource ViewportButton}" Click="ForwardToPlace"
+                                    AutomationProperties.Name="前进到阅读位置" ToolTip="向前 (Alt+→)" Width="31">
+                                <Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6"
+                                      StrokeLineJoin="Round" Data="M9,1 L14,6 L9,11 M14,6 H6 Q1,6 1,11 V14"/>
+                            </Button>
+                            <Border Width="1" Height="17" Background="{DynamicResource AppBorderStrongBrush}" Margin="6,0"/>
+                        </StackPanel>
                         <Button Content="&lt;" ToolTip="上一页" AutomationProperties.Name="上一页"
                                 Command="{Binding PreviousPageCommand}"
                                 Style="{StaticResource ViewportButton}"

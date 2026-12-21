@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using InkboardPdfStudio.Converters;
 using InkboardPdfStudio.Editor.Core;
 using InkboardPdfStudio.Infrastructure;
+using InkboardPdfStudio.Services.Documents;
 using InkboardPdfStudio.Tests.Services.Documents;
 using InkboardPdfStudio.ViewModels;
 using InkboardPdfStudio.Views;
@@ -44,7 +45,15 @@ public static partial class StudioInteractionTests
             };
             app.Dispatcher.BeginInvoke(new Action(async () =>
             {
-                try { await ExerciseAsync(); }
+                try
+                {
+                    if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSaveBenchmark")
+                        await StudioSaveBenchmark.RunAsync();
+                    else if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") is "RemotePenEntry" or "RemotePenPackets")
+                        await ExercisePenEntry(app);
+                    else
+                        await ExerciseAsync();
+                }
                 catch (Exception ex) { Console.WriteLine($"FAIL UI {ex}"); failed = true; }
                 finally { app.Shutdown(failed ? 1 : 0); }
             }));
@@ -75,7 +84,10 @@ public static partial class StudioInteractionTests
         AppContext.SetData("Inkboard.OcrCachePath", Path.Combine(temp.FullName, "cache"));
         ThemeManager.Shared.Initialize();
         ThemeManager.Shared.SetMode(AppThemeMode.Light);
-        var vm = new EditorViewModel();
+        using var writer = Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSaveInteraction"
+            ? new StudioReopenTests.DelayedWriter() : null;
+        var vm = writer == null ? new EditorViewModel() : StudioReopenTests.Create(new(), writer,
+            new WhiteboardRecoveryService(Path.Combine(temp.FullName, "recovery")));
         var layout = new EditorLayout { DataContext = vm };
         var window = new Window
         {
@@ -91,6 +103,284 @@ public static partial class StudioInteractionTests
         };
         try
         {
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioDiagramInteraction")
+            {
+                await ExerciseDiagram(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioAnswerPaperInteraction")
+            {
+                await ExerciseAnswerPaper(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioWorkbookInteraction")
+            {
+                await ExerciseWorkbook(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioRecallInteraction")
+            {
+                await ExerciseRecall(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioProofSpaceInteraction")
+            {
+                await ExerciseProofSpaces(window,layout,path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioProofInteraction")
+            {
+                await ExerciseProof(window,layout,vm,path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioTypesetInteraction")
+            {
+                window.Show();
+                await Settle();
+                await ExerciseTypeset(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioObjectInteraction")
+            {
+                window.Show();await Settle();
+                await ExerciseObjects(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioResourceInteraction")
+            {
+                window.Show();await Settle();
+                await ExerciseResource(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSpeedInteraction")
+            {
+                window.Show();await Settle();
+                await ExerciseSpeed(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioVersionInteraction")
+            {
+                window.Show();await Settle();
+                await ExerciseVersions(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioFindResultsInteraction")
+            {
+                await ExerciseSearch(window, layout, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSearchReference")
+            {
+                await ExerciseSearchReference(window, layout, vm, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioHandoutLinksInteraction")
+            {
+                await ExerciseHandoutLinks(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioLinkInteraction")
+            {
+                await ExerciseLinks(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioContentsInteraction")
+            {
+                await ExerciseContents(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioNotesInteraction")
+            {
+                await ExerciseNotes(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioCopyInteraction")
+            {
+                await ExerciseCopy(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioCopyReference")
+            {
+                await ExerciseCopyReference(window, layout, vm, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioExtractInteraction")
+            {
+                await ExerciseExtract(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioHandoutInteraction")
+            {
+                await ExerciseHandout(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioHandoutReference")
+            {
+                await ExerciseHandoutReference(window, layout, vm, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioRoundInteraction")
+            {
+                await ExerciseRound(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioLectureInteraction")
+            {
+                await ExerciseLecture(vm, path, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioHighlighterInteraction")
+            {
+                await ExerciseHighlighter(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioStudyWritingInteraction")
+            {
+                await ExerciseStudyWriting(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSearchCopyInteraction")
+            {
+                await ExerciseSearchCopy(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSearchCopyReference")
+            {
+                await ExerciseSearchCopyReference(window, layout, vm, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioAgainInteraction")
+            {
+                await ExerciseAgain(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioAgainCacheInteraction")
+            {
+                await ExerciseAgainCache(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioGlyphInteraction")
+            {
+                await ExerciseGlyphDrag(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioReviewInteraction")
+            {
+                await ExerciseReview(window, layout, path, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioPageInteraction")
+            {
+                window.Show();await Settle();
+                await ExercisePageCommands(layout,vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioProfileInteraction")
+            {
+                var sample = StudioProfileTests.WithSrgb(StudioScanFixtures.Market(true,true).Pdf);
+                await ExerciseScanWindow(window,layout,vm,path,sample,StudioScanFixtures.Heading,
+                    "WINTER FAIR",new Vector(40,137),"srgb-ui",desktop:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioShadingInteraction")
+            {
+                await ExerciseScanWindow(window,layout,vm,path,StudioScanFixtures.Market(true,true).Pdf,
+                    StudioScanFixtures.Heading,"WINTER FAIR",new Vector(40,137),"paper-ui");
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioRotationInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(90).Pdf,
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(126,0), "turn-ui");
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioReverseInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(-90).Pdf,
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(-126,0), "reverse-ui", true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioUpsideDownInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(180).Pdf,
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(0,126), "upside-ui", true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioObliqueInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(-24,neighbour:true).Pdf,
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(-51,-115), "oblique-ui", true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioNativeTurnInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioObliqueTests.Native(-24),
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(-51,-115), "native-ui", native:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioPageTurnInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioObliqueTests.TurnPage(StudioScanFixtures.Market(true,true).Pdf,90),
+                    StudioScanFixtures.Heading, "WINTER FAIR", new Vector(-137,40), "page-turn-ui");
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioTypographyInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioTypographyTests.Typeset(new(StudioTypographyTests.Caption, "Arial", .085)).Pdf,
+                    StudioTypographyTests.Caption, "NORTH PARK", new Vector(55,120), "tracking-ui");
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioComparisonInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Market(true,true).Pdf,
+                    StudioScanFixtures.Heading, "WINTER FAIR", new Vector(40,137), "comparison-ui", desktop:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioComparisonNativeInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioObliqueTests.Native(-24),
+                    StudioScanFixtures.Heading, "COAST ROAD", new Vector(-51,-115), "review-native-ui", native:true, desktop:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioTurnWordInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(90).Pdf,
+                    StudioScanFixtures.Heading, "EAST", new Vector(126,0), "turn-word-ui", convert:true, desktop:true, wordStart:7);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSlantWordInteraction")
+            {
+                await ExerciseScanWindow(window, layout, vm, path, StudioScanFixtures.Oriented(-24,neighbour:true).Pdf,
+                    StudioScanFixtures.Heading, "EAST", new Vector(-51,-115), "slant-word-ui", convert:true, desktop:true, wordStart:7);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioReferenceInteraction")
+            {
+                await ExerciseReference(vm,temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioChineseTurnInteraction")
+            {
+                await ExerciseScanWindow(window,layout,vm,path,StudioScanFixtures.ChineseTitle("离线识别中文",90),
+                    "离线识别中文","本地编辑中文",new Vector(120,0),"chinese-turn-ui",desktop:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioChineseSlantInteraction")
+            {
+                await ExerciseScanWindow(window,layout,vm,path,StudioScanFixtures.ChineseTitle("繁體中文圖片資訊",-24),
+                    "繁體中文圖片資訊","編輯文字內容",new Vector(-51,-115),"chinese-slant-ui",convert:true,desktop:true);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioSaveQueueInteraction")
+            {
+                await ExerciseSaveQueue(temp.FullName);
+                return;
+            }
+            if (writer != null)
+            {
+                await ExerciseSave(window, layout, vm, path, writer);
+                return;
+            }
             vm.OpenDocument(path);
             vm.SelectTool(EditorToolKind.Select);
             vm.SelectedRibbonTab = EditorRibbonTab.Start;
@@ -98,6 +388,34 @@ public static partial class StudioInteractionTests
             await vm.EnsureCurrentPagePreviewLoadedAsync();
             await vm.EnsureThumbnailPreviewsLoadedAsync();
             await Settle();
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "RemotePenInteraction")
+            {
+                await ExerciseRemotePen(window, layout, vm, path);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioWordInteraction")
+            {
+                vm.StartRecognition([1]);
+                await vm.ActiveRecognition;
+                var previous = vm.ActiveRecognition;
+                var page = (await vm.ReadTextPageAsync(1))!;
+                await CheckWordDrag(layout, vm, page, page.Lines.Single(l => l.Text.Contains("离线识别中文")));
+                TestAssert.Same(previous, vm.ActiveRecognition);
+                var slidePath = Path.Combine(temp.FullName, "title.pdf");
+                StudioTextTests.CreateTitleSlide(slidePath, jpeg: true);
+                await CheckTitleDrag(layout, vm, slidePath);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioParagraphInteraction")
+            {
+                await ExerciseParagraph(layout, vm, temp.FullName);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioTimelineInteraction")
+            {
+                await ExerciseTimeline(layout, vm, temp.FullName);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "StudioHistoryInteraction")
             {
                 await ExerciseHistory(layout, vm, temp.FullName);

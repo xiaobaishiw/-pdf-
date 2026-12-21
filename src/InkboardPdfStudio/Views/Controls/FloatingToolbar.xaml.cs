@@ -302,6 +302,10 @@ public partial class FloatingToolbar : UserControl
 
     }
 
+    internal bool OwnsSettingsWindow(nint hwnd)
+        => SettingsPopup.IsOpen && SettingsPopup.Child is { } child &&
+           PresentationSource.FromVisual(child) is System.Windows.Interop.HwndSource source && source.Handle == hwnd;
+
     private void UpdateSettingsPopupPlacement()
     {
         if (SettingsPopup is null)
@@ -322,12 +326,18 @@ public partial class FloatingToolbar : UserControl
             }
 
             SettingsPopup.PlacementTarget = host;
-            SettingsPopup.Placement = PlacementMode.RelativePoint;
-            SettingsPopup.HorizontalOffset = local.X + 18;
-            SettingsPopup.VerticalOffset = local.Y + 18;
+            SettingsPopup.CustomPopupPlacementCallback = (size, target, _) =>
+            {
+                var p = PlaceAtTip(local, size, target);
+                return [new CustomPopupPlacement(p, PopupPrimaryAxis.None)];
+            };
+            SettingsPopup.HorizontalOffset = 0;
+            SettingsPopup.VerticalOffset = 0;
+            SettingsPopup.Placement = PlacementMode.Custom;
             return;
         }
 
+        SettingsPopup.CustomPopupPlacementCallback = null;
         SettingsPopup.PlacementTarget = Chrome;
         SettingsPopup.Placement = DockState.Edge switch
         {
@@ -338,6 +348,20 @@ public partial class FloatingToolbar : UserControl
         };
         SettingsPopup.HorizontalOffset = DockState.Edge is ToolbarDockEdge.Left ? 10 : DockState.Edge is ToolbarDockEdge.Right ? -10 : 0;
         SettingsPopup.VerticalOffset = DockState.Edge is ToolbarDockEdge.Top ? 10 : DockState.Edge is ToolbarDockEdge.Bottom ? -10 : 0;
+    }
+
+    // Stay clear of the nib. If the panel would cross an edge, put it on
+    // the other side using its measured size, even inside a non-maximized window.
+    internal static Point PlaceAtTip(Point tip, Size panel, Size viewport)
+    {
+        static double Position(double x, double size, double limit)
+        {
+            const double gap = 12;
+            double side = x + gap + size <= limit ? x + gap : x - gap - size;
+            return Math.Clamp(side, 0, Math.Max(0, limit-size));
+        }
+        return new Point(Position(tip.X, panel.Width, viewport.Width),
+            Position(tip.Y, panel.Height, viewport.Height));
     }
 
     private void UpdateViewportCaps(Rect bounds)

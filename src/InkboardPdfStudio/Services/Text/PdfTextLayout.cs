@@ -17,6 +17,10 @@ internal sealed class PdfTextLayout
     private readonly List<Rect> _painted = [];
     internal IReadOnlyList<Rect> PaintedAreas => _painted;
     internal double Height { get; private set; }
+    internal double Width { get; private set; }
+    internal double FirstBaseline => _rows[0].Baseline;
+    internal int RowCount => _rows.Count;
+    internal IEnumerable<string> RowText => _rows.Select(r => string.Concat(r.Segments.Select(s => s.Text)));
 
     // Use the same origin, baseline and decorations as Draw. Line spacing advances the
     // next baseline but by itself paints nothing below the last character.
@@ -26,8 +30,7 @@ internal sealed class PdfTextLayout
         {
             if (area.IsEmpty) return;
             Height = Math.Max(Height, area.Bottom);
-            area.Offset(box.X, box.Y);
-            _painted.Add(area);
+            _painted.Add(box.PageArea(area));
         }
 
         foreach (var part in row.Segments)
@@ -35,12 +38,13 @@ internal sealed class PdfTextLayout
             var size = (float)part.Style.Size;
             if (part.Style.Background.A > 0) Add(new(part.X, row.Top, part.Width, row.Height));
             if (part.Style.Underline) Add(Underline(part, row));
+            if (part.Style.Strike) Add(Strike(part,row));
             var font = part.Face.Font;
             var x = part.X;
             var word = Rect.Empty;
             foreach (var rune in part.Text.EnumerateRunes())
             {
-                var width = font.GetWidth(rune.Value, size) * box.WidthScale;
+                var width = (font.GetWidth(rune.Value, size) + size * box.Tracking) * box.WidthScale;
                 if (Rune.IsWhiteSpace(rune))
                 {
                     Add(word);
@@ -61,13 +65,17 @@ internal sealed class PdfTextLayout
                         area.Width += .21 * area.Height;
                     }
                     if (part.Face.Stroke) area.Inflate(size * .0175, size * .0175);
-                    word.Union(area);
+                    if (box.IsOblique) Add(area);
+                    else word.Union(area);
                 }
                 x += width;
             }
             Add(word);
         }
     }
+
+    private static Rect Strike(Segment part, Row row) => new(part.X,
+        row.Baseline - part.Style.Size * .32,part.Width,Math.Max(.38,part.Style.Size*.057));
 
     private static Rect Underline(Segment part, Row row) => new(part.X,
         row.Baseline + part.Style.Size * .09, part.Width, Math.Max(.38, part.Style.Size * .054));
@@ -82,6 +90,8 @@ internal sealed class PdfTextLayout
 
     internal static PdfTextLayout Create(PdfTextBox box, PdfEditFonts fonts)
     {
+        if (!double.IsFinite(box.Rotation) || Math.Abs(box.Rotation) > 180)
+            throw new InvalidDataException("文本方向无效，已保留原版。");
         if (string.IsNullOrWhiteSpace(box.Text))
             throw new InvalidDataException("文本框里还没有文字。");
         if (box.Text.Length > 100000)
@@ -93,7 +103,12 @@ internal sealed class PdfTextLayout
         var length = 0d;
         var position = 0d;
         var breaks = StringInfo.ParseCombiningCharacters(box.Text);
-        void Push(int count)
+        if (box.Paragraph is { IsValid:false }) throw new InvalidDataException("段落设置超出了可用范围。");
+        var format = box.ParagraphStyle;
+        bool first = true;
+        double Indent() => first ? format.FirstLineEm * box.Style.Size : 0;
+        double Room() => box.Width - Indent();
+        void Push(int count, bool last = false)
         {
             var items = row.Take(count).ToArray();
             var em = items.Select(i => i.Style.Size).DefaultIfEmpty(box.Style.Size).Max();
@@ -101,23 +116,50 @@ internal sealed class PdfTextLayout
             var baseline = box.FirstBaseline is { } original && original >= em * .55 && original <= em * 1.18
                 ? original : em * .91;
             var height = Math.Max(natural, baseline + em * .21);
+            if (first) position += format.Before;
             var parts = new List<Segment>();
-            var left = 0d;
+            var extra = Math.Max(0, Room()-items.Sum(g=>g.Width));
+            var left = Indent() + (format.Alignment switch
+            {
+                PdfParagraphAlignment.Center => extra/2,
+                PdfParagraphAlignment.Right => extra,
+                _ => 0
+            });
+            // Only soft-wrapped rows stretch. Keep paragraph endings, typed
+            // spaces and non-breaking runs intact in the PDF text stream.
+            var gaps = new HashSet<int>();
+            var spread = 0d;
+            if (!last && format.Alignment==PdfParagraphAlignment.Justify && extra>.01 && count>1)
+            {
+                for(int j=1;j<count-1;j++)
+                    if(items[j].Text==" " && !string.IsNullOrWhiteSpace(items[j-1].Text) &&
+                        !string.IsNullOrWhiteSpace(items[j+1].Text)) gaps.Add(j+1);
+                bool words=gaps.Count>0;
+                if (!words)
+                    for(int j=1;j<count;j++)
+                        if (items[j-1].Text[0] is >= '⺀' and <= '퟿' &&
+                            items[j].Text[0] is >= '⺀' and <= '퟿') gaps.Add(j);
+                if(gaps.Count>0) spread=Math.Min(extra/gaps.Count,em*(words ? .72:.32));
+            }
             for (var i = 0; i < items.Length;)
             {
                 var start = items[i];
                 var j = i + 1;
-                while (j < items.Length && items[j].Style == start.Style && items[j].Face == start.Face) j++;
+                while (j < items.Length && !gaps.Contains(j) && items[j].Style == start.Style && items[j].Face == start.Face) j++;
                 var part = items[i..j];
-                var width = part.Sum(g => g.Width);
+                var width = part.Sum(g => g.Width) + (gaps.Contains(j) ? spread : 0);
                 parts.Add(new(string.Concat(part.Select(g => g.Text)), start.Style, start.Face, left, width));
                 left += width;
                 i = j;
             }
             var line = new Row(position, height, position + baseline, parts);
+            result.Width = Math.Max(result.Width, left);
             result._rows.Add(line);
             result.MeasureInk(box, line);
-            position += height;
+            position += height + (last ? format.After : 0);
+            if (format.Before > 0 || format.After > 0)
+                result.Height = Math.Max(result.Height, position);
+            first = last;
             row.RemoveRange(0, count);
             length = row.Sum(g => g.Width);
         }
@@ -125,41 +167,61 @@ internal sealed class PdfTextLayout
         {
             var offset = breaks[n];
             var str = box.Text[offset..(n + 1 < breaks.Length ? breaks[n + 1] : box.Text.Length)];
-            if (str is "\r\n" or "\n" or "\r") { Push(row.Count); continue; }
+            if (str is "\r\n" or "\n" or "\r") { Push(row.Count, true); continue; }
             var style = box.StyleAt(offset);
             if (str == "\t") str = "    ";
             var face = fonts.Resolve(style, str);
-            var width = face.Font.GetWidth(str, (float)style.Size) * box.WidthScale;
-            if (width > box.Width + .05) throw new InvalidDataException("单个字符已超出行宽，请加宽文本框或减小字号。");
-            while (row.Count > 0 && length + width > box.Width + .05)
+            var width = (face.Font.GetWidth(str, (float)style.Size) +
+                style.Size * box.Tracking * str.EnumerateRunes().Count()) * box.WidthScale;
+            if (width > box.Width + .05 || row.Count == 0 && width > Room()+.05) throw new InvalidDataException("单个字符已超出行宽，请加宽文本框或减小字号。");
+            // An ordinary separator that overflows the previous line is a
+            // soft wrap, not indentation on the next line. Preserve deliberate
+            // spaces, tabs, blank lines and nonbreaking spaces.
+            if (str == " " && row.Count > 0 && !string.IsNullOrWhiteSpace(row[^1].Text) &&
+                n + 1 < breaks.Length && !char.IsWhiteSpace(box.Text[breaks[n + 1]]) && length + width > Room() + .05)
             {
-                var count = row.Count;
-                if (IsLatinWord(str) && IsLatinWord(row[^1].Text))
-                {
-                    var prior = row.FindLastIndex(g => !IsLatinWord(g.Text));
-                    if (prior >= 0) count = prior + 1;
-                }
-                if (count > 1 && "、。？！：；，）】》」』…,.!?;:)]".Contains(str, StringComparison.Ordinal))
-                    count--;
-                if (count > 1 && "（《【「『([".Contains(row[count - 1].Text, StringComparison.Ordinal)) count--;
-                Push(count);
+                Push(row.Count);
+                continue;
             }
+            while (row.Count > 0 && length + width > Room() + .05)
+                Push(WrapAt(row, str));
             row.Add(new(str, style, face, width));
             length += width;
         }
-        Push(row.Count);
+        Push(row.Count, true);
         return result;
     }
 
-    private static bool IsLatinWord(string s) => s.Length == 1 && s[0] < 0x02ff && (char.IsLetterOrDigit(s[0]) || s[0] is '_' or '\'');
+    private static int WrapAt(List<Glyph> row, string next)
+    {
+        // Walk grapheme boundaries. Moving a whole Latin word and its trailing
+        // punctuation prevents a single letter or comma starting a new row.
+        static bool Word(string text) => text[0] < 0x2e80 &&
+            (char.IsLetterOrDigit(text[0]) || text[0] is '_' or '\'' or '’' or '‑' or '\u00a0');
+        static bool Opening(string text) => "（《【「『〈〔〖“‘([{".Contains(text, StringComparison.Ordinal);
+        static bool Closing(string text) => "、。？！：；，）】》」』〉〕〗…％”’.,!?;:)]}%".Contains(text, StringComparison.Ordinal);
+        int fallback = 0;
+        for (int i = row.Count; i > 0; i--)
+        {
+            var left = row[i - 1].Text;
+            var right = i == row.Count ? next : row[i].Text;
+            if (Opening(left) || Closing(right) || right == " ") continue;
+            if (fallback == 0) fallback = i;
+            if (Word(left) && Word(right)) continue;
+            if (left == "." && i >= 2 && char.IsDigit(row[i - 2].Text[0]) && char.IsDigit(right[0])) continue;
+            return i;
+        }
+        // One unbreakable token wider than the frame must still make progress.
+        return fallback == 0 ? row.Count : fallback;
+    }
 
     internal void Draw(PdfCanvas canvas, PageCoordinates page, PdfTextBox box)
     {
         CheckPage(page, box);
         if (Height > box.Height + .15) throw new InvalidDataException("文字超出文本框，请增加高度或减小字号。");
-        var origin = page.ToPdf(new Point(box.X, box.Y));
-        var x = page.ToPdf(new Point(box.X + 1, box.Y)) - origin;
-        var y = page.ToPdf(new Point(box.X, box.Y + 1)) - origin;
+        var origin = page.ToPdf(box.Origin);
+        var x = page.ToPdf(box.PagePoint(new Point(1,0))) - origin;
+        var y = page.ToPdf(box.PagePoint(new Point(0,1))) - origin;
         canvas.SaveState().ConcatMatrix(x.X, x.Y, y.X, y.Y, origin.X, origin.Y);
         static float Unit(byte b) => b / 255f;
         void SetFill(Color c) => canvas.SetFillColorRgb(Unit(c.R), Unit(c.G), Unit(c.B));
@@ -182,9 +244,15 @@ internal sealed class PdfTextLayout
                 if (face.Stroke)
                     canvas.SetStrokeColorRgb(Unit(color.R), Unit(color.G), Unit(color.B)).SetLineWidth(size * .035f);
                 canvas.BeginText().SetFontAndSize(face.Font, size).SetTextRenderingMode(face.Stroke ? 2 : 0)
-                    .SetWordSpacing(0).SetCharacterSpacing(0).SetHorizontalScaling((float)(box.WidthScale * 100)).SetTextRise(0)
+                    .SetWordSpacing(0).SetCharacterSpacing((float)(box.Tracking * size))
+                    .SetHorizontalScaling((float)(box.WidthScale * 100)).SetTextRise(0)
                     .SetTextMatrix(1, 0, face.Slant ? .21f : 0, -1, (float)part.X, (float)row.Baseline)
                     .ShowText(part.Text).EndText().RestoreState();
+                if (part.Style.Strike)
+                {
+                    var line=Strike(part,row);
+                    canvas.Rectangle(line.X,line.Y,line.Width,line.Height).Fill();
+                }
                 if (part.Style.Underline)
                 {
                     var line = Underline(part, row);

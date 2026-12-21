@@ -8,19 +8,19 @@ namespace InkboardPdfStudio.Services.Text;
 /// unchanged. Decoding the entire image to RGB would change how other viewers
 /// upsample chroma even a long way away from the edit.
 /// </summary>
-internal static class JpegPaperRepair
+internal static partial class JpegPaperRepair
 {
     // A deliberately small subset. Progressive scans, restart intervals,
     // unusual sampling and any ambiguous boundary use the pixel path.
     internal static byte[]? TryClean(byte[] source, byte[] pixels, byte[] selected,
-        int width, int height, int channels, CancellationToken token, bool blendEdges = false)
+        int width, int height, int channels, CancellationToken token, bool blendEdges = false, bool protectPrint = false)
     {
         if (width < 1 || height < 1 || (long)width * height != selected.Length ||
             channels is not (1 or 3) || (long)selected.Length * channels != pixels.Length ||
             source.Length is < 16 or > 64000000) return null;
         try
         {
-            return Clean(source, pixels, selected, width, height, channels, token, blendEdges);
+            return Clean(source, pixels, selected, width, height, channels, token, blendEdges, protectPrint);
         }
         catch (InvalidDataException) { return null; }
     }
@@ -38,7 +38,7 @@ internal static class JpegPaperRepair
     }
 
     private static byte[] Clean(byte[] source, byte[] pixels, byte[] selected,
-        int width, int height, int channels, CancellationToken token, bool blendEdges)
+        int width, int height, int channels, CancellationToken token, bool blendEdges, bool protectPrint)
     {
         int pos = 0, end = source.Length;
         int Next()
@@ -148,7 +148,7 @@ internal static class JpegPaperRepair
                         ReadBlock(c, input, quant[c.Quantizer], coefficients);
                         if (bx < width && by < height)
                             RepairBlock(selected, pixels, width, height, channels, bx, by,
-                                plane == 0 ? 1 : stepX / 8, plane == 0 ? 1 : stepY / 8, plane, coefficients, blendEdges);
+                                plane == 0 ? 1 : stepX / 8, plane == 0 ? 1 : stepY / 8, plane, coefficients, blendEdges, protectPrint);
                         WriteBlock(c, writer, coefficients);
                     }
                 }
@@ -229,14 +229,22 @@ internal static class JpegPaperRepair
 
     private static void RepairBlock(ReadOnlySpan<byte> selected, ReadOnlySpan<byte> pixels,
         int width, int height, int channels, int x, int y, int sampleX, int sampleY,
-        int plane, Span<int> coefficients, bool blendEdges)
+        int plane, Span<int> coefficients, bool blendEdges, bool protectPrint)
     {
-        bool touched = false;
-        for (int j = y; !touched && j < Math.Min(y + sampleY * 8, height); j++)
-            touched = selected.Slice(j * width + x, Math.Min(8 * sampleX, width - x)).ContainsAnyExcept((byte)0);
+        bool touched = false, fringe = true;
+        for (int j = y; fringe && j < Math.Min(y + sampleY * 8, height); j++)
+        {
+            var strip = selected.Slice(j * width + x, Math.Min(8 * sampleX, width - x));
+            if (!strip.ContainsAnyExcept((byte)0)) continue;
+            touched = true;
+            fringe = !strip.ContainsAnyExcept((byte)0, (byte)2);
+        }
         if (!touched) return;
+        double largest = 0;
         Span<double> work = stackalloc double[64];
         Span<double> spatial = stackalloc double[64];
+        Span<int> previous = stackalloc int[64];
+        if (protectPrint) coefficients.CopyTo(previous);
         for (int v = 0; v < 8; v++)
             for (int i = 0; i < 8; i++)
             {
@@ -275,7 +283,14 @@ internal static class JpegPaperRepair
                         };
                     }
                 spatial[j * 8 + i] = sum / (sampleX * sampleY);
+                largest = Math.Max(largest, Math.Abs(spatial[j * 8 + i] - original));
             }
+
+        // A soft margin may barely brush the next block of clean paper.
+        // Requantizing an already matching block can move a pixel outside
+        // the repair. Preserve all its original coefficients instead. Never
+        // take this path on glyphs, rule reconstruction or a boundary retry.
+        if (fringe && largest <= 2) return;
         for (int j = 0; j < 8; j++)
             for (int u = 0; u < 8; u++)
             {
@@ -290,6 +305,8 @@ internal static class JpegPaperRepair
                 for (int j = 0; j < 8; j++) t += Basis[v * 8 + j] * work[j * 8 + u];
                 coefficients[v * 8 + u] = (int)Math.Round(t);
             }
+        if (protectPrint && !previous.SequenceEqual(coefficients))
+            ProtectPrint(selected, pixels, width, height, channels, x, y, sampleX, sampleY, previous, coefficients);
     }
 
     private static bool CanReplaceColor(ReadOnlySpan<byte> mask, int width, int height,

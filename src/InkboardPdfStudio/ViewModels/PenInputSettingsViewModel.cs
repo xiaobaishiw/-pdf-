@@ -162,7 +162,7 @@ public sealed class PenInputSettingsViewModel : ObservableObject
     }
 
     public string LastPressedDisplayName
-        => _lastPressed is null ? "还没有识别到按键，请按一下数位笔上的按键。" : _lastPressed.FriendlyName;
+        => _lastPressed is null ? "未收到独立侧键。手势快捷键见下方。" : _lastPressed.FriendlyName;
 
     public string LastExecutionDisplayText
     {
@@ -199,9 +199,19 @@ public sealed class PenInputSettingsViewModel : ObservableObject
     /// <summary>设置面板正在等待用户按下手势快捷键；此时编辑器必须暂停全局快捷键。</summary>
     public bool IsCapturingShortcut { get; set; }
 
-    public string DoubleTapShortcutDisplay => _doubleTapShortcut.ToString();
+    // These aliases are process-local. Settings saves keep the stored shortcuts,
+    // and an explicit capture (including a cross-assignment) always has priority.
+    private bool UseF9 => RemotePenMode.VoidLinkKeys && _doubleTapShortcut == PenGestureShortcut.DoubleTapDefault &&
+                          !_squeezeShortcut.Matches(Key.F9, ModifierKeys.None);
+    private bool UseF10 => RemotePenMode.VoidLinkKeys && _squeezeShortcut == PenGestureShortcut.SqueezeDefault &&
+                           !_doubleTapShortcut.Matches(Key.F10, ModifierKeys.None);
 
-    public string SqueezeShortcutDisplay => _squeezeShortcut.ToString();
+    public string DoubleTapShortcutDisplay => UseF9 ? "F9  /  F13" : _doubleTapShortcut.ToString();
+    public string SqueezeShortcutDisplay => UseF10 ? "F10  /  F14" : _squeezeShortcut.ToString();
+
+    public string ShortcutHelp => RemotePenMode.VoidLinkKeys
+        ? "双击切换橡皮，再次双击返回前一个工具。轻捏在笔尖旁打开粗细、颜色等设置。此入口默认兼容 F9 和 F10，F9 优先切换橡皮。改键后以捕获的快捷键为准。"
+        : "双击切换橡皮，再次双击返回前一个工具。轻捏打开笔尖设置。默认可用 F13 / F14 或 Ctrl+Alt+E / Ctrl+Alt+S。点「按下捕获」后做对应手势即可改键。";
 
     public string DoubleTapShortcutText => _doubleTapShortcut.ToString();
 
@@ -214,9 +224,16 @@ public sealed class PenInputSettingsViewModel : ObservableObject
             return;
         }
 
+        if (shortcut == _squeezeShortcut)
+        {
+            RecordRawInput($"双击和轻捏需要不同的快捷键。{shortcut} 已用于轻捏，原设置已保留。");
+            return;
+        }
         _doubleTapShortcut = shortcut;
+        RecordRawInput($"双击已绑定 {shortcut}");
         RaisePropertyChanged(nameof(DoubleTapShortcutDisplay));
         RaisePropertyChanged(nameof(DoubleTapShortcutText));
+        RaisePropertyChanged(nameof(SqueezeShortcutDisplay));
         _persist();
     }
 
@@ -227,9 +244,16 @@ public sealed class PenInputSettingsViewModel : ObservableObject
             return;
         }
 
+        if (shortcut == _doubleTapShortcut)
+        {
+            RecordRawInput($"双击和轻捏需要不同的快捷键。{shortcut} 已用于双击，原设置已保留。");
+            return;
+        }
         _squeezeShortcut = shortcut;
+        RecordRawInput($"轻捏已绑定 {shortcut}");
         RaisePropertyChanged(nameof(SqueezeShortcutDisplay));
         RaisePropertyChanged(nameof(SqueezeShortcutText));
+        RaisePropertyChanged(nameof(DoubleTapShortcutDisplay));
         _persist();
     }
 
@@ -245,6 +269,13 @@ public sealed class PenInputSettingsViewModel : ObservableObject
             _squeezeShortcut = parsedSqueeze;
         }
 
+        if (_doubleTapShortcut == _squeezeShortcut)
+        {
+            _squeezeShortcut = _doubleTapShortcut == PenGestureShortcut.SqueezeDefault
+                ? PenGestureShortcut.DoubleTapDefault : PenGestureShortcut.SqueezeDefault;
+            RecordRawInput($"旧配置的两项快捷键重复。轻捏暂用 {_squeezeShortcut}，可重新捕获。");
+        }
+
         RaisePropertyChanged(nameof(DoubleTapShortcutDisplay));
         RaisePropertyChanged(nameof(SqueezeShortcutDisplay));
         RaisePropertyChanged(nameof(DoubleTapShortcutText));
@@ -256,6 +287,26 @@ public sealed class PenInputSettingsViewModel : ObservableObject
 
     public bool MatchesSqueezeShortcut(Key key, ModifierKeys modifiers)
         => _squeezeShortcut.Matches(key, modifiers);
+
+    internal PenGestureKind ResolveGesture(Key key, ModifierKeys modifiers)
+    {
+        // A captured shortcut always wins, even when it is the other gesture's old alias.
+        if (MatchesDoubleTapShortcut(key, modifiers)) return PenGestureKind.DoubleTap;
+        if (MatchesSqueezeShortcut(key, modifiers)) return PenGestureKind.Squeeze;
+        if (modifiers == ModifierKeys.None)
+        {
+            if (key == Key.F9 && UseF9) return PenGestureKind.DoubleTap;
+            if (key == Key.F10 && UseF10) return PenGestureKind.Squeeze;
+        }
+        if (modifiers == (ModifierKeys.Control | ModifierKeys.Alt))
+        {
+            if (key == Key.E && _doubleTapShortcut == PenGestureShortcut.DoubleTapDefault)
+                return PenGestureKind.DoubleTap;
+            if (key == Key.S && _squeezeShortcut == PenGestureShortcut.SqueezeDefault)
+                return PenGestureKind.Squeeze;
+        }
+        return PenGestureKind.None;
+    }
 
     private void OnInputDiagnosticsChanged(object? sender, EventArgs e)
         => UpdateInputDiagnosticsDisplayText();
@@ -539,6 +590,7 @@ public sealed class PenInputSettingsViewModel : ObservableObject
 
     public void ResetToDefaults()
     {
+        ImportShortcuts(PenGestureShortcut.DoubleTapDefault.ToString(), PenGestureShortcut.SqueezeDefault.ToString());
         _bindings.Clear();
         foreach (var button in Buttons)
         {

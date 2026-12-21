@@ -19,6 +19,8 @@ public static class PdfHandwritingPersistenceServiceTests
         SaveEditableState_ShouldRoundTripTheHandwritingPayload();
         SaveEditableState_ShouldRoundTripTheCommentPayload();
         SaveEditableState_ShouldRoundTripTheShapePayload();
+        StudioSquareTests.Run();
+        StudioInkSpaceTests.Run();
         SaveEditableState_ShouldWriteInkAnnotationsForOtherPdfReaders();
         SaveEditableState_ShouldWriteInkAppearanceStreamForOtherPdfReaders();
         SaveEditableState_ShouldApplyInkOpacityOnlyInTheAppearanceStream();
@@ -322,10 +324,12 @@ public static class PdfHandwritingPersistenceServiceTests
                         (X: 4d, Y: 6d),
                         (X: 8.533333333333333d, Y: 14.4d),
                     },
+                    // A half-turn maps a top-left view point to the lower right
+                    // in PDF coordinates. The previous test mirrored Y twice.
                     180 => new[]
                     {
-                        (X: 196d, Y: 294d),
-                        (X: 190.4d, Y: 287.2d),
+                        (X: 196d, Y: 6d),
+                        (X: 190.4d, Y: 12.8d),
                     },
                     270 => new[]
                     {

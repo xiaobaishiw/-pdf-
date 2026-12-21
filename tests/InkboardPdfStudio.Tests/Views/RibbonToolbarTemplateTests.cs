@@ -493,8 +493,22 @@ public static class RibbonToolbarTemplateTests
             TestAssert.True(style is "{StaticResource RibbonCommand}" or "{StaticResource RibbonRestriction}", $"Unstyled {name}.");
             TestAssert.True(command.Attribute("Margin") == null && command.Attribute("Width") == null && command.Attribute("Height") == null,
                 $"{name} should inherit the shared command cell.");
-            TestAssert.Equal(1, command.Elements().Count(e => e.Name.LocalName is "Image" or "AnnotationToolGlyph"),
+            var cell = command;
+            if (name == "历史记录")
+            {
+                // The one icon shares its cell with the unsaved-draft indicator.
+                cell = command.Elements(ns + "Grid").Single();
+                TestAssert.Equal(2, cell.Elements().Count(), "Only one history icon and one recovery indicator.");
+                var icon = cell.Elements(ns + "Image").Single();
+                TestAssert.True(icon.Attributes().Any(a => a.Name.LocalName == "ThemeIcon.Asset" && a.Value == "history"));
+                var dot = cell.Elements(ns + "Ellipse").Single();
+                TestAssert.Equal("{Binding HasPendingRecovery, Converter={StaticResource BooleanToVisibilityConverter}}",
+                    dot.Attribute("Visibility")?.Value);
+            }
+            TestAssert.Equal(1, cell.Elements().Count(e => e.Name.LocalName is "Image" or "AnnotationToolGlyph"),
                 $"Expected one vector or live drawing glyph for {name}.");
+            TestAssert.Equal(1, command.Descendants().Count(e => e.Name.LocalName is "Image" or "AnnotationToolGlyph"),
+                $"Expected only one glyph anywhere inside {name}.");
         }
 
         var commandStyle = LoadStylesDocument().Descendants(ns + "Style").Single(s => (string?)s.Attribute(x + "Key") == "RibbonCommand");

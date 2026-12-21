@@ -37,6 +37,9 @@ public sealed class PageOperationService : IPageOperationService
         using var writer = new PdfWriter(pdfPath + ".tmp");
         using var pdfDoc = new PdfDocument(reader, writer);
 
+        if (!double.IsFinite(lineSpacing) || lineSpacing < 1 || !double.IsFinite(height) ||
+            height <= 0 || height > MaximumPdfPageDimension || !double.IsFinite(width) || width <= 0 ||
+            width > MaximumPdfPageDimension) throw new ArgumentOutOfRangeException(nameof(lineSpacing));
         var page = pdfDoc.AddNewPage(new PageSize((float)width, (float)height));
         var canvas = new PdfCanvas(page);
 
@@ -135,18 +138,16 @@ public sealed class PageOperationService : IPageOperationService
             return;
         }
 
-        var sourcePage = pdfDoc.GetPage(pageNumber);
-        var pageSize = sourcePage.GetPageSize();
-        var newPage = pdfDoc.AddNewPage(new PageSize(pageSize.GetWidth(), pageSize.GetHeight()));
-
-        var formXObject = sourcePage.CopyAsFormXObject(pdfDoc);
-        var canvas = new PdfCanvas(newPage);
-        canvas.AddXObjectAt(formXObject, 0, 0);
-
-        var targetIndex = Math.Min(insertAfterPage + 1, pdfDoc.GetNumberOfPages());
-        if (targetIndex < pdfDoc.GetNumberOfPages())
+        // Copy the page tree from a separate reader so the new page owns
+        // its resources, rotation, crop, annotations and marked text streams.
+        using (var copyReader = new PdfReader(pdfPath))
+        using (var source = new PdfDocument(copyReader))
         {
-            pdfDoc.MovePage(pdfDoc.GetNumberOfPages(), targetIndex);
+            var page = source.GetPage(pageNumber);
+            if (page.GetAnnotations().Any(a => a.GetSubtype()?.Equals(PdfName.Widget) == true))
+                throw new InvalidDataException("本页含交互表单，无法可靠复制控件关联。");
+            var targetIndex = Math.Clamp(insertAfterPage + 1, 1, pdfDoc.GetNumberOfPages()+1);
+            source.CopyPagesTo(pageNumber, pageNumber, pdfDoc, targetIndex);
         }
 
         pdfDoc.Close();
@@ -279,7 +280,7 @@ public sealed class PageOperationService : IPageOperationService
         canvas.RestoreState();
     }
 
-    private static string MapVisibleDirectionToRawDirection(string direction, int rotation)
+    internal static string MapVisibleDirectionToRawDirection(string direction, int rotation)
     {
         var normalizedRotation = ((rotation % 360) + 360) % 360;
         return normalizedRotation switch

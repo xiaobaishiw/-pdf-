@@ -57,7 +57,7 @@
                             Style="{StaticResource RibbonCommand}">
                         <Image infra:ThemeIcon.Asset="icon-save.png" />
                     </Button>
-                    <Button AutomationProperties.Name="导出" ToolTip="导出当前文档副本"
+                    <Button AutomationProperties.Name="导出" ToolTip="将当前内容导出为可编辑副本，原文件不变"
                             Command="{Binding ExportDocumentCommand}"
                             Style="{StaticResource RibbonCommand}">
                         <Image infra:ThemeIcon.Asset="icon-export-pdf.png" />
@@ -80,6 +80,15 @@
                             CommandTarget="{Binding RelativeSource={RelativeSource Self}}" Focusable="False"
                             Style="{StaticResource RibbonCommand}">
                         <Image infra:ThemeIcon.Asset="redo" />
+                    </Button>
+                    <Button AutomationProperties.Name="历史记录" ToolTip="查看编辑历史与本机版本"
+                            Click="ShowEditHistory" IsEnabled="{Binding HasDocument}"
+                            Focusable="False" Style="{StaticResource RibbonCommand}">
+                        <Grid>
+                            <Image infra:ThemeIcon.Asset="history" />
+                            <Ellipse Width="7" Height="7" Fill="#EA8C1D" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                     Visibility="{Binding HasPendingRecovery, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </Grid>
                     </Button>
                 </StackPanel>
             </StackPanel>
@@ -412,6 +421,11 @@
                                             <controls:AnnotationToolGlyph Tool="{x:Static core:EditorToolKind.Comment}"
                                                                           GlyphBrush="{DynamicResource AppTextBrush}" GlyphSize="22" />
                                         </Button>
+                                        <Button AutomationProperties.Name="重点" ToolTip="浏览标记、批注和笔迹，开始复习或导出讲义"
+                                                Visibility="{Binding IsPdfDocument, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                Style="{StaticResource RibbonCommand}" Command="{x:Static controls:StudyPanel.ShowNotes}">
+                                            <Image infra:ThemeIcon.Asset="study-notes" />
+                                        </Button>
                                         <Button AutomationProperties.Name="批注设置" ToolTip="打开批注设置 (Alt+C)"
                                                 Command="{Binding OpenCommentSettingsCommand}"
                                                 Selector.IsSelected="{Binding IsCommentSettingsOpen, Mode=OneWay}"
@@ -460,6 +474,10 @@
                                                 Selector.IsSelected="{Binding IsThumbnailSidebarVisible, Mode=OneWay}"
                                                 Style="{StaticResource RibbonCommand}">
                                             <Image infra:ThemeIcon.Asset="thumbnails" />
+                                        </Button>
+                                        <Button AutomationProperties.Name="目录" ToolTip="查看 PDF 目录或页首摘录"
+                                                Command="{x:Static controls:StudyPanel.ShowContents}" Style="{StaticResource RibbonCommand}">
+                                            <Image infra:ThemeIcon.Asset="document-contents" />
                                         </Button>
                                         <Button AutomationProperties.Name="页面调整" ToolTip="打开页面管理"
                                                 Command="{Binding OpenPageManagerCommand}"

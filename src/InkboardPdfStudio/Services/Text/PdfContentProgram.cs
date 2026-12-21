@@ -321,6 +321,7 @@ internal sealed partial class PdfContentProgram
         foreach (var image in images)
         {
             if (image.Operator == previewOmission) continue;
+            if(image.Operator<0 || image.Operator>=_images.Count || patches.Any(p=>p.Operator==image.Operator))throw Unsafe();
             var op = _images[image.Operator];
             var a = image.Original;
             var b = image.Destination;
@@ -329,7 +330,13 @@ internal sealed partial class PdfContentProgram
             var local = $"{Number(b.Width / a.Width)} 0 0 {Number(b.Height / a.Height)} {Number((b.X - a.X) / a.Width)} {Number((a.Bottom - b.Bottom) / a.Height)}";
             // Keep the source name and its original escaping, even for non-ASCII resource names.
             var doBytes = _streams[op.Stream].Data.AsSpan(op.Start, op.End - op.Start);
-            edits.Add((op, $"\nq {local} cm\n{Encoding.Latin1.GetString(doBytes)}\nQ\n"));
+            var instruction=Encoding.Latin1.GetString(doBytes);
+            if(image.Replacement is { } pixels)
+            {
+                var resource = PdfScanTextEditor.BuildPicture(page,op.Name,pixels);
+                instruction=$"{page.GetResources().AddImage(resource)} Do";
+            }
+            edits.Add((op, $"\nq {local} cm\n{instruction}\nQ\n"));
         }
         var contents = new PdfArray();
         for (var i = 0; i < _streams.Count; i++)

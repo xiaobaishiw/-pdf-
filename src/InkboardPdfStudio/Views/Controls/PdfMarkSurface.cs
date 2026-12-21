@@ -45,13 +45,25 @@ public sealed class PdfMarkSurface : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         if (Editor is not { } vm || vm.PageSpace(Page) is not { } space || RenderSize.Width <= 0) return;
-        foreach (var mark in vm.Studio.Marks)
+        DrawMarks(dc, vm.Studio.Marks, Page, space, RenderSize, PicturesOnly, vm.ActiveMark?.Id);
+        if (vm.ActiveTextRange is { } range && range.PageNumber == Page && range.OnInsertedImage == PicturesOnly)
         {
-            if (mark.PageNumber != Page || (mark.PictureId is not null) != PicturesOnly) continue;
+            var blue = new SolidColorBrush(Color.FromArgb(108, 58, 123, 226));
+            foreach (var quad in range.Quads.Where(q => Math.Abs(q.Direction.Y) > .01))
+                dc.DrawGeometry(blue, null, Polygon(quad.Map(p => space.ToView(p, RenderSize))));
+        }
+    }
+
+    internal static void DrawMarks(DrawingContext dc, IReadOnlyList<PdfTextMark> marks, int page,
+        PageCoordinates space, Size size, bool picturesOnly, string? active = null)
+    {
+        foreach (var mark in marks)
+        {
+            if (mark.PageNumber != page || (mark.PictureId is not null) != picturesOnly) continue;
             var brush = new SolidColorBrush(mark.Color);
             foreach (var quad in mark.Quads(space))
             {
-                var q = quad.Map(p => space.ToView(p, RenderSize));
+                var q = quad.Map(p => space.ToView(p, size));
                 if (mark.Kind == PdfTextMarkKind.Highlight)
                     dc.DrawGeometry(brush, null, Polygon(q));
                 else
@@ -60,15 +72,9 @@ public sealed class PdfMarkSurface : FrameworkElement
                     dc.DrawLine(new Pen(brush, Math.Max(.8, q.Height * .065)),
                         q.TopLeft + (q.BottomLeft - q.TopLeft) * fraction, q.TopRight + (q.BottomRight - q.TopRight) * fraction);
                 }
-                if (vm.ActiveMark?.Id == mark.Id)
+                if (active == mark.Id)
                     dc.DrawGeometry(null, new Pen(Brushes.DodgerBlue, 1) { DashStyle = DashStyles.Dash }, Polygon(q));
             }
-        }
-        if (vm.ActiveTextRange is { } range && range.PageNumber == Page && range.OnInsertedImage == PicturesOnly)
-        {
-            var blue = new SolidColorBrush(Color.FromArgb(108, 58, 123, 226));
-            foreach (var quad in range.Quads.Where(q => Math.Abs(q.Direction.Y) > .01))
-                dc.DrawGeometry(blue, null, Polygon(quad.Map(p => space.ToView(p, RenderSize))));
         }
     }
 

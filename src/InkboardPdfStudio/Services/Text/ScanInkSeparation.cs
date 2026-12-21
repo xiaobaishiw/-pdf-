@@ -14,13 +14,20 @@ internal static partial class ScanInkSeparation
     internal sealed record Result(ScanRestoration Map, Color Foreground, Rect Ink,
         IReadOnlyList<SpanStyle> Colors, ScanFontMatch.Choice Face, bool Underline)
     {
+        internal Rect? AlignedInk { get; init; }
         internal double UprightScore { get; init; }
+        internal double Tracking { get; init; }
+        internal IReadOnlyList<Rect> GuardedInk { get; init; } = [];
+        internal int UnderlineTop { get; init; } = -1;
+        internal int UnderlineBottom { get; init; } = -1;
+        internal bool IsUnderline(int y) => Underline && y >= UnderlineTop && y < UnderlineBottom;
     }
     internal sealed record SpanStyle(int Start, int Length, Color Color, ScanFontMatch.Choice Face);
     private sealed class Component(int minX, int minY, int maxX, int maxY, int count, Color ink)
     {
         internal readonly int Left = minX, Top = minY, Right = maxX, Bottom = maxY, Count = count;
         internal readonly Color Ink = ink;
+        internal bool NarrowStem { get; init; }
     }
     private static InvalidDataException Reject(string reason) => new(reason + "。已保留原图。");
     // A clipped sample is inconclusive. Permit the caller to gather more
@@ -38,8 +45,9 @@ internal static partial class ScanInkSeparation
     private static byte Clamp(double value) => (byte)Math.Clamp(Math.Round(value), 0, 255);
 
     internal static Result Analyze(Color[] data, int w, int h, Rect area, TextLine line,
-        bool jpeg, CancellationToken token)
+        bool jpeg, CancellationToken token, bool verifyMargin = false)
     {
+        if (verifyMargin) return AnalyzeInk(data, w, h, area, line, jpeg, token, new List<int>());
         try { return AnalyzeInk(data, w, h, area, line, jpeg, token); }
         catch (InvalidDataException ex) when (jpeg && ex.Data.Contains(MultipleInks))
         {
@@ -50,7 +58,7 @@ internal static partial class ScanInkSeparation
     }
 
     private static Result AnalyzeInk(Color[] data, int w, int h, Rect area, TextLine line,
-        bool jpeg, CancellationToken token)
+        bool jpeg, CancellationToken token, List<int>? guarded = null)
     {
         ScanRestoration map;
         bool[] ruled = [];
@@ -60,12 +68,18 @@ internal static partial class ScanInkSeparation
             // In an especially tight cell the rules themselves can be the
             // most frequent colour. Check for lighter stock between them.
             if (map.TL.G < 220 && RuledPaper(data, w, h, area, out ruled) is { } cell) map = cell;
+            else if (MismatchedMargins(map, data) && ProfiledPaper(data, w, h, area, jpeg, token) is { } gradient)
+                map = gradient;
         }
         catch (InvalidDataException ex) when (NeedsContext(ex))
         {
-            if (RuledPaper(data, w, h, area, out ruled) is not { } table) throw;
-            map = table;
+            if (RuledPaper(data, w, h, area, out ruled) is { } table) map = table;
+            else if (ProfiledPaper(data, w, h, area, jpeg, token) is { } gradient) map = gradient;
+            else if (ShadedPaper(data, w, h, area, jpeg, token) is { } field) map = field;
+            else throw;
         }
+        if (ruled.Length == 0 && map.Lighting == null && Uneven(map, data))
+            map = ShadedPaper(data, w, h, area, jpeg, token, map) ?? map;
         var src = line.Bounds;
         var sx = w / area.Width;
         var sy = h / area.Height;
@@ -105,7 +119,8 @@ internal static partial class ScanInkSeparation
         }
         ProtectRules(mask, contrast, w, h, expected, size);
         var (components, fringes, total, leftJunction, rightJunction, leftEdge, rightEdge) =
-            Collect(data, map, contrast, expected, size, jpeg, token);
+            Collect(data, map, contrast, expected, size, jpeg, token, guarded,
+                line.Text.Length >= 3 && line.Text.IndexOfAny(['I','l']) >= 0);
         // A detector may place a pair of labels in the box of a single
         // character. Never remove its unrecognized neighbour. Restrict to
         // simple Latin letters and digits. Other scripts can have several
@@ -158,7 +173,10 @@ internal static partial class ScanInkSeparation
             ScanFontMatch.Match(line.Text, mask, contrast, w, x0, y0, x1 - x0, y1 - y0, token, out var score);
             if (score < .14) gap = false;
         }
-        if (!isolated && (x1 - x0 < .49 * expected.Width || gap) || y1 - y0 < .26 * size ||
+        IReadOnlyList<Rect>? labelGuards = null;
+        if (!isolated && (x1 - x0 < .49 * expected.Width || gap))
+            labelGuards = PaddedLabel(line,area,expected,w,h,x0,y0,x1,y1,mask,contrast,jpeg,token);
+        if (!isolated && labelGuards == null && (x1 - x0 < .49 * expected.Width || gap) || y1 - y0 < .26 * size ||
             y1 - y0 > size * 1.15 || Math.Abs((y1 + y0) * .5 - expected.Y - expected.Height * .5) > size * .27)
             throw Boundary("字形与识别位置不一致");
         var extent = new Rect(area.X + x0 / sx, area.Y + y0 / sy, (x1 - x0) / sx, (y1 - y0) / sy);
@@ -239,6 +257,22 @@ internal static partial class ScanInkSeparation
         }
         var text = line.Text;
         var face = ScanFontMatch.Match(text, mask, contrast, w, x0, y0, x1 - x0, y1 - y0, token, out var uprightScore);
+        if (components.Any(p => p.NarrowStem))
+        {
+            var stems = ScanFontMatch.PredictedStems(face, text, x0, y0, x1 - x0, y1 - y0);
+            foreach (var part in components.Where(p => p.NarrowStem))
+            {
+                var center = (part.Left + part.Right + 1) * .5;
+                int i = stems.FindIndex(r => Math.Abs(r.Left + r.Width / 2 - center) <= Math.Max(1.4, size * .06) &&
+                    Math.Abs(r.Width - (part.Right + 1 - part.Left)) < Math.Max(1.8, size * .05) &&
+                    Math.Abs(r.Top - part.Top) <= size * .08 && Math.Abs(r.Bottom - part.Bottom - 1) <= size * .08);
+                if (i < 0 || !(uprightScore <= .105) || line.Confidence < .9 || Difference(part.Ink,foreground) > 25)
+                    throw Reject("无法分辨文字笔画和竖线");
+                stems.RemoveAt(i);
+            }
+        }
+        var guards = labelGuards ?? (guarded == null ? [] : VerifyDetachedLabel(guarded, area, w, h,
+            expected, line, x0, y0, x1, y1, uprightScore, jpeg));
         var runs = new List<SpanStyle>();
         int offset = 0, longest = 0;
         for (int i = 0; i < paints.Length;)
@@ -272,13 +306,17 @@ internal static partial class ScanInkSeparation
             }
             else runs.Add(new(at, length, color, choice));
         }
-        bool underline = false;
-        if (runs.Count == 0 && x1 - x0 > size * 3 &&
-            TryUnderline(data, mask, contrast, w, h, x0, x1, y0, y1, size, foreground, out var lower))
+        double tracking = 0;
+        if (runs.Count == 0 && line.Confidence >= .9 && !isolated)
         {
-            underline = true;
-            extent.Height = (Math.Max(lower, y1) - y0) / sy;
+            var type = ScanFontMatch.Refine(face,text,mask,contrast,w,x0,y0,x1-x0,y1-y0,token);
+            face = type.Face;
+            tracking = type.Tracking;
         }
+        int upper = -1, lower = -1;
+        var underline = runs.Count == 0 && x1 - x0 > size * 3 &&
+            TryUnderline(data, mask, contrast, w, h, x0, x1, y0, y1, size, foreground, out upper, out lower);
+        if (underline) extent.Height = (Math.Max(lower, y1) - y0) / sy;
 
         // JPEG ringing can extend across a whole DCT block, even with pure
         // white pixels between the stroke and its halo. Grow only toward paper
@@ -315,7 +353,10 @@ internal static partial class ScanInkSeparation
             map = ContinueRule(map, data, foreground, rules, inkDistance, w, h, jpeg);
         if (!underline && ruleEnd > ruleStart && map.RuleColors == null)
             map = ContinueDarkRule(map, data, foreground, inkDistance, ruleStart, ruleEnd, y1);
-        return new(map, foreground, extent, runs, face, underline) { UprightScore = uprightScore };
+        return new(map, foreground, extent, runs, face, underline)
+        {
+            Tracking = tracking, GuardedInk = guards, UprightScore = uprightScore, UnderlineTop = upper, UnderlineBottom = lower
+        };
     }
 
     // Two linear passes compute the eight-connected distance, capped well

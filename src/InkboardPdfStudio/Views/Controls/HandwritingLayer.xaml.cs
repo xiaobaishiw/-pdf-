@@ -26,14 +26,14 @@ public partial class HandwritingLayer : UserControl
         // 全量点位比 ISF 保存更慢更占内存；解码只在撤销/重做时发生。
         // 撤销历史带上限：无界增长是长会话“越写越卡”的来源之一；
         // 活跃页保留 30 步，切走的页裁剪到 TrimInactiveHistoryKeep（见 TrimHistoryFor）。
-        public BoundedStack<byte[]> UndoSnapshots { get; } = new(30);
-        public BoundedStack<byte[]> RedoSnapshots { get; } = new(30);
-        public byte[]? LastSnapshot { get; set; }
+        public BoundedStack<InkHistorySnapshot> UndoSnapshots { get; } = new(30);
+        public BoundedStack<InkHistorySnapshot> RedoSnapshots { get; } = new(30);
+        public InkHistorySnapshot? LastSnapshot { get; set; }
         public bool SnapshotPending { get; set; }
         public bool IsHooked { get; set; }
         public int DeferredChangeDepth { get; set; }
         public bool HasDeferredChanges { get; set; }
-        public byte[]? DeferredSnapshotBeforeChange { get; set; }
+        public InkHistorySnapshot? DeferredSnapshotBeforeChange { get; set; }
     }
 
     private DispatcherTimer? _historySnapshotTimer;
@@ -55,6 +55,8 @@ public partial class HandwritingLayer : UserControl
     private bool _isStylusEraserGesture;
     private bool _isExternalStylusEraserGesture;
     private StylusDevice? _stylusEraserDevice;
+    private Point _lastStylusErasePoint;
+    private int _removedByStylus;
     private double? _externalStylusEraserHitDiameter;
     private readonly List<Point> _lassoPoints = new();
     private StrokeCollection _selectedStrokes = new();
@@ -74,6 +76,8 @@ public partial class HandwritingLayer : UserControl
     private Color _tipHighlightBrushColor;
     private bool _tipHighlightBrushInitialized;
     private bool _tipHighlightFrameSubscribed;
+    private DispatcherTimer? _remoteTipExpiry;
+    private long _remoteTipDue;
     private bool _tipHighlightMouseEraserSuppressed;
     private bool _isStylusInContact;
     private long _lastStylusDiagnosticTick;
@@ -287,8 +291,11 @@ public partial class HandwritingLayer : UserControl
         };
         Unloaded += (_, _) =>
         {
+            EndTipErase("卸载");
             ThemeManager.Shared.ThemeChanged -= OnAppThemeChanged;
             StopTipHighlightWatchdog();
+            InkSurface.EndPen();
+            InkSurface.TakePenContact();
             DetachEditingModeWatchdog();
             _editingModeReapplyOperation?.Abort();
             _editingModeReapplyOperation = null;
@@ -318,12 +325,15 @@ public partial class HandwritingLayer : UserControl
         };
         LostMouseCapture += (_, _) =>
         {
+            // Mouse promotion can lose capture independently of the pen.
+            // It must not end a stylus or workspace-owned history batch.
+            if (_isStylusEraserGesture || _isExternalStylusEraserGesture) return;
             EndNativeStrokeTracking();
             ReleaseNativeStrokeSuppression();
+            if (_isMouseEraserGesture) EndEraserBatchIfNeeded();
             _isMouseEraserGesture = false;
             _tipHighlightMouseEraserSuppressed = false;
-            EndEraserBatchIfNeeded();
-            // 可见性与位置由每帧同步器判定，这里不再做任何显隐切换
+            if (RemotePenMode.Enabled) RefreshTipHighlightTracking();
         };
         DataContextChanged += (_, _) => HideTipHighlight();
         IsVisibleChanged += (_, _) =>
@@ -495,6 +505,11 @@ public partial class HandwritingLayer : UserControl
     public void EndEraserGesture()
     {
         EndEraserBatchIfNeeded();
+        // Workspace mouse-up is handled outside the ink canvas. Do not wait
+        // for another routed up that may never reach this layer. A pen still
+        // touching the page keeps its native-stroke guard until its own up.
+        if (Stylus.CurrentStylusDevice is not { InAir: false } && Mouse.LeftButton != MouseButtonState.Pressed)
+            ReleaseNativeStrokeSuppression();
         ApplyInputState();
     }
 
@@ -522,18 +537,26 @@ public partial class HandwritingLayer : UserControl
 
     public bool EraseStrokesAtPoint(Point displayPoint)
     {
+        // Workspace and right-button input are outside the scaled grid.
+        var scale = DisplayScale > 0 ? DisplayScale : 1.0;
+        return EraseInkAt(new Point(displayPoint.X / scale, displayPoint.Y / scale));
+    }
+
+    // InkSurface.GetPosition and GetStylusPoints already return unscaled page
+    // coordinates. Applying DisplayScale twice misses the ink at almost any zoom.
+    private bool EraseInkAt(Point basePoint, Point[]? path = null)
+    {
         var strokes = InkSurface.Strokes;
         if (strokes is null || strokes.Count == 0)
         {
             return false;
         }
 
-        var scale = DisplayScale > 0 ? DisplayScale : 1.0;
-        var basePoint = new Point(displayPoint.X / scale, displayPoint.Y / scale);
         var hitDiameter = _isExternalStylusEraserGesture && _externalStylusEraserHitDiameter is { } externalDiameter
             ? Math.Max(0.5, externalDiameter)
             : GetEraserHitDiameter();
-        var hits = strokes.HitTest(basePoint, hitDiameter)
+        var hits = (path is null ? strokes.HitTest(basePoint, hitDiameter) :
+                strokes.HitTest(path, InkSurface.EraserShape))
             .Distinct()
             .ToArray();
         if (hits.Length == 0)
@@ -554,6 +577,7 @@ public partial class HandwritingLayer : UserControl
             strokes.Remove(stroke);
         }
 
+        if (_isStylusEraserGesture) _removedByStylus += hits.Length;
         SetInkSelection(_selectedStrokes.Where(strokes.Contains));
         InkChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -567,7 +591,7 @@ public partial class HandwritingLayer : UserControl
         }
 
         FlushPendingHistorySnapshot(state);
-        var currentSnapshot = CaptureHistorySnapshot(InkSurface.Strokes);
+        var currentSnapshot = InkHistorySnapshot.Capture(InkSurface.Strokes, state.LastSnapshot);
         var previousSnapshot = state.UndoSnapshots.Pop();
         state.RedoSnapshots.Push(currentSnapshot);
         RestoreStrokeCollection(InkSurface.Strokes, previousSnapshot);
@@ -584,7 +608,7 @@ public partial class HandwritingLayer : UserControl
         }
 
         FlushPendingHistorySnapshot(state);
-        var currentSnapshot = CaptureHistorySnapshot(InkSurface.Strokes);
+        var currentSnapshot = InkHistorySnapshot.Capture(InkSurface.Strokes, state.LastSnapshot);
         var nextSnapshot = state.RedoSnapshots.Pop();
         state.UndoSnapshots.Push(currentSnapshot);
         RestoreStrokeCollection(InkSurface.Strokes, nextSnapshot);
@@ -811,7 +835,7 @@ public partial class HandwritingLayer : UserControl
         selectedStrokes.Transform(transform, false);
         if (recordHistory)
         {
-            state.LastSnapshot = CaptureHistorySnapshot(strokes);
+            state.LastSnapshot = InkHistorySnapshot.Capture(strokes, state.LastSnapshot);
         }
         RequestCommandRequery();
         return selectedStrokes.Count;
@@ -893,7 +917,7 @@ public partial class HandwritingLayer : UserControl
         selectedStrokes.Transform(transform, true);
         if (recordHistory)
         {
-            state.LastSnapshot = CaptureHistorySnapshot(strokes);
+            state.LastSnapshot = InkHistorySnapshot.Capture(strokes, state.LastSnapshot);
         }
         RequestCommandRequery();
         return selectedStrokes.Count;
@@ -1039,6 +1063,7 @@ public partial class HandwritingLayer : UserControl
 
     private void ReleaseHiddenInk()
     {
+        EndTipErase("页面隐藏");
         // A collapsed InkCanvas still rebuilds its drawing when strokes move.
         // The model owns the collection. Leave only the active presenter attached.
         var previous = InkSurface.Strokes;
@@ -1068,6 +1093,7 @@ public partial class HandwritingLayer : UserControl
         var previousStrokes = InkSurface.Strokes;
         if (previousStrokes is not null && !ReferenceEquals(previousStrokes, strokes))
         {
+            EndTipErase("切页");
             // 切页/切层前先把待拍快照落定，否则新集合会覆盖旧页尚未编码的末几笔
             FlushPendingHistorySnapshotCore();
             // 切走的页（不再持有的集合）把撤销快照裁到最近几步：
@@ -1076,10 +1102,12 @@ public partial class HandwritingLayer : UserControl
             TrimHistoryFor(previousStrokes);
         }
 
+        // Mapping a newly opened page assigns its authored colors. Do this
+        // before capturing the baseline, or the first idle flush needlessly
+        // encodes every stroke again and the first undo loses that metadata.
+        MapStrokeColors(strokes);
         InkSurface.Strokes = strokes;
         AttachHistoryTracking(InkSurface.Strokes);
-        // 批量载入（恢?切图层）的笔迹统一登记作者色并映射显示色
-        ApplyThemeStrokeMapping();
         ResetInkSelection();
     }
 
@@ -1119,9 +1147,10 @@ public partial class HandwritingLayer : UserControl
     /// 按当前主题重写所有笔迹的显示色：每笔以登记的“作者色”（存储色）为输
     /// 重新映射，因此主题来回切?100% 可逆，存储数据永不被改动
     /// </summary>
-    private void ApplyThemeStrokeMapping()
+    private void ApplyThemeStrokeMapping() => MapStrokeColors(InkSurface.Strokes);
+
+    private void MapStrokeColors(StrokeCollection? strokes)
     {
-        var strokes = InkSurface.Strokes;
         if (strokes is null)
         {
             return;
@@ -1466,6 +1495,7 @@ public partial class HandwritingLayer : UserControl
             $"mouse={_isMouseEraserGesture}, stylus={_isStylusEraserGesture}, " +
             $"external={_isExternalStylusEraserGesture}, batch={_isErasingStrokeBatch}");
 
+        EndTipErase("切换工具");
         _isMouseEraserGesture = false;
         _isStylusEraserGesture = false;
         _stylusEraserDevice = null;
@@ -1501,7 +1531,7 @@ public partial class HandwritingLayer : UserControl
             state.IsHooked = true;
         }
 
-        state.LastSnapshot ??= CaptureHistorySnapshot(strokes);
+        state.LastSnapshot ??= InkHistorySnapshot.Capture(strokes);
     }
 
     private void Strokes_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -1570,7 +1600,7 @@ public partial class HandwritingLayer : UserControl
                                    e.Action != NotifyCollectionChangedAction.Add;
         state.RedoSnapshots.Clear();
         ScheduleHistorySnapshot(state, strokes);
-        LastInkChangeBounds = e.Action == NotifyCollectionChangedAction.Add && e.NewItems is not null
+        LastInkChangeBounds = InkChanged is not null && e.Action == NotifyCollectionChangedAction.Add && e.NewItems is not null
             ? GetStrokesBounds(e.NewItems)
             : null;
         try
@@ -1651,7 +1681,9 @@ public partial class HandwritingLayer : UserControl
         }
 
         state.SnapshotPending = false;
-        state.LastSnapshot = CaptureHistorySnapshot(strokes);
+        var started = Stopwatch.GetTimestamp();
+        state.LastSnapshot = InkHistorySnapshot.Capture(strokes, state.LastSnapshot);
+        PenSessionTrace.Current?.Snapshot(started);
         RequestCommandRequery();
     }
 
@@ -1670,7 +1702,7 @@ public partial class HandwritingLayer : UserControl
         }
 
         state.SnapshotPending = false;
-        state.LastSnapshot = CaptureHistorySnapshot(InkSurface.Strokes);
+        state.LastSnapshot = InkHistorySnapshot.Capture(InkSurface.Strokes, state.LastSnapshot);
     }
 
     private bool TryGetCurrentHistoryState(out StrokeHistoryState state)
@@ -1700,7 +1732,7 @@ public partial class HandwritingLayer : UserControl
 
         state = new StrokeHistoryState
         {
-            LastSnapshot = CaptureHistorySnapshot(strokes),
+            LastSnapshot = InkHistorySnapshot.Capture(strokes),
         };
         _strokeHistory.Add(strokes, state);
         return state;
@@ -1739,9 +1771,8 @@ public partial class HandwritingLayer : UserControl
             return;
         }
 
-        var hasSnapshotChanged = state.DeferredSnapshotBeforeChange is null ||
-                                 !StrokesContentEqual(state.DeferredSnapshotBeforeChange, InkSurface.Strokes!);
-        if (state.HasDeferredChanges || hasSnapshotChanged)
+        if (state.HasDeferredChanges || state.DeferredSnapshotBeforeChange is null ||
+            !StrokesContentEqual(state.DeferredSnapshotBeforeChange, InkSurface.Strokes!))
         {
             if (commitIfChanged && state.DeferredSnapshotBeforeChange is not null)
             {
@@ -1749,7 +1780,7 @@ public partial class HandwritingLayer : UserControl
             }
 
             state.RedoSnapshots.Clear();
-            state.LastSnapshot = CaptureHistorySnapshot(InkSurface.Strokes!);
+            state.LastSnapshot = InkHistorySnapshot.Capture(InkSurface.Strokes!, state.LastSnapshot);
         }
 
         state.HasDeferredChanges = false;
@@ -1801,41 +1832,19 @@ public partial class HandwritingLayer : UserControl
     }
 
     /// <summary>
-    /// 历史快照：压缩 ISF 字节。比逐 Stroke 深拷贝全量点位更省时省内存，
-    /// 解码只发生在撤销/重做恢复时。
-    /// </summary>
-    private static byte[] CaptureHistorySnapshot(StrokeCollection strokes)
-    {
-        if (strokes.Count == 0)
-        {
-            return Array.Empty<byte>();
-        }
-
-        using var stream = new MemoryStream();
-        strokes.Save(stream, compress: true);
-        return stream.ToArray();
-    }
-
-    /// <summary>
     /// 批量历史的“有没有变化”判定：解码快照后直接比较点与绘制属性。
     /// 只在移动/缩放/改色等批处理收尾时调用，不在逐笔输入路径上。
     /// </summary>
-    private static bool StrokesContentEqual(byte[]? snapshot, StrokeCollection? current)
+    private static bool StrokesContentEqual(InkHistorySnapshot? snapshot, StrokeCollection? current)
     {
         if (snapshot is null || current is null)
         {
             return false;
         }
 
-        if (snapshot.Length == 0)
-        {
-            return current.Count == 0;
-        }
-
         try
         {
-            using var stream = new MemoryStream(snapshot, writable: false);
-            return StrokesContentEqual(new StrokeCollection(stream), current);
+            return snapshot.Matches(current) || StrokesContentEqual(snapshot.Decode(), current);
         }
         catch (ArgumentException)
         {
@@ -1898,24 +1907,16 @@ public partial class HandwritingLayer : UserControl
            a.IgnorePressure == b.IgnorePressure &&
            a.StylusTip == b.StylusTip;
 
-    private void RestoreStrokeCollection(StrokeCollection target, byte[] snapshot)
+    private void RestoreStrokeCollection(StrokeCollection target, InkHistorySnapshot snapshot)
     {
+        var restored = snapshot.Decode();
+        // A snapshot may come from a different theme or page background.
+        MapStrokeColors(restored);
         _isRestoringHistory = true;
         try
         {
             target.Clear();
-            if (snapshot.Length == 0)
-            {
-                return;
-            }
-
-            using var stream = new MemoryStream(snapshot, writable: false);
-            var restored = new StrokeCollection(stream);
-            // 快照解码出的 Stroke 是独立对象；同一快照可被多次恢复
-            foreach (var stroke in restored)
-            {
-                target.Add(stroke);
-            }
+            if (restored.Count > 0) target.Add(restored);
         }
         finally
         {
@@ -1925,10 +1926,12 @@ public partial class HandwritingLayer : UserControl
 
     private void InkSurface_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        if (e.StylusDevice is null) InkSurface.BeginMouseInput();
         var stylusGraceTicks = Stopwatch.Frequency / 2;
         var hasRecentStylusInput = Stopwatch.GetTimestamp() - _lastStylusDiagnosticTick <= stylusGraceTicks;
         if (e.StylusDevice is null && !hasRecentStylusInput && Stylus.CurrentStylusDevice is not { InRange: true })
         {
+            PenSessionTrace.Current?.MouseDown();
             PenInputDiagnostics.Shared.RecordPointer("Mouse", "鼠标指针");
         }
 
@@ -1956,12 +1959,15 @@ public partial class HandwritingLayer : UserControl
 
         if (ResolveInputTool() == EditorToolKind.Eraser)
         {
+            // The page and ink surface both see a promoted mouse down. It has
+            // no independent lifetime and its mouse up is not guaranteed.
+            if (e.StylusDevice is not null) return;
             SuppressNativeStrokeCommit();
             _tipHighlightMouseEraserSuppressed = true;
             HideTipHighlight();
             _isMouseEraserGesture = true;
             BeginEraserBatchIfNeeded();
-            EraseStrokesAtPoint(e.GetPosition(InkSurface));
+            EraseInkAt(e.GetPosition(InkSurface));
             InkSurface.CaptureMouse();
             e.Handled = true;
             return;
@@ -2000,7 +2006,7 @@ public partial class HandwritingLayer : UserControl
 
         if (_isMouseEraserGesture && InkSurface.IsMouseCaptured)
         {
-            EraseStrokesAtPoint(e.GetPosition(InkSurface));
+            EraseInkAt(e.GetPosition(InkSurface));
             e.Handled = true;
             return;
         }
@@ -2078,10 +2084,74 @@ public partial class HandwritingLayer : UserControl
         SetInkSelection(selectedStrokes);
     }
 
+    // The selected eraser stays active across contacts. Each contact owns
+    // exactly one path and undo batch. An interrupted contact cannot lock out
+    // the next one or connect two separate sweeps with an invisible segment.
+    internal bool BeginTipErase(Point pagePoint, StylusDevice? device)
+    {
+        if (SelectedTool != EditorToolKind.Eraser || ResolveInputTool() != EditorToolKind.Eraser ||
+            IsTemporaryEraserActive || _isExternalStylusEraserGesture ||
+            device?.TabletDevice?.Type == TabletDeviceType.Touch) return false;
+        if (_isStylusEraserGesture) EndTipErase("新落笔");
+        if (IsAnyEraserGestureActive) return false;
+
+        _isNativeStrokeActive = false;
+        _pendingInputStateApply = false;
+        SuppressNativeStrokeCommit();
+        _isStylusEraserGesture = true;
+        _stylusEraserDevice = device;
+        _lastStylusErasePoint = pagePoint;
+        _removedByStylus = 0;
+        BeginEraserBatchIfNeeded();
+        PenSessionTrace.Current?.EraserContact();
+        EraseInkAt(pagePoint);
+        return true;
+    }
+
+    private bool OwnsTipErase(StylusDevice? device)
+        => _isStylusEraserGesture && (_stylusEraserDevice is null ||
+            ReferenceEquals(_stylusEraserDevice, device) || _stylusEraserDevice.Id == device?.Id);
+
+    internal void ContinueTipErase(StylusPointCollection points)
+    {
+        if (!_isStylusEraserGesture || points.Count == 0) return;
+        // Sweep the whole packet, including a line between the last sample of
+        // the previous packet and the first of this one. Fast moves can otherwise
+        // jump over a fine line without any individual sample touching it.
+        var path = new Point[points.Count + 1];
+        path[0] = _lastStylusErasePoint;
+        for (var i = 0; i < points.Count; i++)
+            path[i + 1] = new Point(points[i].X, points[i].Y);
+        if (path.Length == 2 && path[0] == path[1]) return;
+        _lastStylusErasePoint = path[^1];
+        EraseInkAt(_lastStylusErasePoint, path);
+    }
+
+    internal void EndTipErase(string? interruption = null)
+    {
+        if (!_isStylusEraserGesture) return;
+        // Clear the owner before releasing capture, which raises a nested lost event.
+        _isStylusEraserGesture = false;
+        _stylusEraserDevice = null;
+        EndEraserBatchIfNeeded();
+        if (InkSurface.IsStylusCaptured) InkSurface.ReleaseStylusCapture();
+        if (interruption is null || Stylus.CurrentStylusDevice is not { InAir: false })
+            ReleaseNativeStrokeSuppression();
+        PenSessionTrace.Current?.EraserEnd(_removedByStylus, interruption);
+    }
+
     private void InkSurface_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
         if (HasActiveHoldToShapeSession)
         {
+            return;
+        }
+
+        if (SelectedTool == EditorToolKind.Eraser &&
+            BeginTipErase(e.GetPosition(InkSurface), e.StylusDevice))
+        {
+            InkSurface.CaptureStylus();
+            e.Handled = true;
             return;
         }
 
@@ -2096,25 +2166,7 @@ public partial class HandwritingLayer : UserControl
             return;
         }
 
-        if (_isExternalStylusEraserGesture)
-        {
-            // The outer workspace consumes this packet and erases through its
-            // translated coordinate path. Do not start a second gesture here.
-            e.Handled = true;
-            return;
-        }
-
-        if (ResolveInputTool() == EditorToolKind.Eraser)
-        {
-            SuppressNativeStrokeCommit();
-            _isStylusEraserGesture = true;
-            _stylusEraserDevice = e.StylusDevice;
-            BeginEraserBatchIfNeeded();
-            EraseStrokesAtPoint(e.GetPosition(InkSurface));
-            InkSurface.CaptureStylus();
-            e.Handled = true;
-            return;
-        }
+        if (ResolveInputTool() == EditorToolKind.Eraser) return;
 
         // 正常落笔：解除上一手势的原生抑制并恢复模式后再开原生跟踪
         _nativeStrokeSuppressionReleaseOperation?.Abort();
@@ -2163,10 +2215,9 @@ public partial class HandwritingLayer : UserControl
         }
 
         // 环由每帧同步器按“事件喂入的最新点”追踪，不在移动事件里渲染?
-        if (_isStylusEraserGesture &&
-            (_stylusEraserDevice is null || ReferenceEquals(_stylusEraserDevice, device)))
+        if (OwnsTipErase(device))
         {
-            EraseStrokesAtPoint(e.GetPosition(InkSurface));
+            ContinueTipErase(e.GetStylusPoints(InkSurface));
             e.Handled = true;
         }
     }
@@ -2185,23 +2236,12 @@ public partial class HandwritingLayer : UserControl
         if (_isExternalStylusEraserGesture)
         {
             e.Handled = true;
-            return;
-        }
-
-        if (_isStylusEraserGesture &&
-            (_stylusEraserDevice is null || ReferenceEquals(_stylusEraserDevice, e.StylusDevice)))
-        {
-            _isStylusEraserGesture = false;
-            _stylusEraserDevice = null;
-            EndEraserBatchIfNeeded();
-            InkSurface.ReleaseStylusCapture();
-            e.Handled = true;
-            return;
         }
     }
 
     private void HandwritingLayer_StylusOutOfRange(object sender, StylusEventArgs e)
     {
+        if (OwnsTipErase(e.StylusDevice)) EndTipErase("离开感应范围");
         if (e.StylusDevice is { } device && device.TabletDevice?.Type != TabletDeviceType.Touch)
         {
             _tipTracker.Leave(device.Id);
@@ -2210,7 +2250,15 @@ public partial class HandwritingLayer : UserControl
 
     private void HandwritingLayer_PreviewStylusInAirMove(object sender, StylusEventArgs e)
     {
-        RecordPenTipInput(e, contact: e.RoutedEvent == Stylus.PreviewStylusMoveEvent);
+        var trace = PenSessionTrace.Current;
+        var contact = e.RoutedEvent == Stylus.PreviewStylusMoveEvent;
+        var started = trace is null ? 0 : Stopwatch.GetTimestamp();
+        if (trace is not null && e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Stylus)
+        {
+            trace.Tool(e.StylusDevice.Inverted);
+            if (contact) trace.Wpf(started, e.Timestamp, e.GetStylusPoints(InkSurface), false, false);
+        }
+        RecordPenTipInput(e, contact);
 
         if (HasActiveHoldToShapeSession && ReferenceEquals(_holdToShapeDevice, e.StylusDevice) && e.StylusDevice?.InAir == false)
         {
@@ -2218,14 +2266,17 @@ public partial class HandwritingLayer : UserControl
             // 同样不标 Handled：EditorLayout ?WorkspaceHost 监听挂在祖先上，
             // ?Stylus→Mouse 提升?StylusButton 派发都会?Handled 掐断
         }
+        if (contact) trace?.Handler(started);
     }
 
     private void HandwritingLayer_PreviewStylusDown(object sender, StylusDownEventArgs e)
     {
+        var started = Stopwatch.GetTimestamp();
+        InkSurface.TakePenContact();
         RecordPenTipInput(e, contact: true);
         if (e.StylusDevice?.TabletDevice?.Type != TabletDeviceType.Touch)
         {
-            RecordStylusDiagnostic(e);
+            RecordStylusDiagnostic(e, started);
         }
 
         if (TryBeginHoldToShapeSession(e))
@@ -2240,7 +2291,17 @@ public partial class HandwritingLayer : UserControl
 
     private void HandwritingLayer_PreviewStylusUp(object sender, StylusEventArgs e)
     {
+        InkSurface.EndPen();
+        if (PenSessionTrace.Current is { } trace && e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Stylus)
+            trace.Wpf(Stopwatch.GetTimestamp(), e.Timestamp, null, false, true);
         RestoreTipHighlightAfterStylusUp(e);
+        // This ancestor listens with handledEventsToo. A consumed or promoted
+        // up can never leave the selected tool stuck in the previous contact.
+        if (OwnsTipErase(e.StylusDevice))
+        {
+            EndTipErase();
+            return;
+        }
         // 本手势收尾开始：解锁推迟到下一个调度帧，确?InkCanvas 在本?Up
         // 派发内提交的任何原生笔迹仍会被防火墙拦下
         ReleaseNativeStrokeSuppression();
@@ -2262,6 +2323,9 @@ public partial class HandwritingLayer : UserControl
     /// </summary>
     private void HandwritingLayer_LostStylusCapture(object sender, StylusEventArgs e)
     {
+        InkSurface.EndPen();
+        if (OwnsTipErase(e.StylusDevice) && !InkSurface.IsStylusCaptured)
+            EndTipErase("失去捕获");
         var state = _holdToShapeController.State;
         var isActiveCapture = state is HoldToShapeGestureState.CapturingRaw
             or HoldToShapeGestureState.Recognizing
@@ -2453,7 +2517,9 @@ public partial class HandwritingLayer : UserControl
         foreach (var point in e.GetStylusPoints(InkSurface))
         {
             var position = new Point(point.X, point.Y);
-            if (_holdToShapeSamples.Count > 0 && DistanceSquared(position, _holdToShapeSamples[^1].Position) < 0.0625) continue;
+            if (_holdToShapeSamples.Count > 0 && DistanceSquared(position, _holdToShapeSamples[^1].Position) < 0.0625 &&
+                (!RemotePenMode.Enabled || e.RoutedEvent == Stylus.PreviewStylusUpEvent ||
+                 Math.Abs(point.PressureFactor - _holdToShapeSamples[^1].Pressure) < 1d/1024)) continue;
             _holdToShapeSamples.Add(new HoldToShapeSample(position, Math.Clamp(point.PressureFactor, 0, 1), timestamp));
         }
 
@@ -2533,6 +2599,7 @@ public partial class HandwritingLayer : UserControl
             : _holdToShapeSamples.Count >= 1);
         if (canCommit && InkSurface.Strokes is { } strokes)
         {
+            var started = Stopwatch.GetTimestamp();
             var attributes = InkSurface.DefaultDrawingAttributes.Clone();
             StylusPointCollection stylusPoints;
             if (commitShape)
@@ -2563,10 +2630,11 @@ public partial class HandwritingLayer : UserControl
             var stroke = new Stroke(stylusPoints, attributes);
             if (!commitShape)
             {
-                InkPressureSmoothing.Apply(stroke);
+                ApplyPenResponse(stroke,RemotePenMode.Enabled);
             }
 
             strokes.Add(stroke);
+            PenSessionTrace.Current?.Collected(started, stroke.StylusPoints);
         }
         _holdToShapeController.CommitCompleted(decision.Token);
         _holdToShapeSamples.Clear();
@@ -2675,7 +2743,14 @@ public partial class HandwritingLayer : UserControl
     }
 
     private void RestoreTipHighlightAfterStylusUp(StylusEventArgs e)
-        => RecordPenTipInput(e, contact: false);
+    {
+        if (e.StylusDevice is { InRange: false } device)
+        {
+            _tipTracker.Leave(device.Id);
+            return;
+        }
+        RecordPenTipInput(e, contact: false);
+    }
 
     private void RecordPenTipInput(StylusEventArgs e, bool contact)
     {
@@ -2713,7 +2788,8 @@ public partial class HandwritingLayer : UserControl
             StopTipHighlightWatchdog();
             HideTipHighlight();
         }
-        else if (InkSurface.IsMouseOver || InkSurface.IsStylusOver)
+        else if (InkSurface.IsMouseOver || InkSurface.IsStylusOver ||
+                 (RemotePenMode.Enabled && _tipHighlightShown))
         {
             StartTipHighlightWatchdog();
         }
@@ -2744,10 +2820,17 @@ public partial class HandwritingLayer : UserControl
 
     private void TipHighlightFrame_Rendering(object? sender, EventArgs e)
     {
+        // A permanent Rendering subscription can keep WPF's Render priority
+        // ahead of Input even when the pen has not moved. In remote mode only
+        // render on a packet, a viewport change, a leave or sample expiry.
+        var beforeResolve = RemotePenMode.Enabled ? Environment.TickCount64 : 0;
+        if (RemotePenMode.Enabled) StopTipHighlightWatchdog();
         if (CanShowTipHighlight() && !_tipHighlightMouseEraserSuppressed &&
-            TryGetTipHighlightPoint(out var point))
+            TryGetTipHighlightPoint(out var point, out var contact))
         {
+            _isStylusInContact = contact;
             ShowTipHighlight(point);
+            if (RemotePenMode.Enabled) ScheduleRemoteTipExpiry(beforeResolve);
             return;
         }
 
@@ -2758,11 +2841,49 @@ public partial class HandwritingLayer : UserControl
         }
     }
 
-    private bool TryGetTipHighlightPoint(out Point point)
+    private void RemoteTipChanged(object? sender, EventArgs e)
+    {
+        // LayoutUpdated can fire for an unrelated element anywhere on the
+        // dispatcher. Do not turn that notification into another render loop.
+        if (!_tipHighlightShown || _tipHighlightFrameSubscribed) return;
+        if (!CanShowTipHighlight() || !TryGetTipHighlightPoint(out var point, out var contact) ||
+            contact != _isStylusInContact || DistanceSquared(point, _tipHighlightPoint) > 0.0001)
+            StartTipHighlightWatchdog();
+    }
+
+    private void ScheduleRemoteTipExpiry(long now)
+    {
+        var deadline = _tipTracker.Expiry;
+        if (deadline <= now)
+        {
+            _remoteTipExpiry?.Stop();
+            return;
+        }
+        if (_remoteTipExpiry is null)
+        {
+            _remoteTipExpiry = new DispatcherTimer(DispatcherPriority.Background);
+            _remoteTipExpiry.Tick += (_, _) =>
+            {
+                _remoteTipExpiry.Stop();
+                if (!_tipHighlightShown) return;
+                var tick = Environment.TickCount64;
+                if (_tipTracker.Expiry > tick) ScheduleRemoteTipExpiry(tick);
+                else StartTipHighlightWatchdog();
+            };
+        }
+        // Don't remove/reinsert a timer at packet rate. An earlier wake-up
+        // rechecks the latest sample. On pen-up the hover timeout is shorter.
+        if (_remoteTipExpiry.IsEnabled && _remoteTipDue <= deadline) return;
+        _remoteTipDue = deadline;
+        _remoteTipExpiry.Interval = TimeSpan.FromMilliseconds(Math.Max(1, deadline - now));
+        _remoteTipExpiry.Start();
+    }
+
+    private bool TryGetTipHighlightPoint(out Point point, out bool inContact)
     {
         var host = TipHighlightHost;
         point = default;
-        _isStylusInContact = false;
+        inContact = false;
         if (host is not null && (!host.IsVisible || !IsDescendantOfSameRoot(host)))
         {
             return false;
@@ -2778,7 +2899,7 @@ public partial class HandwritingLayer : UserControl
                 return false;
             }
 
-            _isStylusInContact = contact;
+            inContact = contact;
             point = sample;
             return IsPointInsideTipHighlightSurface(host is null ? sample : host.TranslatePoint(sample, InkSurface));
         }
@@ -2795,7 +2916,7 @@ public partial class HandwritingLayer : UserControl
             try
             {
                 local = pen.GetPosition(InkSurface);
-                _isStylusInContact = !pen.InAir;
+                inContact = !pen.InAir;
             }
             catch (InvalidOperationException)
             {
@@ -2806,7 +2927,7 @@ public partial class HandwritingLayer : UserControl
         {
             local = Mouse.GetPosition(InkSurface);
             // Some tablet drivers expose contact only as a captured left drag.
-            _isStylusInContact = InkSurface.IsMouseCaptured && Mouse.LeftButton == MouseButtonState.Pressed;
+            inContact = InkSurface.IsMouseCaptured && Mouse.LeftButton == MouseButtonState.Pressed;
         }
         else
         {
@@ -2855,6 +2976,13 @@ public partial class HandwritingLayer : UserControl
         _tipHighlightPoint = point;
         var firstFrame = !_tipHighlightShown;
         _tipHighlightShown = true;
+        if (RemotePenMode.Enabled && firstFrame)
+        {
+            _tipTracker.Changed += StartTipHighlightWatchdog;
+            LayoutUpdated += RemoteTipChanged;
+            InkSurface.MouseLeave += RemoteTipChanged;
+            InkSurface.StylusLeave += RemoteTipChanged;
+        }
         var writing = IsWritingWithPen;
         var tip = TipHighlightMode == Editor.Core.TipHighlightMode.Tip;
         var opacity = tip ? (writing ? 0.88 : 0.96) : (writing ? 0.82 : 0.72);
@@ -2884,7 +3012,7 @@ public partial class HandwritingLayer : UserControl
             TipHighlightVisual.BeginAnimation(OpacityProperty, null);
             TipHighlightVisual.Opacity = opacity;
             TipHighlightVisual.Visibility = Visibility.Visible;
-            if (firstFrame && !_isStylusInContact)
+            if (firstFrame && !_isStylusInContact && !RemotePenMode.Enabled)
             {
                 TipHighlightVisual.BeginAnimation(OpacityProperty,
                     new DoubleAnimation(opacity * 0.6, opacity, TipHighlightFadeDuration)
@@ -2912,6 +3040,14 @@ public partial class HandwritingLayer : UserControl
         }
 
         _tipHighlightShown = false;
+        if (RemotePenMode.Enabled)
+        {
+            _remoteTipExpiry?.Stop();
+            _tipTracker.Changed -= StartTipHighlightWatchdog;
+            LayoutUpdated -= RemoteTipChanged;
+            InkSurface.MouseLeave -= RemoteTipChanged;
+            InkSurface.StylusLeave -= RemoteTipChanged;
+        }
         _isStylusInContact = false;
         RestoreInkCursor();
         TipHighlightVisual.BeginAnimation(OpacityProperty, null);
@@ -2994,7 +3130,9 @@ public partial class HandwritingLayer : UserControl
     private void ApplyTipHighlightHost()
     {
         var target = TipHighlightHost ?? TipHighlightOverlay;
-        _tipTracker = TipTrackers.GetOrCreateValue(target);
+        var tracker = TipTrackers.GetOrCreateValue(target);
+        if (RemotePenMode.Enabled && !ReferenceEquals(_tipTracker, tracker)) HideTipHighlight();
+        _tipTracker = tracker;
         if (IsLoaded && !ReferenceEquals(TipHighlightVisual.Parent, target))
         {
             HideTipHighlight();
@@ -3052,15 +3190,27 @@ public partial class HandwritingLayer : UserControl
     /// 典型表现就是“擦除路径上跟着多出一笔”。立刻撤掉并屏蔽历史
     /// 正常落笔（无会话、无擦除）不受影响，由标志位?Down 时先行清除保证
     /// </summary>
+    private static void ApplyPenResponse(Stroke stroke, bool remoteContact)
+    {
+        if (!remoteContact)
+        {
+            InkPressureSmoothing.Apply(stroke, RemotePenMode.Enabled);
+            return;
+        }
+        if (RemoteInkPath.Apply(stroke, includePressure:true))
+            PenSessionTrace.Current?.FilteredPath(stroke.StylusPoints.Count);
+    }
+
     private void InkSurface_StrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
     {
+        var started = Stopwatch.GetTimestamp();
+        bool remoteContact = InkSurface.TakePenContact();
         PenInputDiagnostics.Shared.RecordCollectedStroke(e.Stroke.StylusPoints);
 
         if (!_suppressNativeStrokeCommit && !HasActiveHoldToShapeSession && !IsAnyEraserGestureActive)
         {
-            // 远程笔（Voidlink 等）的压力是阶梯式采样；提交时做一次轻量中心平滑，
-            // 让线宽过渡连续。首末点保留，起收笔形态不变。
-            InkPressureSmoothing.Apply(e.Stroke);
+            // 从原始压力独立计算保存结果，保留首末点，不把动态预览重复滤波。
+            ApplyPenResponse(e.Stroke,remoteContact);
             var strokes = InkSurface.Strokes;
             if (CacheWhiteboardTranslations && strokes.Contains(e.Stroke) &&
                 !HandwritingStrokeHistorySuppression.IsSuppressed(strokes))
@@ -3074,6 +3224,7 @@ public partial class HandwritingLayer : UserControl
                     strokes.Replace(e.Stroke, new StrokeCollection { prepared });
                 }
             }
+            PenSessionTrace.Current?.Collected(started, e.Stroke.StylusPoints);
         }
 
         if (_suppressNativeStrokeCommit || HasActiveHoldToShapeSession || IsAnyEraserGestureActive)
@@ -3084,10 +3235,16 @@ public partial class HandwritingLayer : UserControl
         // 提交后环的可见?位置由每帧同步器维持，无需恢复调度
     }
 
-    private void RecordStylusDiagnostic(StylusEventArgs e)
+    private void RecordStylusDiagnostic(StylusEventArgs e, long started)
     {
         _lastStylusDiagnosticTick = Stopwatch.GetTimestamp();
         var points = e.GetStylusPoints(InkSurface);
+        PenSessionTrace.Current?.Wpf(started, e.Timestamp, points, true, false);
+        if (RemotePenMode.Enabled && points.Count > 0 && !HoldToShapeEnabled &&
+            ResolveInputTool() == EditorToolKind.Pen && !IsAnyEraserGestureActive &&
+            e.StylusDevice is { Inverted: false, TabletDevice.Type: TabletDeviceType.Stylus } pen)
+            InkSurface.BeginPen(pen.Id, pen.TabletDevice.Id, points[^1].PressureFactor,
+                new Point(points[^1].X, points[^1].Y));
         var device = e.StylusDevice;
         var tablet = device?.TabletDevice;
         var tabletName = string.IsNullOrWhiteSpace(tablet?.Name) ? "未命名设备" : tablet.Name;

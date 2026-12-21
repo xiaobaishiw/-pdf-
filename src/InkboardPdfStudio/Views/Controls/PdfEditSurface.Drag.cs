@@ -106,14 +106,24 @@ public sealed partial class PdfEditSurface
         var y = Math.Clamp(r.Top, visible.Top, Math.Max(visible.Top, visible.Bottom - height));
         Point[] options = [new(x, r.Top-height-6), new(right, r.Top-height-6),
             new(r.Right+10, y), new(r.Left-width-10, y), new(x, r.Bottom+9), new(right, r.Bottom+9)];
+        if (SlantedFrame(space) is { } slanted)
+        {
+            var corners = new[] { slanted.TopLeft, slanted.TopRight, slanted.BottomLeft, slanted.BottomRight };
+            var apex = corners.MinBy(p => p.Y);
+            var low = corners.MaxBy(p => p.Y);
+            double Anchor(double center) => Math.Clamp(center - width / 2, visible.Left, Math.Max(visible.Left, visible.Right - width));
+            options = [new(Anchor(apex.X), apex.Y-height-8), new(Anchor(low.X), low.Y+8), .. options];
+        }
         Point? first = null;
         foreach (var p in options)
         {
             var frame = new Rect(p, new Size(width, height));
             if (!visible.Contains(frame)) continue;
-            first ??= p;
             var part = space.FromView(frame, RenderSize);
-            if (!_editor!.EditBlocks.Any(b => b.Kind != PdfBlockKind.Scan && b.Id != _editor.EditTarget?.Id &&
+            if (_editor?.EditTarget?.ScanChange?.Fragment is { } fragment &&
+                fragment.ProtectedInk.Any(a => a.IntersectsWith(part))) continue;
+            first ??= p;
+            if (!_editor!.EditBlocks.Any(b => b.Kind != PdfBlockKind.Scan && _editor.EditTarget?.Includes(b) != true &&
                 b.Bounds.IntersectsWith(part) && b.Occupied.Any(other => other.IntersectsWith(part)))) return p;
         }
         return first ?? new Point(x, y);
@@ -128,7 +138,8 @@ public sealed partial class PdfEditSurface
             return;
         }
         var r = FrameBounds(space, vm.DraftBounds);
-        var points = Handles(r);
+        var tilted = SlantedFrame(space);
+        var points = FramePoints(r,tilted);
         for (var i = 0; i < _handles.Length; i++)
         {
             var handle = _handles[i];
@@ -146,12 +157,16 @@ public sealed partial class PdfEditSurface
             }
             else
             {
+                handle.Cursor = ResizeCursor(i, tilted != null ? vm.BoxDraft!.Rotation : 0);
                 x = points[i].X - width * .5;
                 y = points[i].Y - height * .5;
             }
             handle.IsEnabled = !vm.IsApplyingEdit;
-            handle.Visibility = !move && !_handles[i].IsDragging &&
-                ((i is 1 or 5 && r.Width < 32) || (i is 3 or 7 && r.Height < 25))
+            var nearText = i is 3 or 7 && vm.EditTarget?.ScanChange?.Fragment is { } fragment &&
+                fragment.ProtectedInk.Any(a => space.ToView(a, RenderSize).IntersectsWith(new Rect(x, y, width, height)));
+            handle.Visibility = !move && !handle.IsDragging &&
+                ((i is 1 or 5 && (tilted?.Width ?? r.Width) < 32) ||
+                 (i is 3 or 7 && (tilted?.Height ?? r.Height) < 25) || nearText)
                 ? Visibility.Collapsed : Visibility.Visible;
             SetLeft(handle, Math.Clamp(x, 0, Math.Max(0, ActualWidth - width)));
             SetTop(handle, Math.Clamp(y, 0, Math.Max(0, ActualHeight - height)));
@@ -160,9 +175,24 @@ public sealed partial class PdfEditSurface
 
     private Rect FrameBounds(PageCoordinates space, Rect bounds)
     {
-        var frame = PreviewBounds(space, bounds);
-        frame.Inflate(6, 4);
-        return frame;
+        var box = PreviewBounds(space, bounds);
+        var left = box.Left - 6;
+        var right = box.Right + 6;
+        // Keep the outline in the inter-character gap when editing a short phrase.
+        // Corners stay available for resizing even when a side grip would cover ink.
+        if (_editor?.EditTarget?.ScanChange?.Fragment is { } fragment)
+        {
+            foreach (var ink in fragment.ProtectedInk)
+            {
+                var neighbour = space.ToView(ink, RenderSize);
+                if (neighbour.Bottom <= box.Top || neighbour.Top >= box.Bottom) continue;
+                if (neighbour.Left >= box.Right - 2)
+                    right = Math.Min(right, Math.Max(box.Right, neighbour.Left - 1));
+                if (neighbour.Right <= box.Left + 2)
+                    left = Math.Max(left, Math.Min(box.Left, neighbour.Right + 1));
+            }
+        }
+        return new Rect(left, box.Top - 4, right - left, box.Height + 8);
     }
 
     private void SetDragOrigin(PageCoordinates space, Point point, Rect bounds, int grip)
@@ -170,6 +200,7 @@ public sealed partial class PdfEditSurface
         _editor?.BeginDraftTransform();
         _moveGripOrigin = new Point(GetLeft(_handles[Move]), GetTop(_handles[Move]));
         _dragBox = bounds;
+        _obliqueStart = _editor?.BoxDraft is { IsOblique: true } box ? box : null;
         _dragOrigin = space.FromView(point, RenderSize);
         _grip = grip;
         _didMove = false;
@@ -189,13 +220,29 @@ public sealed partial class PdfEditSurface
         _didMove = true;
         var d = space.FromView(point, RenderSize) - _dragOrigin;
 
+        if (_grip != Move && _obliqueStart is { } frame)
+        {
+            ResizeOblique(vm, space, frame, d);
+            return;
+        }
         var r = _dragBox;
         var width = space.Size.Width;
         var height = space.Size.Height;
         var minimumW = Math.Min(r.Width, Math.Max(10, vm.BoxDraft?.Style.Size ?? 12));
         var minimumH = Math.Min(r.Height, Math.Max(6, vm.BoxDraft?.Style.Size ?? 8));
         if (_grip == Move)
+        {
+            if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && vm.EditTarget!=null)
+            {
+                var moving=vm.EditTarget with { Bounds=r };
+                _snap=ObjectArrangement.Snap([moving],vm.EditBlocks.Where(b=>!moving.Includes(b)).ToArray(),
+                    space.Bounds,d,4*space.Size.Width/Math.Max(1,ActualWidth));
+                d=_snap.Offset;
+            }
+            else _snap=default;
+            InvalidateVisual();
             r.Location = new Point(Math.Clamp(r.X + d.X, 0, Math.Max(0, width - r.Width)), Math.Clamp(r.Y + d.Y, 0, Math.Max(0, height - r.Height)));
+        }
         else
         {
             var l = _grip is 0 or 6 or 7 ? Math.Clamp(r.X + d.X, 0, Math.Max(0, r.Right - minimumW)) : r.Left;
@@ -218,6 +265,9 @@ public sealed partial class PdfEditSurface
     {
         if (_grip < 0) return;
         _grip = -1;
+        _snap=default;
+        InvalidateVisual();
+        _obliqueStart = null;
         _isPressedBlock = false;
         _editor?.EndDraftTransform(cancel);
         PositionHandles();
@@ -225,6 +275,12 @@ public sealed partial class PdfEditSurface
 
     internal bool CancelBlockDrag()
     {
+        if(_objectGesture!=null)
+        {
+            CancelObjects();
+            if(IsMouseCaptured)ReleaseMouseCapture();
+            return true;
+        }
         if (_press != null)
         {
             _press = null;

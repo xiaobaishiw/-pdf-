@@ -30,9 +30,11 @@ public static class PenButtonActionDispatcherTests
             var undoCount = 0;
             var redoCount = 0;
             var settingsOpened = 0;
+            var toggles = 0;
 
             var callbacks = new PenButtonActionCallbacks
             {
+                ToggleEraser = () => ++toggles == 1,
                 OpenToolSettings = () =>
                 {
                     settingsOpened++;
@@ -81,6 +83,13 @@ public static class PenButtonActionDispatcherTests
                     break;
                 case PenButtonAction.Redo:
                     TestAssert.Equal(1, redoCount);
+                    break;
+                case PenButtonAction.ToggleEraser:
+                    TestAssert.Equal(1, toggles);
+                    var up = PenButtonActionDispatcher.Dispatch(
+                        CreateRequest(option.Action) with { Phase = PenButtonPhase.Up }, callbacks);
+                    TestAssert.Equal(PenButtonDispatchStatus.IgnoredRelease, up.Status);
+                    TestAssert.Equal(1, toggles);
                     break;
                 case PenButtonAction.OpenToolSettings:
                     TestAssert.Equal(1, settingsOpened);

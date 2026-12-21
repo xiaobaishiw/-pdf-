@@ -75,6 +75,15 @@ public sealed partial class EditorViewModel
         return index.Hit(index.Space.FromView(point, view), .8);
     }
 
+    internal void CancelTextPreview(int page)
+    {
+        if (page <= 0 || _previewPage != page) return;
+        _previewPage = 0;
+        ContinuousPages.FirstOrDefault(p => p.PageNumber == page)?.SelectionHighlights.Clear();
+        if (page == CurrentPageNumber) UpdateSelectedTextHighlights([], Size.Empty);
+        if (_activeRange != null) RefreshTextRange();
+    }
+
     public void PreviewTextRange(int page, Point start, Point end, Size view)
     {
         if (IsChoosingOcrArea || !TryReadLoadedPage(page, out var index)) return;
@@ -154,14 +163,46 @@ public sealed partial class EditorViewModel
             UpdateSelectedTextHighlights(rects, view);
     }
 
-    public bool CorrectOcrSelection(string corrected)
+    internal bool CanAdjustProof(PageTextRange range) =>
+        ReferenceEquals(range, _activeRange) && !range.OnInsertedImage && range.Lines.Count == 1 &&
+        _recognizedPages.TryGetValue(range.PageNumber, out var page) && page.Lines.Any(l =>
+            l.Atoms.Where(a => !a.IsSpace).SequenceEqual(range.Atoms.Where(a => !a.IsSpace)));
+
+    internal Task<ProofRegion>? LoadProof(PageTextRange range, CancellationToken token)
     {
-        var range = _activeRange;
-        if (range is not { HasOcr: true } || range.Atoms.Any(a => !a.IsOcr) ||
-            range.Lines.Count != 1 || string.IsNullOrWhiteSpace(corrected) || corrected.Any(char.IsControl) ||
-            corrected.Length > 4096 || !_recognizedPages.TryGetValue(range.PageNumber, out var page)) return false;
+        if (_currentDocument is not { } document || !ReferenceEquals(range, _activeRange)) return null;
+        var frame = ProofRegion.Frame(range);
+        if (!range.OnInsertedImage)
+            return ProofRegion.RenderAsync(document,range.PageNumber,_rangeSpace,frame,token);
+        var image = GetOcrImages(range.PageNumber).FirstOrDefault(i => i.Id == range.Atoms[0].ObjectId);
+        return image == null ? null : Task.FromResult(ProofRegion.FromPicture(image,frame,_rangeSpace));
+    }
+
+    public bool CorrectOcrSelection(string corrected) => CorrectOcrSelection(corrected, null, false);
+
+    private sealed record CorrectionPlan(PageTextRange Range, RecognizedPage Before, RecognizedPage After,
+        TextLine Line, int Start, int Count, TextAtom Needle, bool Unchanged);
+
+    private sealed record OcrSpan(RecognizedPage Page, int ObjectIndex, IReadOnlyList<TextLine> Lines, int Index, int Start)
+    {
+        public RecognizedPage WithLines(IReadOnlyList<TextLine> updated)
+        {
+            if (ObjectIndex < 0) return Page with { Lines = updated };
+            var streams = Page.Inserted.ToArray();
+            streams[ObjectIndex] = streams[ObjectIndex] with { LocalLines = updated };
+            return Page with { Inserted = streams };
+        }
+    }
+
+    // Resolve against the original OCR stream, not just the visible endpoints.
+    // Native text or an overlapping picture can hide the middle of a row.
+    private OcrSpan? LocateOcrSpan(PageTextRange? range)
+    {
+        if (IsOcrBusy || IsSaving || IsVersionBusy || IsPageOperationInProgress ||
+            range is not { HasOcr: true, Atoms.Count: > 0, Lines.Count: 1 } || !ReferenceEquals(range, _activeRange) ||
+            !_recognizedPages.TryGetValue(range.PageNumber, out var page)) return null;
         var first = range.Atoms[0];
-        var last = range.Atoms[^1];
+        if (range.Atoms.Any(a => !a.IsOcr || a.Origin != first.Origin || a.ObjectId != first.ObjectId)) return null;
         var streams = page.Inserted.ToArray();
         var objectIndex = -1;
         var original = page.Lines;
@@ -170,35 +211,125 @@ public sealed partial class EditorViewModel
         {
             objectIndex = Array.FindIndex(streams, i => i.Id == first.ObjectId);
             var item = GetOcrImages(range.PageNumber).FirstOrDefault(i => i.Id == first.ObjectId);
-            if (objectIndex < 0 || item == null) return false;
+            if (objectIndex < 0 || item == null) return null;
             original = streams[objectIndex].LocalLines;
             projected = streams[objectIndex].Project(item.Box, item.Angle).ToArray();
         }
-        var idx = projected.ToList().FindIndex(l => l.Atoms.Contains(first) && l.Atoms.Contains(last));
-        if (idx < 0) return false;
-        var start = projected[idx].Atoms.ToList().IndexOf(first);
-        var stop = projected[idx].Atoms.ToList().IndexOf(last);
-        if (stop - start + 1 != range.Atoms.Count) return false;
+        for (var i = 0; i < projected.Count; i++)
+        {
+            if (projected[i].Excluded) continue;
+            var source = projected[i].Atoms;
+            for (var start = 0; start + range.Atoms.Count <= source.Count; start++)
+                if (source[start] == first && source.Skip(start).Take(range.Atoms.Count).SequenceEqual(range.Atoms))
+                    return new(page, objectIndex, original, i, start);
+        }
+        return null;
+    }
+
+    internal bool ExcludeOcrSelection(PageTextRange selected)
+    {
+        if (LocateOcrSpan(selected) is not { } span) return false;
+        var rows = span.Lines.ToList();
+        var source = rows[span.Index].Atoms;
+        var end = span.Start + selected.Atoms.Count;
+        rows.RemoveAt(span.Index);
+        var at = span.Index;
+        if (source.Take(span.Start).Any(a => !a.IsSpace)) rows.Insert(at++, new(source.Take(span.Start).ToArray()));
+        rows.Insert(at++, new(source.Skip(span.Start).Take(selected.Atoms.Count).ToArray()) { Excluded = true });
+        if (source.Skip(end).Any(a => !a.IsSpace)) rows.Insert(at, new(source.Skip(end).ToArray()));
+        CommitCorrection(selected.PageNumber, span.Page, span.WithLines(rows), exclude: true);
+        return true;
+    }
+
+    private CorrectionPlan? PlanCorrection(string corrected, TextQuad? adjusted)
+    {
+        if (_activeRange is not { } range || string.IsNullOrWhiteSpace(corrected) || corrected.Any(char.IsControl) ||
+            corrected.Length > 4096 || LocateOcrSpan(range) is not { } span) return null;
+        var (page, objectIndex, original, idx, start) = span;
+        var first = range.Atoms[0];
+        var stop = start + range.Atoms.Count - 1;
         var atoms = original[idx].Atoms.ToList();
         var q1 = atoms[start].Quad;
         var q2 = atoms[stop].Quad;
         var box = new TextQuad(q1.TopLeft, q2.TopRight, q1.BottomLeft, q2.BottomRight);
+        bool moved = adjusted.HasValue && adjusted.Value != ProofRegion.Frame(range);
+        if (moved)
+        {
+            // Don't move part of a line away from its own word. User input
+            // refines the recognition only. Existing pixel checks still apply.
+            if (objectIndex >= 0 || atoms.Take(start).Any(a => !a.IsSpace) || atoms.Skip(stop + 1).Any(a => !a.IsSpace) ||
+                !ProofRegion.Valid(box, adjusted!.Value, page.Space.Bounds)) return null;
+            box = adjusted.Value;
+            if (original.Where((_, i) => i != idx).Any(other => other.Atoms.Any(a =>
+                !a.IsSpace && box.Contains(a.Quad.Center) && !ProofRegion.Frame(range).Contains(a.Quad.Center)))) return null;
+        }
         var symbols = System.Globalization.StringInfo.ParseCombiningCharacters(corrected);
         var replacement = symbols.Select((offset, i) => first with
         {
             Value = corrected[offset..(i + 1 == symbols.Length ? corrected.Length : symbols[i + 1])],
-            Quad = symbols.Length == range.Atoms.Count ? atoms[start + i].Quad : box.Slice((double)i / symbols.Length, (double)(i + 1) / symbols.Length),
+            Quad = !moved && symbols.Length == range.Atoms.Count ? atoms[start + i].Quad : box.Slice((double)i / symbols.Length, (double)(i + 1) / symbols.Length),
             Confidence = 1,
             Corrected = true
         }).ToArray();
+        bool unchanged = replacement.SequenceEqual(atoms.Skip(start).Take(range.Atoms.Count));
         atoms.RemoveRange(start, stop - start + 1);
         atoms.InsertRange(start, replacement);
         var changed = original.ToArray();
         changed[idx] = new TextLine(atoms);
-        if (objectIndex >= 0)
-            streams[objectIndex] = new RecognizedImage(first.ObjectId!, changed);
-        var updated = objectIndex >= 0 ? page with { Inserted = streams } : page with { Lines = changed };
-        CommitCorrection(range.PageNumber, page, updated);
+        var updated = span.WithLines(changed);
+        var needle = changed[idx].Atoms[start];
+        if (objectIndex >= 0 && GetOcrImages(range.PageNumber).FirstOrDefault(i => i.Id == first.ObjectId) is { } pic)
+            needle = updated.Inserted[objectIndex].Project(pic.Box, pic.Angle).ElementAt(idx).Atoms[start];
+        return new(range, page, updated, changed[idx], start, replacement.Length, needle, unchanged);
+    }
+
+    internal async Task<PdfScanTextEditor.Candidate> InspectProofAsync(PageTextRange selected, string corrected,
+        TextQuad? position, CancellationToken token)
+    {
+        if (!ReferenceEquals(_activeRange, selected) || !CanRequestScanEdit ||
+            PlanCorrection(corrected, position) is not { } plan || _currentDocument?.EngineDocument is not { } source)
+            throw new System.IO.InvalidDataException("选区已变化或蓝框超出可调整范围。");
+        var state = _studio;
+        var version = _documentVersion;
+        var number = selected.PageNumber;
+        if (GetOcrImages(number).Any(i => i.Box.IntersectsWith(plan.Line.Bounds)))
+            throw new System.IO.InvalidDataException("选区与其他对象重叠。");
+        var row = PdfScanTextEditor.ProofLabel(plan.Line, plan.Start, plan.Count, plan.After.Lines) ?? plan.Line;
+        var fragment = plan.Count == row.Atoms.Count ? null :
+            ScanTextFragment.Create(row, row.Atoms.Skip(plan.Start).Take(plan.Count).ToArray());
+        if (fragment == null && plan.Count != row.Atoms.Count)
+            throw new System.IO.InvalidDataException("请先选中完整一行进行分离预览。");
+        var result = await Task.Run(() => PdfScanTextEditor.Inspect(source.Content, number,
+            [row], plan.After.Lines, state, token, fragment), token);
+        token.ThrowIfCancellationRequested();
+        if (version != _documentVersion || !ReferenceEquals(state,_studio) || !ReferenceEquals(selected,_activeRange))
+            throw new System.IO.InvalidDataException("页面已变化，请重新选择。");
+        return result;
+    }
+
+    internal bool CorrectOcrSelection(string corrected, TextQuad? adjusted, bool retainSelection)
+    {
+        if (PlanCorrection(corrected,adjusted) is not { } plan || !ReferenceEquals(_activeRange,plan.Range)) return false;
+        var range = plan.Range;
+        if (plan.Unchanged)
+        {
+            Notice("已确认识别无误。");
+            return true;
+        }
+        CommitCorrection(range.PageNumber, plan.Before, plan.After);
+        if (retainSelection && TryReadLoadedPage(range.PageNumber, out var index))
+        {
+            var needle = plan.Needle;
+            for (int i = 0; i < index.Lines.Count; i++)
+            {
+                var row = index.Lines[i];
+                int at = row.Atoms.ToList().IndexOf(needle);
+                if (at < 0 || at + plan.Count > row.Atoms.Count) continue;
+                var chosen = index.Between(range.PageNumber, new(i, at), new(i, at + plan.Count));
+                if (chosen != null && chosen.Text == corrected) SetTextRange(chosen, index);
+                break;
+            }
+        }
         return true;
     }
 }

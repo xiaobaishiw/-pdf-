@@ -66,7 +66,7 @@ public static class StudioGuideTests
         canvas.AddImageFittedIntoRectangle(ImageDataFactory.Create(buffer.ToArray()), new PdfRect(x, H - top - h, w, h), false);
     }
 
-    private static void Guide(string path)
+    internal static void Guide(string path)
     {
         using var document = new PdfDocument(new PdfWriter(path));
         document.GetDocumentInfo().SetTitle("Inkboard PDF Studio · 文字功能体验").SetAuthor("Inkboard");

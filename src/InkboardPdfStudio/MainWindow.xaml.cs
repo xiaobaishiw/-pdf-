@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using InkboardPdfStudio.Services.Input;
 using System.Windows.Media;
 using InkboardPdfStudio.Views;
 
@@ -12,13 +14,16 @@ namespace InkboardPdfStudio;
 
 public partial class MainWindow : System.Windows.Window
 {
-    private readonly WindowPlacementStore _windowPlacementStore = new();
+    private readonly WindowPlacementStore _windowPlacementStore;
     private bool _startupPlacementApplied;
 
-    public MainWindow()
+    public MainWindow() : this(null, new WindowPlacementStore()) { }
+
+    internal MainWindow(ViewModels.MainWindowViewModel? shell, WindowPlacementStore windowPlacementStore)
     {
+        _windowPlacementStore = windowPlacementStore;
         InitializeComponent();
-        DataContext = new ViewModels.MainWindowViewModel();
+        DataContext = shell ?? new ViewModels.MainWindowViewModel();
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, HandleSaveExecuted, HandleSaveCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, HandleCopyExecuted, HandleCopyCanExecute));
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste, HandlePasteExecuted, HandlePasteCanExecute));
@@ -116,8 +121,53 @@ public partial class MainWindow : System.Windows.Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        if (RemotePenMode.Enabled || RemotePenMode.Trial)
+        {
+            _penHwnd = new WindowInteropHelper(this).Handle;
+            Activated += (_, _) => PenSessionTrace.Current?.WindowActive(true);
+            Deactivated += (_, _) =>
+            {
+                _penFunctionKeys.Clear();
+                PenSessionTrace.Current?.WindowActive(false);
+            };
+            ComponentDispatcher.ThreadFilterMessage += ObservePenFunctionKey;
+            Closed += (_, _) => ComponentDispatcher.ThreadFilterMessage -= ObservePenFunctionKey;
+        }
+        if (!ShowActivated) return;
         ApplyStartupPlacement();
         EnsureWindowVisibleOnStartup();
+    }
+
+    private nint _penHwnd;
+    private readonly HashSet<int> _penFunctionKeys = [];
+
+    // Inspect only F9/F10 and F13/F14 messages addressed to this editor or its own tool popup.
+    // A delivered key can otherwise miss the WPF tunnel when the canvas lacks focus.
+    private void ObservePenFunctionKey(ref MSG msg, ref bool handled)
+    {
+        if (handled || !IsActive || msg.message is not (0x100 or 0x101 or 0x104 or 0x105) ||
+            msg.wParam.ToInt64() is not (0x78 or 0x79 or 0x7c or 0x7d) ||
+            DataContext is not ViewModels.MainWindowViewModel { ActiveTab.Editor: { } editor } ||
+            FindVisualChild<EditorLayout>(this) is not { IsVisible: true } layout ||
+            !ReferenceEquals(layout.DataContext, editor) ||
+            (msg.hwnd != _penHwnd && !layout.WorkspaceToolbar.OwnsSettingsWindow(msg.hwnd))) return;
+
+        var key = (int)msg.wParam;
+        var flags = msg.lParam.ToInt64();
+        var consumed = layout.ProcessPenFunctionKey(msg.message, key, flags, Keyboard.Modifiers, msg.time);
+        // An unpaired F10 release can activate menu navigation after a squeeze.
+        // Only consume an up for which this active editor consumed a fresh down.
+        if (msg.message is 0x101 or 0x105)
+            handled = _penFunctionKeys.Remove(key);
+        else
+        {
+            if ((flags & (1L << 30)) == 0)
+            {
+                if (consumed) _penFunctionKeys.Add(key);
+                else _penFunctionKeys.Remove(key);
+            }
+            handled = consumed;
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -271,7 +321,40 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
-        if (editorLayout.TryHandleSpaceShortcut(e) || editorLayout.TryHandleStylusShortcutFromHost(e))
+        if (viewModel.ActiveTab.Editor.IsPageOperationInProgress || viewModel.ActiveTab.Editor.IsVersionBusy)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (editorLayout.Versions.IsVisible)
+        {
+            editorLayout.Versions.HandleKey(e);
+            return;
+        }
+        if (editorLayout.Proof.IsVisible)
+        {
+            editorLayout.Proof.HandleKey(e);
+            return;
+        }
+        if (editorLayout.Comparison.IsVisible)
+        {
+            editorLayout.Comparison.HandleKey(e);
+            return;
+        }
+
+        if (e.Key == Key.Escape && Mouse.Captured is Views.Controls.ScanSelectionDrag drag)
+        {
+            drag.Cancel();
+            e.Handled = true;
+            return;
+        }
+
+        if (editorLayout.Study.RouteStudyKey(e, Keyboard.Modifiers)) return;
+
+        // The window sees the tunnel before EditorLayout (and can itself own focus).
+        // Never turn a captured E/V/L/Space into an editor command before the panel sees it.
+        if (editorLayout.TryHandlePenShortcutFromHost(e, fromWindow: true) ||
+            editorLayout.TryHandleSpaceShortcut(e) || editorLayout.TryHandleStylusShortcutFromHost(e))
         {
             return;
         }
@@ -427,6 +510,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
+        if (editorLayout.Comparison.IsVisible || editorLayout.Proof.IsVisible || editorLayout.Versions.IsVisible) return;
         if (!editorLayout.TryHandleSpaceShortcut(e))
         {
             editorLayout.TryHandleStylusShortcutKeyUpFromHost(e);

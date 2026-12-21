@@ -17,6 +17,7 @@ public static class PenButtonActionIds
     public const string Redo = "editor.history.redo";
     public const string RightClick = "editor.context.right-click";
     public const string OpenToolSettings = "pen.settings.open";
+    public const string ToggleEraser = "pen.tool.eraser.toggle";
 }
 
 public sealed record PenButtonActionDefinition(
@@ -44,6 +45,7 @@ public static class PenButtonActionRegistry
         new PenButtonActionDefinition(PenButtonActionIds.Redo, "重做", "按下该按键时重做一次。", true, true, PenButtonAction.Redo),
         new PenButtonActionDefinition(PenButtonActionIds.RightClick, "等同鼠标右键", "在画布上等同于按下鼠标右键；在批注气泡上打开右键菜单。", true, true, PenButtonAction.RightClick),
         new PenButtonActionDefinition(PenButtonActionIds.OpenToolSettings, "打开当前工具设置", "在笔的当前悬停位置打开当前工具设置；可绑定给 Voidlink 轻捏映射的笔按键。", true, true, PenButtonAction.OpenToolSettings),
+        new PenButtonActionDefinition(PenButtonActionIds.ToggleEraser, "切换橡皮擦", "每次按下切换一次，松开后保留。可用于双击手势转发的独立笔按钮。", true, true, PenButtonAction.ToggleEraser),
     };
 
     private static readonly IReadOnlyDictionary<string, PenButtonActionDefinition> DefinitionsById =

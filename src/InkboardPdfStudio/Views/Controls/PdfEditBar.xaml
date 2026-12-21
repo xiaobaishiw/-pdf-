@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:input="clr-namespace:System.Windows.Input;assembly=PresentationCore"
+             xmlns:controls="clr-namespace:InkboardPdfStudio.Views.Controls"
              xmlns:infra="clr-namespace:InkboardPdfStudio.Infrastructure">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="If"/>
@@ -111,10 +112,89 @@
                         AutomationProperties.Name="重做编辑" ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)">
                     <Image Width="16" Height="16" infra:ThemeIcon.Asset="redo"/>
                 </Button>
+                <Button Click="ShowHistory" AutomationProperties.Name="编辑历史" ToolTip="查看编辑历史与本机版本">
+                    <Image Width="16" Height="16" infra:ThemeIcon.Asset="history"/>
+                </Button>
                 <Separator/>
                 <Button x:Name="AddButton" Content="＋ 添加文字" Click="Add" Foreground="{DynamicResource AppLinkBrush}" ToolTip="在页面上放置新文本框"/>
                 <Button Content="识别图片文字" Click="ReadImages" ToolTip="离线识别本页图片，完成后直接点选需要修改的文字"
                         Visibility="{Binding CanReadEditPage,Converter={StaticResource If}}"/>
+                <Button x:Name="ObjectsButton" Content="{Binding ObjectToggleTitle}" Click="ToggleObjects" ToolTip="拖动框选、Ctrl 点选，按方向键微调。移动时按 Alt 暂停吸附。"
+                        Visibility="{Binding ShowObjects,Converter={StaticResource If}}"/>
+                <StackPanel x:Name="ObjectsBar" Orientation="Horizontal" Visibility="{Binding ObjectMode,Converter={StaticResource If}}">
+                    <Separator/>
+                    <TextBlock Text="{Binding PickedLabel}" Margin="7,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource AppLinkBrush}"/>
+                    <Button x:Name="ArrangeOptions" Content="对齐 ▾" Click="ChooseArrangement" IsEnabled="{Binding CanAlignObjects}"/>
+                    <Popup x:Name="ArrangePopup" Placement="Top" PlacementTarget="{Binding ElementName=ArrangeOptions}" StaysOpen="False"
+                           AllowsTransparency="True" PopupAnimation="Fade">
+                        <Border Margin="8" Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="9"
+                                BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}" Padding="8" Width="288">
+                            <StackPanel>
+                                <TextBlock Text="按所选对象的边界对齐" FontSize="12" Margin="5,3,4,7" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                                <UniformGrid Columns="3">
+                                    <Button Content="左对齐" Tag="left" Click="ObjectCommand"/>
+                                    <Button Content="水平居中" Tag="middleX" Click="ObjectCommand"/>
+                                    <Button Content="右对齐" Tag="right" Click="ObjectCommand"/>
+                                    <Button Content="顶端对齐" Tag="top" Click="ObjectCommand"/>
+                                    <Button Content="垂直居中" Tag="middleY" Click="ObjectCommand"/>
+                                    <Button Content="底端对齐" Tag="bottom" Click="ObjectCommand"/>
+                                </UniformGrid>
+                                <UniformGrid Columns="2" Margin="0,7,0,0" IsEnabled="{Binding CanDistributeObjects}">
+                                    <Button Content="水平等距" Tag="distributeX" Click="ObjectCommand"/>
+                                    <Button Content="垂直等距" Tag="distributeY" Click="ObjectCommand"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Button Content="组合" Tag="group" Click="ObjectCommand" IsEnabled="{Binding CanGroupObjects}" ToolTip="把多个已应用的文本框组合 (Ctrl+G)"/>
+                    <Button Content="取消组合" Tag="ungroup" Click="ObjectCommand" IsEnabled="{Binding CanSplitGroup}" ToolTip="取消文本框组合 (Ctrl+Shift+G)"/>
+                    <Button Content="{Binding ObjectLockTitle}" Tag="lock" Click="ObjectCommand" IsEnabled="{Binding CanLockObjects}" ToolTip="锁定或解锁已应用的文本框"/>
+                    <Button Content="复制" Tag="copy" Click="ObjectCommand" IsEnabled="{Binding PickedTextOnly}" ToolTip="在本文档内复制文本框 (Ctrl+C)"/>
+                    <Button Content="粘贴" Tag="paste" Click="ObjectCommand" IsEnabled="{Binding CanPlaceCopies}" ToolTip="自动寻找空位后粘贴 (Ctrl+V)"/>
+                    <Button Content="创建副本" Tag="duplicate" Click="ObjectCommand" IsEnabled="{Binding PickedTextOnly}" ToolTip="复制并放到空位 (Ctrl+D)"/>
+                    <Button Content="删除所选" Tag="delete" Click="ObjectCommand" IsEnabled="{Binding PickedTextOnly}" Foreground="{DynamicResource AppDangerBrush}" ToolTip="移除选中的文本框，可整组撤销"/>
+                </StackPanel>
+                <StackPanel x:Name="ImageBar" Orientation="Horizontal" Visibility="{Binding PictureDraft,Converter={StaticResource If}}">
+                    <Button Content="替换图片" Tag="replace" Click="PictureCommand" ToolTip="选取本地 PNG 或 JPEG 图片并按比例放入原框"/>
+                    <Button x:Name="CropButton" Content="裁剪 ▾" Click="OpenCrop" ToolTip="裁剪选中的图片，页面上可直接预览保留区域"/>
+                    <Popup x:Name="CropPopup" Placement="Top" PlacementTarget="{Binding ElementName=CropButton}"
+                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="CropClosed">
+                        <Border Margin="8" Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="10"
+                                BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}" Padding="14" Width="290"
+                                TextElement.Foreground="{DynamicResource AppTextBrush}">
+                            <StackPanel>
+                                <TextBlock Text="从四边裁去" FontWeight="SemiBold"/>
+                                <TextBlock Text="页面上亮起的部分会保留。裁剪无法永久清除 PDF 中的原图。" Margin="0,5,0,10"
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AppMutedTextBrush}"/>
+                                <StackPanel x:Name="CropSliders">
+                                    <StackPanel.Resources>
+                                        <Style TargetType="Slider">
+                                            <Setter Property="Minimum" Value="0"/>
+                                            <Setter Property="Maximum" Value="95"/>
+                                            <Setter Property="IsSnapToTickEnabled" Value="True"/>
+                                            <Setter Property="TickFrequency" Value="1"/>
+                                            <Setter Property="Height" Value="30"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                        </Style>
+                                    </StackPanel.Resources>
+                                    <DockPanel><TextBlock Text="左" Width="24"/><TextBlock DockPanel.Dock="Right" Width="42" TextAlignment="Right" Text="{Binding Value,ElementName=CropLeft,StringFormat={}{0:0}%}"/><Slider x:Name="CropLeft" AutomationProperties.Name="从左裁去" ValueChanged="CropChanged"/></DockPanel>
+                                    <DockPanel><TextBlock Text="右" Width="24"/><TextBlock DockPanel.Dock="Right" Width="42" TextAlignment="Right" Text="{Binding Value,ElementName=CropRight,StringFormat={}{0:0}%}"/><Slider x:Name="CropRight" AutomationProperties.Name="从右裁去" ValueChanged="CropChanged"/></DockPanel>
+                                    <DockPanel><TextBlock Text="上" Width="24"/><TextBlock DockPanel.Dock="Right" Width="42" TextAlignment="Right" Text="{Binding Value,ElementName=CropTop,StringFormat={}{0:0}%}"/><Slider x:Name="CropTop" AutomationProperties.Name="从上裁去" ValueChanged="CropChanged"/></DockPanel>
+                                    <DockPanel><TextBlock Text="下" Width="24"/><TextBlock DockPanel.Dock="Right" Width="42" TextAlignment="Right" Text="{Binding Value,ElementName=CropBottom,StringFormat={}{0:0}%}"/><Slider x:Name="CropBottom" AutomationProperties.Name="从下裁去" ValueChanged="CropChanged"/></DockPanel>
+                                </StackPanel>
+                                <UniformGrid Columns="2" Margin="0,4,0,0">
+                                    <Button Content="取消裁剪" Click="CloseCrop"/>
+                                    <Button Content="确认裁剪" x:Name="ConfirmCrop" Tag="crop" IsEnabled="False" Click="PictureCommand"
+                                            Background="{DynamicResource AppSoftBlueBrush}" Foreground="{DynamicResource AppLinkBrush}"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Button Content="向左转" Tag="ccw" Click="PictureCommand" ToolTip="逆时针旋转 90°"/>
+                    <Button Content="向右转" Tag="cw" Click="PictureCommand" ToolTip="顺时针旋转 90°"/>
+                    <Button Content="水平翻转" Tag="flipH" Click="PictureCommand"/>
+                    <Button Content="垂直翻转" Tag="flipV" Click="PictureCommand"/>
+                </StackPanel>
                 <Separator x:Name="AddSeparator"/>
                 <StackPanel x:Name="FormatControls" Orientation="Horizontal" Visibility="{Binding HasTextDraft,Converter={StaticResource If}}">
                     <ComboBox x:Name="Family" SelectionChanged="FamilyChanged" Width="157" Height="29" Margin="2,0,6,0"
@@ -122,12 +202,120 @@
                     <ComboBox x:Name="SizeField" IsEditable="True" Width="62" Height="29" Margin="0,0,4,0"
                               SelectionChanged="SizeChangedByUser" LostKeyboardFocus="CommitSize" PreviewKeyDown="SizeKey"
                               VerticalContentAlignment="Center" AutomationProperties.Name="字号" ToolTip="字号，输入数字后按 Enter"/>
+                    <Button x:Name="FitWidthButton" Click="FitWidth" Content="适应原宽" Padding="6,0"
+                            Visibility="{Binding CanFitOriginalWidth,Converter={StaticResource If}}"
+                            ToolTip="按原文本框宽度缩小整行字号，保留文字比例和局部样式。可用 Ctrl+Z 撤回"/>
+                    <Button x:Name="ParagraphButton" AutomationProperties.Name="段落" Content="段落 ▾" Padding="6,0"
+                            Click="OpenParagraph" ToolTip="调整字距和行距、合并换行或将整段适配到原框"/>
+                    <Popup x:Name="ParagraphPopup" PlacementTarget="{Binding ElementName=ParagraphButton}" Placement="Top"
+                           Opened="ParagraphOpened"
+                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                        <Grid>
+                            <Border Margin="9" Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="10"
+                                    BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}" Padding="14,12"
+                                    Width="350" TextElement.Foreground="{DynamicResource AppTextBrush}" PreviewKeyDown="ParagraphKey"
+                                    KeyboardNavigation.TabNavigation="Cycle">
+                                <Border.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource CommandButton}">
+                                        <Setter Property="Height" Value="32"/>
+                                        <Setter Property="Margin" Value="1"/>
+                                        <Setter Property="FontSize" Value="13"/>
+                                        <Setter Property="Focusable" Value="True"/>
+                                        <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+                                    </Style>
+                                </Border.Resources>
+                                <Border.Effect><DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity=".16"/></Border.Effect>
+                                <ScrollViewer x:Name="ParagraphScroll" MaxHeight="568" Focusable="False" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,0,3,0">
+                                    <TextBlock Text="段落排版" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,5"/>
+                                    <TextBlock x:Name="ParagraphInfo" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                                               Foreground="{DynamicResource AppMutedTextBrush}"/>
+                                    <UniformGrid x:Name="AlignmentOptions" Columns="4" Margin="0,0,0,4">
+                                        <Button x:Name="LeftOption" Content="左对齐" Tag="Left" Click="Arrangement"/>
+                                        <Button Content="居中" Tag="Center" Click="Arrangement"/>
+                                        <Button Content="右对齐" Tag="Right" Click="Arrangement"/>
+                                        <Button Content="两端对齐" Tag="Justify" Click="Arrangement" Padding="2,0" ToolTip="自动换行时拉开单词或汉字间距，末行左对齐"/>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="3" Margin="0,0,0,4">
+                                        <Button x:Name="IndentOption" Tag="indent" Click="Arrangement" Padding="2,0" ToolTip="每次增加 1 个字，2 个字后还原"/>
+                                        <Button x:Name="BeforeOption" Tag="before" Click="Arrangement" Padding="2,0" ToolTip="每次增加 3 磅，12 磅后还原"/>
+                                        <Button x:Name="AfterOption" Tag="after" Click="Arrangement" Padding="2,0" ToolTip="每次增加 3 磅，12 磅后还原"/>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="3" Margin="0,0,0,9">
+                                        <Button Content="项目符号" Tag="bullet" Click="Arrangement" ToolTip="为光标所在段落或选中段落加上圆点"/>
+                                        <Button Content="编号" Tag="number" Click="Arrangement" ToolTip="从 1 开始为所选段落编号"/>
+                                        <Button Content="取消列表" Tag="unlist" Click="Arrangement"/>
+                                    </UniformGrid>
+                                    <TextBlock x:Name="TrackingInfo" Margin="0,0,0,4" FontSize="12"/>
+                                    <Border Background="{DynamicResource AppSoftSurfaceBrush}" Padding="2" CornerRadius="7" Margin="0,0,0,11">
+                                        <UniformGrid x:Name="TrackingOptions" Columns="5">
+                                            <Button Content="原字距" Click="Tracking" Padding="3,0" ToolTip="还原进入编辑框时的字距"/>
+                                            <Button Content="紧凑" Tag="-0.02" Click="Tracking" Padding="3,0" ToolTip="整框字距缩小字号的 2%"/>
+                                            <Button Content="标准" Tag="0" Click="Tracking" Padding="3,0" ToolTip="使用字体本身的字距"/>
+                                            <Button Content="宽松" Tag="0.06" Click="Tracking" Padding="3,0" ToolTip="整框字距增加字号的 6%"/>
+                                            <Button Content="加宽" Tag="0.12" Click="Tracking" Padding="3,0" ToolTip="整框字距增加字号的 12%，按字形比例限制上限"/>
+                                        </UniformGrid>
+                                    </Border>
+                                    <TextBlock x:Name="SpacingInfo" Margin="0,0,0,4" FontSize="12"/>
+                                    <Border Background="{DynamicResource AppSoftSurfaceBrush}" Padding="2" CornerRadius="7" Margin="0,0,0,11">
+                                        <UniformGrid x:Name="SpacingOptions" Columns="4">
+                                            <Button x:Name="OriginalSpacingButton" Content="原行距" Click="Spacing" ToolTip="还原此文本框原来的行距"/>
+                                            <Button Content="1.2 倍" Tag="1.2" Click="Spacing" ToolTip="按正文字号设置最小行距"/>
+                                            <Button Content="1.5 倍" Tag="1.5" Click="Spacing" ToolTip="按正文字号设置最小行距"/>
+                                            <Button Content="2 倍" Tag="2" Click="Spacing" ToolTip="按正文字号设置最小行距"/>
+                                        </UniformGrid>
+                                    </Border>
+                                    <UniformGrid Columns="3" Margin="0,0,0,5">
+                                        <Button x:Name="SplitOption" Content="拆分文本框" Tag="split" Click="Arrangement" Padding="2,0" ToolTip="在光标处拆为上下两个框，点应用后生效"/>
+                                        <Button Content="合并下方框" Tag="join" Click="Arrangement" Padding="2,0" ToolTip="合并本软件已应用、同一栏相邻的两个独立文本框"/>
+                                        <Button Content="重置段落" Tag="reset" Click="Arrangement" ToolTip="恢复默认对齐、段前段后和缩进"/>
+                                    </UniformGrid>
+                                    <Grid Margin="0,0,0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="自动缩字下限" FontSize="12" VerticalAlignment="Center" Margin="3,0,8,0"/>
+                                        <UniformGrid Grid.Column="1" Columns="3" x:Name="MinimumOptions" ToolTip="仅用于当前工作区。已小于下限的文字保留原大小。">
+                                            <Button Content="6 磅" Tag="6" Click="ChooseMinimum"/>
+                                            <Button Content="8 磅" Tag="8" Click="ChooseMinimum"/>
+                                            <Button Content="10 磅" Tag="10" Click="ChooseMinimum"/>
+                                        </UniformGrid>
+                                    </Grid>
+                                    <UniformGrid Columns="2" Margin="0,0,0,5">
+                                        <Button Content="按框宽换行" Tag="wrap" Click="Arrangement" ToolTip="保留当前字号，超出行宽时折行"/>
+                                        <Button Content="向右扩框" Tag="expand" Click="Arrangement" ToolTip="尝试保持字号扩展行宽，应用前检查与邻近内容的间距"/>
+                                    </UniformGrid>
+                                    <Grid Margin="0,0,0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.3*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="FlowButton" Content="合并换行并重排" Click="FlowText"
+                                                Background="{DynamicResource AppSoftBlueBrush}"
+                                                Foreground="{DynamicResource AppLinkBrush}" IsEnabled="{Binding CanFlowParagraph}"
+                                                ToolTip="跨行选中时只重排选区。保留空行、列表起点和段首缩进。"/>
+                                        <Button Grid.Column="1" Content="适应原框" Click="FitBox" IsEnabled="{Binding CanFitParagraph}"
+                                                Background="{DynamicResource AppSoftSurfaceBrush}"
+                                                ToolTip="按原框宽高等比例缩小整段字号及行距，保留局部样式。"/>
+                                    </Grid>
+                                    <TextBlock x:Name="FlowHint" Margin="2,7,0,0" FontSize="12" TextWrapping="Wrap" LineHeight="18"
+                                               Foreground="{DynamicResource AppMutedTextBrush}"
+                                               Text="跨行选中只重排选区，单击段内重排整段。"/>
+                                </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                    </Popup>
                     <Button x:Name="Bold" FontFamily="Segoe UI" FontWeight="Bold" FontSize="16" Content="B" ToolTip="加粗 (Ctrl+B)"
                             AutomationProperties.Name="加粗" Tag="B" Click="Toggle"/>
                     <Button x:Name="Italic" FontFamily="Times New Roman" FontStyle="Italic" FontWeight="Bold" FontSize="18" Content="I"
                             ToolTip="斜体 (Ctrl+I)" AutomationProperties.Name="斜体" Tag="I" Click="Toggle"/>
                     <Button x:Name="Underline" FontFamily="Segoe UI" ToolTip="下划线 (Ctrl+U)" AutomationProperties.Name="文字下划线"
                             Tag="U" Click="Toggle"><TextBlock Text="U" FontSize="16" TextDecorations="Underline"/></Button>
+                    <Button x:Name="Strike" ToolTip="删除线" AutomationProperties.Name="文字删除线" Tag="D" Click="Toggle">
+                        <TextBlock Text="S" FontSize="16" FontFamily="Segoe UI" TextDecorations="Strikethrough"/>
+                    </Button>
                     <Button ToolTip="文字颜色" Click="OpenColor" Tag="ink" AutomationProperties.Name="文字颜色">
                         <StackPanel>
                             <TextBlock Text="A" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center"/>
@@ -139,6 +327,18 @@
                             <TextBlock x:Name="PaperLabel" Text="背景" FontSize="12"/>
                         </Border>
                     </Button>
+                    <Button x:Name="StyleButton" Content="格式 ▾" Click="OpenStyle" ToolTip="复制、套用或清除文字格式"/>
+                    <Popup x:Name="StylePopup" PlacementTarget="{Binding ElementName=StyleButton}" Placement="Top"
+                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                        <Border Margin="8" Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="9"
+                                BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}" Padding="6" Width="170">
+                            <StackPanel>
+                                <Button Content="复制格式" Tag="copy" Click="UseStyle" ToolTip="复制当前光标处的文字样式，不含文字"/>
+                                <Button x:Name="PasteStyle" Content="套用格式" Tag="apply" Click="UseStyle" IsEnabled="False"/>
+                                <Button Content="清除格式" Tag="clear" Click="UseStyle" ToolTip="恢复基础字体颜色和字号，移除粗体、斜体、背景和装饰线"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     <Separator/>
                 </StackPanel>
                 <TextBlock x:Name="Hint" Margin="6,0,12,0" VerticalAlignment="Center" Text="{Binding EditInstruction}" FontSize="12"
@@ -146,6 +346,10 @@
                 <Button Content="删除" Click="Delete" Foreground="{DynamicResource AppDangerBrush}" ToolTip="删除整个文字块，应用后可撤销"
                         Visibility="{Binding CanRemoveEdit,Converter={StaticResource If}}"/>
                 <Button Content="取消" Click="Cancel" Visibility="{Binding HasEditTarget,Converter={StaticResource If}}" ToolTip="取消当前更改 (Esc)"/>
+                <Button Content="对照" ToolTip="并排查看修改前和应用后的效果"
+                        IsEnabled="{Binding HasDraftChanges}" Visibility="{Binding HasEditTarget,Converter={StaticResource If}}"
+                        Command="{x:Static controls:PdfEditBar.CompareCommand}" CommandTarget="{Binding RelativeSource={RelativeSource Self}}"
+                        Background="{DynamicResource AppSoftBlueBrush}" Foreground="{DynamicResource AppLinkBrush}" Padding="11,0"/>
                 <Button Content="应用" Background="#2266D4" Foreground="White" Padding="16,0" Click="Apply" ToolTip="应用本次调整 (Ctrl+Enter)"
                         Visibility="{Binding HasEditTarget,Converter={StaticResource If}}"/>
                 <Button Content="完成编辑" Click="Finish" Margin="6,0,0,0" FontWeight="SemiBold" ToolTip="应用当前编辑并返回阅读"/>

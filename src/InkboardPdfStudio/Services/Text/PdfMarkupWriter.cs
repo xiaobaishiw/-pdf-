@@ -14,11 +14,17 @@ internal static class PdfMarkupWriter
     internal static readonly PdfName Owner = new("InkboardOwner");
     internal static readonly PdfName OwnerValue = new("InkboardPdfStudio");
     internal const string MarkPrefix = "Inkboard:Text:";
+    // Earlier builds already hide and replace appearances in this namespace.
+    // Retain that compatibility when a document is opened with an older build.
+    internal const string ShapePrefix = MarkPrefix + "Square:";
     internal const string InkPrefix = "Inkboard:Ink:";
 
     public static bool Owned(PdfAnnotation annotation, string prefix) =>
         OwnerValue.Equals(annotation.GetPdfObject().GetAsName(Owner)) &&
         annotation.GetName()?.ToUnicodeString().StartsWith(prefix, StringComparison.Ordinal) == true;
+
+    internal static bool IsShape(PdfAnnotation annotation) =>
+        PdfName.Square.Equals(annotation.GetSubtype()) && Owned(annotation, ShapePrefix);
 
     public static void Update(PdfDocument pdf, PdfStudioState? studio, bool flatten)
     {

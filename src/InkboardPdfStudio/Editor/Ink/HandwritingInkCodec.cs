@@ -14,7 +14,7 @@ public static class HandwritingInkCodec
 
         using var stream = new MemoryStream();
         strokes.Save(stream, compress: true);
-        return Convert.ToBase64String(stream.ToArray());
+        return Convert.ToBase64String(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
 
     public static bool TryDecode(string? encoded, out StrokeCollection strokes)

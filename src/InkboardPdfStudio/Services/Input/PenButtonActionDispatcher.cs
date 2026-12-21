@@ -41,6 +41,7 @@ public sealed class PenButtonActionCallbacks
     public Func<bool>? Undo { get; init; }
     public Func<bool>? Redo { get; init; }
     public Func<bool>? OpenToolSettings { get; init; }
+    public Func<bool>? ToggleEraser { get; init; }
     public Func<EditorToolKind, bool>? BeginTemporaryTool { get; init; }
     public Func<EditorToolKind, bool>? EndTemporaryTool { get; init; }
     public Func<bool, bool>? BeginSelectionGesture { get; init; }
@@ -151,6 +152,9 @@ public static class PenButtonActionDispatcher
 
             case PenButtonActionIds.OpenToolSettings:
                 return Invoke(request, actionId, callbacks.OpenToolSettings, "打开当前工具设置", callbacks.OnError);
+
+            case PenButtonActionIds.ToggleEraser:
+                return Invoke(request, actionId, callbacks.ToggleEraser, "切换橡皮擦", callbacks.OnError);
 
             case PenButtonActionIds.RightClick:
                 if (!request.IsCanvasSource && !request.IsCommentSource)

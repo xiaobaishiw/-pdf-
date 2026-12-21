@@ -22,6 +22,39 @@ public static class PenSettingsOverlayTests
         OnStaThread(DoneButton_ShouldCloseThePanel);
         OnStaThread(ResetButton_ShouldClearCustomBindings);
         OnStaThread(InputDiagnostics_ShouldBeVisibleAndResettable);
+        OnStaThread(RemotePenPreference_ShouldRoundTripWithoutChangingLiveRenderer);
+    }
+
+    private static void RemotePenPreference_ShouldRoundTripWithoutChangingLiveRenderer()
+    {
+        var (overlay, vm) = CreateOverlay();
+        var choice = (CheckBox)overlay.FindName("RemotePenByDefault");
+        if (RemotePenMode.Trial)
+        {
+            TestAssert.Equal(Visibility.Collapsed, choice.Visibility);
+            return;
+        }
+        var live = RemotePenMode.Enabled;
+        var before = RemotePenMode.ReadDefault();
+        var path = (string)AppContext.GetData("Inkboard.RemotePenPreferencePath")!;
+        try
+        {
+            foreach (var enabled in new[] { true, false, true })
+            {
+                choice.IsChecked = enabled;
+                choice.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                TestAssert.Equal(enabled, RemotePenMode.ReadDefault());
+                TestAssert.Equal(live, RemotePenMode.Enabled);
+                TestAssert.True(vm.PenSettings.LastRawInputDisplay.Contains("已保存"));
+            }
+            System.IO.File.WriteAllText(path, "damaged");
+            TestAssert.True(!RemotePenMode.ReadDefault());
+        }
+        finally
+        {
+            if (before) RemotePenMode.SaveDefault(true);
+            else if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        }
     }
 
     private static void OnStaThread(Action test)

@@ -155,7 +155,151 @@
         </Style>
     </UserControl.Resources>
 
-    <Border Width="340" MaxHeight="630" Style="{DynamicResource RibbonDialogSurface}">
+    <Border Style="{DynamicResource RibbonDialogSurface}" Padding="0" MaxHeight="630">
+    <Grid>
+    <!-- The floating pen panel is deliberately short. The regular toolbar
+         still opens the complete settings sheet below. -->
+    <Border x:Name="TipPanel" Width="292" Padding="13,9,13,11"
+            Visibility="{Binding EditorViewModel.IsTipToolSettings, ElementName=Root, FallbackValue=Collapsed, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,4">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource RibbonDialogClose}"
+                        Command="{Binding EditorViewModel.CloseSettingsCommand, ElementName=Root}" />
+                <Button DockPanel.Dock="Right" Margin="0,0,5,0" Padding="9,3" Content="更多"
+                        ToolTip="打开完整工具设置" Style="{DynamicResource RibbonDialogButton}"
+                        Command="{Binding EditorViewModel.OpenSettingsCommand, ElementName=Root}" />
+                <Button DockPanel.Dock="Right" Margin="0,0,5,0" Padding="8,3" Content="{Binding QuickEraserLabel}"
+                        Style="{DynamicResource RibbonDialogButton}"
+                        Command="{Binding EditorViewModel.ToggleTipEraserCommand, ElementName=Root}" />
+                <TextBlock Text="{Binding QuickTitle}" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AppTextBrush}" VerticalAlignment="Center" />
+            </DockPanel>
+            <ItemsControl x:Name="ThicknessPresets" ItemsSource="{Binding ThicknessPresets}" Margin="-2,2,-2,1"
+                          Visibility="{Binding HasThickness, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Rows="1" Columns="4"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:ThicknessPresetViewModel}">
+                        <Button Height="40" Margin="2,0" Command="{Binding ChooseCommand}" ToolTip="{Binding Description}"
+                                AutomationProperties.Name="{Binding Description}" Cursor="Hand" Focusable="True">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Frame" Background="{DynamicResource AppInputSurfaceBrush}"
+                                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                                            CornerRadius="8">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Grid Width="18" Height="18" Margin="0,0,3,0">
+                                                <Ellipse x:Name="Dot" Fill="{DynamicResource AppTextBrush}"
+                                                         Width="{Binding DotSize}" Height="{Binding DotSize}" />
+                                            </Grid>
+                                            <TextBlock x:Name="Number" VerticalAlignment="Center" FontSize="12"
+                                                       Foreground="{DynamicResource AppTextBrush}"
+                                                       Text="{Binding Value, StringFormat={}{0:0.#}}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AppBorderStrongBrush}" />
+                                        </Trigger>
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AppLinkBrush}" />
+                                            <Setter TargetName="Frame" Property="Background" Value="{DynamicResource AppSelectedBrush}" />
+                                            <Setter TargetName="Frame" Property="BorderThickness" Value="2" />
+                                            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AppLinkBrush}" />
+                                            <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource AppLinkBrush}" />
+                                            <Setter TargetName="Number" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Frame" Property="Opacity" Value="0.7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel MinHeight="37" Visibility="{Binding HasThickness, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Style="{StaticResource CommentFieldLabel}" Width="50" Text="{Binding QuickSizeLabel}" />
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource CommentFieldValue}"
+                           Text="{Binding Thickness, StringFormat={}{0:0.0}}" />
+                <Slider Style="{StaticResource SettingsSlider}" IsMoveToPointEnabled="True" Height="34"
+                        Minimum="0.5" Maximum="24" Value="{Binding Thickness, Mode=TwoWay}"
+                        TickFrequency="0.1" SmallChange="0.1" IsSnapToTickEnabled="True"
+                        AutomationProperties.Name="{Binding QuickSizeLabel}" />
+            </DockPanel>
+            <StackPanel Visibility="{Binding HasOpacity, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel MinHeight="37">
+                    <TextBlock Text="不透明度" Width="50" Style="{StaticResource CommentFieldLabel}" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Opacity, StringFormat={}{0:0%}}"
+                               Style="{StaticResource CommentFieldValue}" />
+                    <Slider Style="{StaticResource SettingsSlider}" Minimum="0.05" Maximum="1" Height="34"
+                            IsMoveToPointEnabled="True" Value="{Binding Opacity, Mode=TwoWay}" AutomationProperties.Name="不透明度" />
+                </DockPanel>
+                <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding EditorViewModel.ColorSlots, ElementName=Root}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Width="33" Height="35" Style="{StaticResource CircleActionButtonStyle}"
+                                    ToolTip="使用此颜色" AutomationProperties.Name="{Binding ColorBrush, StringFormat='颜色 {0}'}"
+                                    Click="ColorSlotButton_OnClick">
+                                <Grid>
+                                    <Ellipse Width="31" Height="31" StrokeThickness="1.8">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Stroke" Value="Transparent" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Value="True">
+                                                        <DataTrigger.Binding>
+                                                            <MultiBinding Converter="{StaticResource InkColorMatch}" Mode="OneWay">
+                                                                <Binding Path="Color" />
+                                                                <Binding Path="DataContext.Color" RelativeSource="{RelativeSource AncestorType=controls:ToolSettingsPopover}" />
+                                                            </MultiBinding>
+                                                        </DataTrigger.Binding>
+                                                        <Setter Property="Stroke" Value="{DynamicResource AppLinkBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <Ellipse Width="23" Height="23" Fill="{Binding ColorBrush}" Stroke="{DynamicResource AppBorderBrush}"/>
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <StackPanel Visibility="{Binding HasCommentSettings, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel MinHeight="37">
+                    <TextBlock Text="字号" Style="{StaticResource CommentFieldLabel}" Width="58" />
+                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource CommentFieldValue}" Text="{Binding CommentFontSize, StringFormat={}{0:0.#}}" />
+                    <Slider Style="{StaticResource SettingsSlider}" IsMoveToPointEnabled="True" Minimum="10" Maximum="24"
+                            Value="{Binding CommentFontSize, Mode=TwoWay}" AutomationProperties.Name="字号" />
+                </DockPanel>
+                <DockPanel MinHeight="37">
+                    <TextBlock Text="图标尺寸" Style="{StaticResource CommentFieldLabel}" Width="58" />
+                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource CommentFieldValue}" Text="{Binding CommentMarkerSize, StringFormat={}{0:0.#}}" />
+                    <Slider Style="{StaticResource SettingsSlider}" IsMoveToPointEnabled="True" Minimum="4" Maximum="128"
+                            Value="{Binding CommentMarkerSize, Mode=TwoWay}" AutomationProperties.Name="图标尺寸" />
+                </DockPanel>
+            </StackPanel>
+            <TextBlock Text="当前工具没有可调笔宽。" Style="{StaticResource SectionLabelStyle}" Margin="0,3,0,6"
+                       Visibility="{Binding IsSelectionTool, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+    </Border>
+    <Border x:Name="AllSettingsPanel" Width="338" MaxHeight="628" Padding="20">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Visibility, ElementName=TipPanel}" Value="Visible">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -748,5 +892,7 @@
                 </Border>
             </Popup>
         </Grid>
+    </Border>
+    </Grid>
     </Border>
 </UserControl>

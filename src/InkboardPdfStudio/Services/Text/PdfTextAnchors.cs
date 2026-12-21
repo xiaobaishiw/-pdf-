@@ -51,6 +51,20 @@ internal static class PdfTextAnchors
 
             changed = true;
             var result = source.Except(affected).ToList();
+            // A single highlight can span both the selected word and the scanned
+            // neighbours. Only reflow (or delete) its intersection with the word.
+            if (target.ScanChange?.Fragment is { } fragment)
+            {
+                foreach (var line in fragment.Remaining())
+                foreach (var quad in affected)
+                {
+                    var kept = line.Atoms.Where(a => !a.IsSpace && quad.Contains(a.Quad.Center, .15)).ToArray();
+                    if (kept.Length == 0) continue;
+                    var from = Math.Max(0, quad.Projection(kept[0].Quad.TopLeft));
+                    var to = Math.Min(1, quad.Projection(kept[^1].Quad.TopRight));
+                    if (to > from) result.Add(quad.Slice(from, to));
+                }
+            }
             if (!deleting)
             {
                 if (target.Image != null)
@@ -74,7 +88,7 @@ internal static class PdfTextAnchors
 
     private static Glyph[] Read(byte[] bytes, int page, Rect area, string? owner)
     {
-        using var file = new PdfDocument(new PdfReader(new MemoryStream(bytes, false)));
+        using var file = new PdfDocument(PdfReaders.Open(bytes));
         var analysis = PdfPageAnalysis.Read(file.GetPage(page), default);
         var program = PdfContentProgram.Read(file.GetPage(page), default);
         return PageTextIndex.Ordered(analysis.Lines).SelectMany((line, row) => line.Atoms

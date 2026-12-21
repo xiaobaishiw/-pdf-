@@ -77,7 +77,7 @@
                     CommandParameter="9" />
         <KeyBinding Key="S"
                     Modifiers="Ctrl"
-                    Command="{Binding DataContext.SaveActiveDocumentCommand, RelativeSource={RelativeSource Self}}" />
+                    Command="{Binding SaveActiveDocumentCommand}" />
         <KeyBinding Key="M"
                     Modifiers="Control+Shift"
                     Command="{Binding DataContext.Editor.MergeDocumentCommand, RelativeSource={RelativeSource Self}}" />

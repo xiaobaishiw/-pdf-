@@ -37,6 +37,9 @@
                TargetType="Border"
                BasedOn="{StaticResource EditorSidebarPanelStyle}">
             <Style.Triggers>
+                <DataTrigger Binding="{Binding Visibility, ElementName=Study}" Value="Visible">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsThumbnailSidebarVisible}" Value="False">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
@@ -148,6 +151,22 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
+            <controls:StudyPanel x:Name="Study" Grid.Column="0" Visibility="Collapsed"
+                                 motion:UiMotion.AnimateWhenVisible="True">
+                <controls:StudyPanel.Style>
+                    <Style TargetType="controls:StudyPanel">
+                        <Setter Property="Width" Value="284"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDenseLayout, RelativeSource={RelativeSource AncestorType=views:EditorLayout}}" Value="True">
+                                <Setter Property="Width" Value="254"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsCompactLayout, RelativeSource={RelativeSource AncestorType=views:EditorLayout}}" Value="True">
+                                <Setter Property="Width" Value="230"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </controls:StudyPanel.Style>
+            </controls:StudyPanel>
             <Border Grid.Column="0"
                     motion:UiMotion.AnimateWhenVisible="True"
                     Style="{StaticResource PageSidebarVisibilityStyle}">
@@ -165,6 +184,14 @@
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Cursor="Hand" />
+                        <Button DockPanel.Dock="Right" Command="{x:Static controls:StudyPanel.ShowNotes}"
+                                Style="{StaticResource CommandButton}" Content="重点" FontSize="12" Height="27"
+                                Padding="5,0" Foreground="{DynamicResource AppLinkBrush}"
+                                AutomationProperties.Name="查看重点" ToolTip="浏览标记、批注和笔迹，开始复习或导出讲义"/>
+                        <Button DockPanel.Dock="Right" Command="{x:Static controls:StudyPanel.ShowContents}"
+                                Style="{StaticResource CommandButton}" Content="目录" FontSize="12" Height="27"
+                                Padding="7,0" Foreground="{DynamicResource AppLinkBrush}"
+                                AutomationProperties.Name="打开目录" ToolTip="查看 PDF 目录或页首摘录"/>
                         <TextBlock Text="页面" FontSize="13"
                                    VerticalAlignment="Center"
                                    FontWeight="SemiBold"
@@ -469,7 +496,7 @@
                         </Style>
                     </controls:WhiteboardWorkspace.Style>
                 </controls:WhiteboardWorkspace>
-                <controls:FloatingToolbar Orientation="{Binding ToolbarOrientation}"
+                <controls:FloatingToolbar x:Name="WorkspaceToolbar" Orientation="{Binding ToolbarOrientation}"
                                           IsWhiteboard="{Binding IsWhiteboardDocument}"
                                           SelectedTool="{Binding DisplayedTool}"
                                           ItemsSource="{Binding ToolbarEntries}"
@@ -493,7 +520,7 @@
                         </Style>
                     </controls:FloatingToolbar.Style>
                 </controls:FloatingToolbar>
-                <Border HorizontalAlignment="Center" Panel.ZIndex="44" Padding="13,6,6,6" CornerRadius="11"
+                <Border x:Name="RecognitionNotice" HorizontalAlignment="Center" Panel.ZIndex="44" Padding="13,6,6,6" CornerRadius="11"
                         Background="{DynamicResource AppSurfaceBrush}" BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}">
                     <Border.Style>
                         <Style TargetType="Border">
@@ -504,7 +531,10 @@
                                     <Setter Property="VerticalAlignment" Value="Bottom"/>
                                     <Setter Property="Margin" Value="12,0,12,78"/>
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding RecognitionMessage}" Value="">
+                                <DataTrigger Binding="{Binding Visibility, ElementName=Proof}" Value="Visible">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding WorkspaceMessage}" Value="">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
                             </Style.Triggers>
@@ -513,12 +543,53 @@
                     <DockPanel LastChildFill="True">
                         <Button DockPanel.Dock="Right" Click="CancelRecognition" Style="{StaticResource CommandButton}"
                                 ToolTip="取消或关闭 (Esc)" Padding="9,7" Margin="8,0,0,0" AutomationProperties.Name="取消或关闭">
-                            <Path Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6"
-                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 L9,9 M9,0 L0,9"/>
+                            <Grid>
+                                <TextBlock Text="取消" FontSize="13" Foreground="{DynamicResource AppLinkBrush}"
+                                           Visibility="{Binding IsExporting, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <Path Stroke="{DynamicResource AppMutedTextBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 L9,9 M9,0 L0,9">
+                                    <Path.Style>
+                                        <Style TargetType="Path">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsExporting}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Grid>
                         </Button>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding RecognitionMessage}" Foreground="{DynamicResource AppTextBrush}"
+                            <TextBlock Text="{Binding WorkspaceMessage}" AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{DynamicResource AppTextBrush}"
                                        FontSize="13" MaxWidth="545" TextWrapping="Wrap"/>
+                            <ProgressBar x:Name="ExportBar" Height="3" BorderThickness="0" Margin="0,6,0,1" MinWidth="220"
+                                         Foreground="{DynamicResource AppLinkBrush}" Background="{DynamicResource AppBorderBrush}"
+                                         AutomationProperties.Name="导出进度" Value="{Binding ExportProgressValue, Mode=OneWay}"
+                                         IsIndeterminate="{Binding ExportIndeterminate, Mode=OneWay}"
+                                         Visibility="{Binding IsExporting, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ProgressBar.Style>
+                                    <Style TargetType="ProgressBar">
+                                        <Style.Triggers>
+                                            <!-- Known page counts only need a repaint when a sheet finishes. -->
+                                            <Trigger Property="IsIndeterminate" Value="False">
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ProgressBar">
+                                                            <Grid x:Name="PART_Track">
+                                                                <Border Background="{TemplateBinding Background}" CornerRadius="1.5"/>
+                                                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="1.5"
+                                                                        Background="{TemplateBinding Foreground}"/>
+                                                            </Grid>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ProgressBar.Style>
+                            </ProgressBar>
                             <ProgressBar Height="3" BorderThickness="0" Margin="0,6,0,1" MinWidth="220"
                                          Foreground="{DynamicResource AppLinkBrush}" Background="{DynamicResource AppBorderBrush}"
                                          Value="{Binding OcrProgressValue, Mode=OneWay}" Maximum="100"
@@ -528,6 +599,9 @@
                 </Border>
                 <controls:PdfFindBar x:Name="FindBar" Visibility="Collapsed" HorizontalAlignment="Right"
                                      Panel.ZIndex="46" VerticalAlignment="Top" Margin="12,12,26,0"/>
+                <controls:SaveStatusToast x:Name="SaveToast" Panel.ZIndex="47" Margin="0,14,0,0"
+                                          VerticalAlignment="Top" HorizontalAlignment="Center"
+                                          Status="{Binding DataContext.SaveFeedback, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <controls:TextActionBar x:Name="SelectionTools" HorizontalAlignment="Center" VerticalAlignment="Bottom" Panel.ZIndex="42"
                                         Margin="0,0,0,16" motion:UiMotion.AnimateWhenVisible="True"
                                         Visibility="{Binding ShowTextBar, Converter={StaticResource BooleanToVisibilityConverter}}"/>
@@ -614,6 +688,29 @@
             </Border>
         </Grid>
 
+        <Border x:Name="PenTraceBanner" Grid.Row="1" Panel.ZIndex="55"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="Collapsed"
+                Background="{DynamicResource AppSurfaceElevatedBrush}" Padding="14,8"
+                BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                Margin="8,12,8,0" CornerRadius="10">
+            <WrapPanel Orientation="Horizontal">
+                <Ellipse x:Name="PenContactLamp" Width="12" Height="12" Margin="0,0,9,0"
+                         VerticalAlignment="Center" Fill="SlateGray"
+                         ToolTip="WPF 收到笔落下时变蓝，抬起后变灰。可用同一部相机对照主机和 iPad。"/>
+                <TextBlock x:Name="PenTraceHint" Foreground="{DynamicResource AppTextBrush}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="395" FontSize="13"/>
+                <Button x:Name="TryEraser" Content="橡皮 / 返回" Margin="12,0,0,0" Style="{DynamicResource RibbonDialogButton}"
+                        ToolTip="手动切换橡皮和上一个工具，不计入双击次数。" Click="TryEraser_Click"/>
+                <Button x:Name="TryToolSettings" Content="笔尖设置" Margin="8,0,0,0" Style="{DynamicResource RibbonDialogButton}"
+                        ToolTip="在上一次笔尖位置打开当前工具设置，不计入轻捏次数。" Click="TryToolSettings_Click"/>
+                <Button Content="按键映射" Margin="12,0,0,0" Style="{DynamicResource RibbonDialogButton}"
+                        Command="{Binding OpenPenSettingsCommand}"/>
+                <Button Content="重测" Margin="8,0,0,0" Style="{DynamicResource RibbonDialogButton}"
+                        Click="RestartPenTrace_Click"/>
+                <Button Content="查看测量" Margin="8,0,0,0" Style="{DynamicResource RibbonDialogPrimary}"
+                        Click="ViewPenTrace_Click"/>
+            </WrapPanel>
+        </Border>
         <Grid x:Name="PenSettingsLayer"
               Grid.RowSpan="2"
               Panel.ZIndex="59"
@@ -622,7 +719,8 @@
               Visibility="{Binding IsPenSettingsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Border Background="{DynamicResource AppOverlayBrush}"
                     IsHitTestVisible="False" />
-            <controls:PenSettingsOverlay EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            <controls:PenSettingsOverlay x:Name="PenSettingsPanel"
+                                         EditorViewModel="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                          HorizontalAlignment="Center"
                                          VerticalAlignment="Center" />
         </Grid>
@@ -638,5 +736,28 @@
                                            VerticalAlignment="Center"
                                            MouseLeftButtonDown="CommentEditorOverlay_MouseLeftButtonDown" />
         </Grid>
+        <controls:OcrProofPanel x:Name="Proof" Grid.RowSpan="2" Panel.ZIndex="74"
+                                Visibility="Collapsed" motion:UiMotion.AnimateWhenVisible="True"/>
+        <Border Grid.RowSpan="2" Panel.ZIndex="72" Background="#0D111725" Cursor="Wait"
+                Visibility="{Binding IsPageOperationInProgress, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="10" VerticalAlignment="Top"
+                    HorizontalAlignment="Center" Padding="17,10" Margin="0,16">
+                <StackPanel Orientation="Horizontal">
+                    <ProgressBar IsIndeterminate="True" Width="50" Height="4" Margin="0,0,10,0"/>
+                    <TextBlock Foreground="{DynamicResource AppTextBrush}" Text="正在更新页面与批注…"/>
+                </StackPanel>
+            </Border>
+        </Border>
+        <Border Grid.RowSpan="2" Panel.ZIndex="73" Background="#0D111725" Cursor="Wait"
+                Visibility="{Binding IsVersionBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Background="{DynamicResource AppSurfaceElevatedBrush}" CornerRadius="10" VerticalAlignment="Top"
+                    HorizontalAlignment="Center" Padding="15,9" Margin="0,20">
+                <TextBlock Foreground="{DynamicResource AppTextBrush}" Text="正在加载本机版本…"/>
+            </Border>
+        </Border>
+        <controls:LocalVersionsPanel x:Name="Versions" Grid.RowSpan="2" Panel.ZIndex="76"
+                                    Visibility="Collapsed" motion:UiMotion.AnimateWhenVisible="True"/>
+        <controls:PdfEditComparison x:Name="Comparison" Grid.RowSpan="2" Panel.ZIndex="75"
+                                    Visibility="Collapsed" motion:UiMotion.AnimateWhenVisible="True"/>
     </Grid>
 </UserControl>

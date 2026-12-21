@@ -12,6 +12,11 @@ namespace InkboardPdfStudio.Views.Controls;
 public sealed partial class PdfEditSurface : Canvas
 {
     private EditorViewModel? _editor;
+    private Rect? _cropArea;
+    internal void PreviewCrop(Rect? area)
+    {
+        _cropArea=area;InvalidateVisual();
+    }
     private PdfEditBlock? _hover;
     private string? _active;
     private Point _dragOrigin;
@@ -38,6 +43,7 @@ public sealed partial class PdfEditSurface : Canvas
         LostMouseCapture += (_, e) =>
         {
             if (!ReferenceEquals(e.OriginalSource, this) || IsMouseCaptured) return;
+            if (_objectGesture!=null)CancelObjects();
             if (_press is { End: null }) _press = null;
             CompleteDrag();
         };
@@ -115,6 +121,7 @@ public sealed partial class PdfEditSurface : Canvas
             _active = null;
             RemoveInput();
         }
+        if(_objectGesture!=null && (_editor?.ObjectMode!=true || _editor.CurrentPageNumber!=_objectGesture.Page))CancelObjects();
         UpdateEditBackground();
         PositionHandles();
         Hover(null);
@@ -128,18 +135,20 @@ public sealed partial class PdfEditSurface : Canvas
         if (_editor is not { IsPdfEditing: true } vm || Space is not { } space || RenderSize.Width < 1) return;
         // Keep the page unobstructed. Only the text or picture currently
         // under the pointer gets a cue. A tiled scan is never a grid of boxes.
-        if (_hover is { } hovered && hovered != vm.EditTarget && !vm.IsPlacingText && _grip < 0)
+        if (_hover is { } hovered && vm.EditTarget?.Includes(hovered) != true && !vm.IsPlacingText && _grip < 0)
         {
             var bounds = space.ToView(hovered.Bounds, RenderSize);
             if (bounds.Width > 1 && bounds.Height > 1)
             {
                 bounds.Inflate(2.5, 2);
-                dc.DrawRoundedRectangle(hovered.Editable ? Fill : null, hovered.Editable ? Outline : Locked, bounds, 3, 3);
+                if (hovered.Orientation is { } shape)
+                    DrawFrame(dc, shape.Map(p => space.ToView(p, RenderSize)), hovered.Editable ? Fill : null, hovered.Editable ? Outline : Locked);
+                else dc.DrawRoundedRectangle(hovered.Editable ? Fill : null, hovered.Editable ? Outline : Locked, bounds, 3, 3);
             }
         }
+        DrawPick(dc,vm,space);
         if (!vm.HasEditTarget) return;
         var original = space.ToView(vm.EditTarget!.Bounds, RenderSize);
-        var rect = PreviewBounds(space, vm.DraftBounds);
         if (vm.EditTarget.TextBox is not null || vm.EditTarget.ScanChange is not null)
         {
             // The underlying raster remains visible while the WPF editor is active.
@@ -159,10 +168,15 @@ public sealed partial class PdfEditSurface : Canvas
                 }
             }
         }
-        if (vm.EditTarget.Kind == PdfBlockKind.Picture && vm.DraftBounds != vm.EditTarget.Bounds &&
+        if(vm.EditTarget is {ConvertOnApply:true,Image.Replacement: { } replacement})
+        {
+            RevealPaper(dc,Rect.Inflate(original,2,2));
+            dc.DrawImage(replacement.Preview,PreviewBounds(space,vm.DraftBounds));
+        }
+        else if (vm.EditTarget.Kind == PdfBlockKind.Picture && vm.DraftBounds != vm.EditTarget.Bounds &&
             vm.CurrentPageImage is { } source)
         {
-            RevealPaper(dc, original);
+            RevealPaper(dc, Rect.Inflate(original,2,2));
             var zoomed = new ImageBrush(source)
             {
                 ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
@@ -170,10 +184,19 @@ public sealed partial class PdfEditSurface : Canvas
                 Opacity = 1,
                 Viewbox = new Rect(original.X / ActualWidth, original.Y / ActualHeight, original.Width / ActualWidth, original.Height / ActualHeight)
             };
-            dc.DrawRectangle(zoomed, null, rect);
+            dc.DrawRectangle(zoomed, null, PreviewBounds(space, vm.DraftBounds));
         }
-        rect.Inflate(6, 4);
-        dc.DrawRoundedRectangle(null, Active, rect, 2, 2);
+        if(vm.PictureDraft && _cropArea is { } crop)
+        {
+            var full=PreviewBounds(space,vm.DraftBounds);
+            var keep=new Rect(full.X+crop.X*full.Width,full.Y+crop.Y*full.Height,crop.Width*full.Width,crop.Height*full.Height);
+            dc.DrawGeometry(MakeBrush(132,8,18,36),null,new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(full),new RectangleGeometry(keep)));
+            dc.DrawRectangle(null,MakePen(Brushes.White,2,true),keep);
+            dc.DrawRectangle(null,Outline,keep);
+        }
+        if (SlantedFrame(space) is { } tilted) DrawFrame(dc, tilted, null, Active);
+        else dc.DrawRoundedRectangle(null, Active, FrameBounds(space, vm.DraftBounds), 2, 2);
     }
 
     private static Point[] Handles(Rect r) =>
@@ -185,7 +208,7 @@ public sealed partial class PdfEditSurface : Canvas
     private Rect PreviewBounds(PageCoordinates space, Rect box)
     {
         var view = space.ToView(box, RenderSize);
-        if (_input is not null)
+        if (_input is not null && _editor?.BoxDraft?.Rotation == 0)
         {
             var top = GetTop(_input);
             if (double.IsFinite(top))
@@ -198,8 +221,13 @@ public sealed partial class PdfEditSurface : Canvas
     {
         if (_editor is not { HasEditTarget: true } vm || Space is not { } space) return -1;
         var r = FrameBounds(space, vm.DraftBounds);
-        var grips = Handles(r);
-        for (var i = 0; i < grips.Length; i++) if ((grips[i] - p).Length <= 6.5) return i;
+        var tilted = SlantedFrame(space);
+        var grips = FramePoints(r, tilted);
+        for (var i = 0; i < grips.Length; i++)
+            if (_handles[i].Visibility == Visibility.Visible && (grips[i] - p).Length <= 6.5) return i;
+        if (vm.EditTarget?.ScanChange?.Fragment is { } fragment &&
+            fragment.ProtectedInk.Any(a => a.Contains(space.FromView(p, RenderSize)))) return -1;
+        if (tilted is { } quad) return quad.Contains(p, 3) && !quad.Contains(p, -3) ? Move : -1;
         var border = r;
         border.Inflate(3, 3);
         var inner = r;
@@ -211,7 +239,7 @@ public sealed partial class PdfEditSurface : Canvas
     {
         if (Space is not { } space || _editor is null) return null;
         var spot = space.FromView(p, RenderSize);
-        return _editor.EditBlocks.Where(b => b.Bounds.Contains(spot) && b.Kind != PdfBlockKind.Scan &&
+        return _editor.EditBlocks.Where(b => b.Contains(spot) && b.Kind != PdfBlockKind.Scan &&
                 (b.Kind != PdfBlockKind.Picture || b.Editable))
             .OrderBy(b => b.Kind == PdfBlockKind.Picture).ThenByDescending(b => b.Covers(spot))
             .ThenByDescending(b => b.Editable).ThenBy(b => b.Bounds.Width * b.Bounds.Height).FirstOrDefault();
@@ -224,7 +252,8 @@ public sealed partial class PdfEditSurface : Canvas
         if (e.Handled || FromHandle(e.OriginalSource as DependencyObject) || _input == null || _editor is not { IsPdfEditing: true, IsApplyingEdit: false } vm ||
             Space is not { } space) return;
         var point = e.GetPosition(this);
-        var grip = Keyboard.Modifiers == ModifierKeys.Alt && FrameBounds(space, vm.DraftBounds).Contains(point)
+        var grip = Keyboard.Modifiers == ModifierKeys.Alt &&
+            (SlantedFrame(space)?.Contains(point) ?? FrameBounds(space, vm.DraftBounds).Contains(point))
             ? Move : FindGrip(point);
         if (grip < 0) return;
         e.Handled = true;
@@ -245,6 +274,11 @@ public sealed partial class PdfEditSurface : Canvas
             Space is not { } space) return;
         e.Handled = true;
         Focus();
+        if (StartObjectGesture(e.GetPosition(this),Keyboard.Modifiers))
+        {
+            if(_objectGesture!=null && !CaptureMouse())CancelObjects();
+            return;
+        }
         ActivateAt(e.GetPosition(this), space, vm);
     }
 
@@ -329,6 +363,22 @@ public sealed partial class PdfEditSurface : Canvas
         base.OnMouseMove(e);
         if (_editor is not { IsPdfEditing: true } vm || Space is not { } space) return;
         var p = e.GetPosition(this);
+        if(vm.ObjectMode)
+        {
+            if(IsMouseCaptured && _objectGesture!=null)
+            {
+                MoveObjects(p,Keyboard.Modifiers);
+                e.Handled=true;
+            }
+            else
+            {
+                var obj=BlockAt(p);
+                Hover(obj);
+                Cursor=obj==null?Cursors.Cross:!EditorViewModel.CanPickObject(obj) || obj.TextBox?.Locked==true?Cursors.Arrow:
+                    vm.Picked.Contains(obj)?Cursors.SizeAll:Cursors.Hand;
+            }
+            return;
+        }
         if (IsMouseCaptured && _press != null)
         {
             e.Handled = true;
@@ -348,10 +398,7 @@ public sealed partial class PdfEditSurface : Canvas
         Cursor = current switch
         {
             Move => Cursors.SizeAll,
-            0 or 4 => Cursors.SizeNWSE,
-            2 or 6 => Cursors.SizeNESW,
-            1 or 5 => Cursors.SizeNS,
-            3 or 7 => Cursors.SizeWE,
+            >= 0 and < Move => _handles[current].Cursor,
             _ => hit is { Editable: true, Kind: PdfBlockKind.Picture } ? Cursors.SizeAll :
                 hit is { Editable: true } ? Cursors.IBeam : Cursors.Arrow
         };
@@ -361,7 +408,8 @@ public sealed partial class PdfEditSurface : Canvas
     {
         base.OnMouseLeftButtonUp(e);
         if (!IsMouseCaptured) return;
-        EndPointer(e.GetPosition(this));
+        if(_objectGesture!=null)_=EndObjectsAsync(e.GetPosition(this),Keyboard.Modifiers);
+        else EndPointer(e.GetPosition(this));
         e.Handled = true;
     }
 

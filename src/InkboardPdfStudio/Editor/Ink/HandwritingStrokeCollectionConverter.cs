@@ -34,10 +34,10 @@ public static class HandwritingStrokeCollectionConverter
                 GetPersistedStrokeThickness(attributes),
                 color.A / 255.0,
                 attributes.FitToCurve,
-                points));
+                points.AsReadOnly()));
         }
 
-        return convertedStrokes;
+        return convertedStrokes.AsReadOnly();
     }
 
     private static double GetPersistedStrokeThickness(DrawingAttributes attributes)

@@ -9,7 +9,13 @@
            InstallerVersion="500"
            Compressed="yes"
            Scope="perMachine">
+    <!-- The original local 0.6.0 MSI predates the pen update. MSI compares
+         only the first three version fields when detecting related products. -->
+    <?if $(var.AppVersion) = "0.6.0" ?>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更新版本的 Inkboard PDF Studio。" />
+    <?else?>
     <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 Inkboard PDF Studio。" />
+    <?endif?>
     <MediaTemplate EmbedCab="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <WixVariable Id="WixUILicenseRtf" Value="obj\License.rtf" />

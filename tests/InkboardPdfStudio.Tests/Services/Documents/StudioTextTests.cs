@@ -136,7 +136,9 @@ public static partial class StudioTextTests
         return stream.ToArray();
     }
 
-    public static void CreateDocument(string path)
+    public static void CreateDocument(string path) => CreateDocument(path, repeatedPhrase: false);
+
+    internal static void CreateDocument(string path, bool repeatedPhrase)
     {
         using var pdf = new PdfDocument(new PdfWriter(path));
         var font = PdfFontFactory.CreateFont(StandardFonts.HELVETICA);
@@ -153,6 +155,14 @@ public static partial class StudioTextTests
             new PdfRectangle(35, 500, 520, 96), false);
         canvas.AddImageFittedIntoRectangle(ImageDataFactory.Create(Encode(MakeImage("繁體中文圖片資訊"))),
             new PdfRectangle(35, 330, 520, 54), false);
+        if (repeatedPhrase)
+        {
+            var second = pdf.AddNewPage(new iText.Kernel.Geom.PageSize(600, 800));
+            new PdfCanvas(second).AddImageFittedIntoRectangle(
+                ImageDataFactory.Create(Encode(MakeImage("离线识别中文", "Offline image 2026"))),
+                new PdfRectangle(35, 420, 520, 96), false);
+            return;
+        }
         var scan = pdf.AddNewPage(new iText.Kernel.Geom.PageSize(520, 96));
         new PdfCanvas(scan).AddImageFittedIntoRectangle(ImageDataFactory.Create(Encode(MakeImage("第二页扫描文字", "HELLO WORLD"))),
             new PdfRectangle(0, 0, 520, 96), false);

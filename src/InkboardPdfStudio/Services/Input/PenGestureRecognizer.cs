@@ -38,18 +38,12 @@ public sealed class PenGestureRecognizer
         ArgumentNullException.ThrowIfNull(input);
         var key = PenButtonBindingIdentity.MakeKey("gesture", input.DeviceId, input.ButtonId);
 
-        if (IsSqueezeName(input.RawName) || IsSqueezeName(input.ButtonId))
+        var named = NamedGesture(input);
+        if (named != PenGestureKind.None)
         {
-            return input.Phase == PenButtonPhase.Down
-                ? new PenGestureResult(PenGestureKind.Squeeze, input)
-                : PenGestureResult.None(input);
-        }
-
-        if (IsDoubleTapName(input.RawName) || IsDoubleTapName(input.ButtonId))
-        {
-            return input.Phase == PenButtonPhase.Down
-                ? new PenGestureResult(PenGestureKind.DoubleTap, input)
-                : PenGestureResult.None(input);
+            if (input.Phase == PenButtonPhase.Up) _pressed.Remove(key);
+            return input.Phase == PenButtonPhase.Down && _pressed.Add(key)
+                ? new PenGestureResult(named, input) : PenGestureResult.None(input);
         }
 
         if (input.Phase == PenButtonPhase.Down)
@@ -90,7 +84,14 @@ public sealed class PenGestureRecognizer
 
         var key = PenButtonBindingIdentity.MakeKey("gesture", deviceId, buttonId);
         _pending.Remove(key);
+        _pressed.Remove(key);
     }
+
+    internal static PenGestureKind NamedGesture(PenButtonInputEvent input)
+        => IsSqueezeName(input.RawName) || IsSqueezeName(input.ButtonId)
+            ? PenGestureKind.Squeeze
+            : IsDoubleTapName(input.RawName) || IsDoubleTapName(input.ButtonId)
+                ? PenGestureKind.DoubleTap : PenGestureKind.None;
 
     private void Prune(DateTimeOffset now)
     {

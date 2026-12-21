@@ -18,6 +18,7 @@ public sealed class ShapeAnnotationViewModel : ObservableObject
     private Color _strokeColor = Color.FromRgb(201, 74, 74);
     private Color _fillColor = Color.FromArgb(0x11, 0xC9, 0x4A, 0x4A);
     private double _strokeThickness = 2;
+    private double _displayScale = 1;
 
     public ShapeAnnotationViewModel(int pageNumber, double baseX, double baseY, double baseWidth, double baseHeight)
     {
@@ -113,8 +114,14 @@ public sealed class ShapeAnnotationViewModel : ObservableObject
     public double StrokeThickness
     {
         get => _strokeThickness;
-        set => SetProperty(ref _strokeThickness, Math.Clamp(value, 0.5, 20));
+        set
+        {
+            if (SetProperty(ref _strokeThickness, Math.Clamp(value, 0.5, 20)))
+                RaisePropertyChanged(nameof(DisplayBorder));
+        }
     }
+
+    public Thickness DisplayBorder => new(StrokeThickness * _displayScale);
 
     public SolidColorBrush StrokeBrush => new(StrokeColor);
 
@@ -140,6 +147,7 @@ public sealed class ShapeAnnotationViewModel : ObservableObject
         Y = BaseY * scale;
         Width = BaseWidth * scale;
         Height = BaseHeight * scale;
+        SetProperty(ref _displayScale, scale, nameof(DisplayBorder));
     }
 
     public void TranslateInWorld(Vector delta)

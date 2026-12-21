@@ -6,6 +6,7 @@
              x:Name="Root"
              motion:UiMotion.AnimateOnLoad="True">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="ShowSideKeyResult" />
         <Style x:Key="PenActionComboBox" TargetType="ComboBox">
             <Setter Property="Padding" Value="8,6" />
             <Setter Property="MinWidth" Value="172" />
@@ -49,13 +50,17 @@
                     <Image motion:ThemeIcon.Asset="pen-buttons" Width="22" Height="22" Margin="0,0,10,0" />
                     <TextBlock Text="数位笔按键设置" Style="{DynamicResource RibbonDialogTitle}" />
                 </StackPanel>
+                <CheckBox x:Name="RemotePenByDefault" HorizontalAlignment="Right" VerticalAlignment="Center"
+                          Foreground="{DynamicResource AppTextBrush}" Margin="0,0,48,0"
+                          Content="启用远程笔（重启生效）" Click="RemotePenByDefault_Click"
+                          ToolTip="开启远程压感与平滑，默认用 F9 切换橡皮、F10 打开笔尖设置。关闭后恢复本地笔和 F9 缩略图。" />
                 <Button x:Name="PenSettingsCloseButton" Style="{DynamicResource RibbonDialogClose}"
                         ToolTip="关闭 (Esc)" Click="CloseButton_Click" />
             </Grid>
 
             <TextBlock Grid.Row="1" Margin="0,6,0,0" FontSize="12" LineHeight="18" TextWrapping="Wrap"
                        Foreground="{DynamicResource AppMutedTextBrush}"
-                       Text="将笔靠近屏幕，按下侧键或笔尖，然后在列表中选择动作。更改立即生效并自动保存。若按键没有出现，请先在驱动中分配任意功能，如右键单击。&#x0a;Voidlink 双击可设为 F13（切换橡皮擦），轻捏可设为 F14（打开工具设置）。也可以选择「按下捕获」来记录自定义组合键。" />
+                       Text="{Binding ShortcutHelp}" />
 
             <Border Grid.Row="2"
                     Margin="0,12,0,10"
@@ -66,7 +71,7 @@
                     BorderThickness="1">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="最近识别："
+                        <TextBlock Text="笔侧键  "
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
@@ -82,6 +87,7 @@
                                FontWeight="SemiBold"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppTextBrush}"
+                               Visibility="{Binding HasDetectedButtons, Converter={StaticResource ShowSideKeyResult}}"
                                Text="{Binding LastExecutionDisplayText}" />
                     <TextBlock Margin="0,7,0,0"
                                FontSize="12"
@@ -143,7 +149,7 @@
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <TextBlock Text="还没有识别到任何笔按键。请把笔靠近屏幕，然后按一下笔侧键或笔尖。"
+                    <TextBlock Text="侧键列表仅显示独立笔按钮。VoidLink 的双击和轻捏以快捷键形式到达时，请查看上方记录。"
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppMutedTextBrush}">
@@ -204,6 +210,9 @@
                 <TextBlock FontSize="12" LineHeight="18" TextWrapping="Wrap" Foreground="{DynamicResource AppMutedTextBrush}"
                            Text="驱动设为右键单击时，请在「笔上按键（驱动发送右键单击）」中调整。选「无操作」可在画布上停用该键。" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                    <Button x:Name="MeasurePenButton" Content="开始测量" Margin="0,0,8,0"
+                            ToolTip="记录本窗口的笔压、排队与绘制回调。返回这里查看结果，3 分钟自动停止。"
+                            Style="{DynamicResource RibbonDialogButton}" Click="MeasurePenButton_Click" />
                     <Button x:Name="PenSettingsResetButton" Content="恢复默认" Style="{DynamicResource RibbonDialogButton}"
                             Click="ResetButton_Click" />
                     <Button x:Name="PenInputDiagnosticsResetButton" Content="重置输入诊断" Margin="8,0,0,0"

@@ -24,7 +24,22 @@ public sealed class PdfEditFonts
         new("Segoe UI Symbol","seguisym.ttf","seguisym.ttf"),
         new("Segoe UI","segoeui.ttf","segoeuib.ttf","segoeuii.ttf","segoeuiz.ttf"),
         new("SimSun","simsun.ttc","simsun.ttc"),
-        new("SimHei","simhei.ttf","simhei.ttf")
+        new("SimHei","simhei.ttf","simhei.ttf"),
+        new("KaiTi","simkai.ttf","simkai.ttf"),
+        new("FangSong","simfang.ttf","simfang.ttf"),
+        new("Calibri","calibri.ttf","calibrib.ttf","calibrii.ttf","calibriz.ttf"),
+        new("Cambria","cambria.ttc","cambriab.ttf","cambriai.ttf","cambriaz.ttf"),
+        new("Georgia","georgia.ttf","georgiab.ttf","georgiai.ttf","georgiaz.ttf"),
+        new("Tahoma","tahoma.ttf","tahomabd.ttf"),
+        new("Verdana","verdana.ttf","verdanab.ttf","verdanai.ttf","verdanaz.ttf"),
+        new("Arial Narrow","arialn.ttf","arialnb.ttf","arialni.ttf","arialnbi.ttf"),
+        new("Arial Black","ariblk.ttf","ariblk.ttf"),
+        new("Impact","impact.ttf","impact.ttf"),
+        new("Trebuchet MS","trebuc.ttf","trebucbd.ttf","trebucit.ttf","trebucbi.ttf"),
+        new("Segoe UI Light","segoeuil.ttf","segoeuib.ttf","seguili.ttf","segoeuiz.ttf"),
+        new("Segoe UI Semibold","seguisb.ttf","segoeuib.ttf","seguisbi.ttf","segoeuiz.ttf"),
+        new("Calibri Light","calibril.ttf","calibrib.ttf","calibrili.ttf","calibriz.ttf"),
+        new("Microsoft YaHei Light","msyhl.ttc","msyhbd.ttc")
     ];
     public static IReadOnlyList<string> Available { get; } = Families.Where(f => Exists(f.Regular)).Select(f => f.Name).ToArray();
     private readonly Dictionary<string, PdfFont> _fonts = new();
@@ -32,19 +47,46 @@ public sealed class PdfEditFonts
     internal sealed record Face(PdfFont Font, bool Slant, bool Stroke);
     private static bool Exists(string path) => File.Exists(Path.Combine(DirectoryPath, path));
 
+    // Match weight-specific files by the same allowlist as PDF embedding.
+    // A family in a PDF is always a display name, never a path.
+    internal static bool IsSpecialFace(string name) => name is "Arial Black" or "Impact" or "Trebuchet MS" or
+        "Segoe UI Light" or "Segoe UI Semibold" or "Calibri Light" or "Microsoft YaHei Light";
+    internal static string? LocalFaceFile(string name, bool bold, bool italic)
+    {
+        var family = Families.FirstOrDefault(f => f.Name == name);
+        if (family == null) return null;
+        var file = italic ? (bold ? family.BoldItalic : family.Italic) : (bold ? family.Bold : family.Regular);
+        return file != null && Exists(file) ? Path.Combine(DirectoryPath,file) : null;
+    }
+
     internal static PdfTextStyle FromSource(string name, double size, Color color)
     {
-        var alias = name.Replace(" ", "").ToLowerInvariant();
+        var alias = name.Split('+').Last().Replace(" ", "").Replace("-", "").ToLowerInvariant();
         var latin = alias.Contains("times") ? "Times New Roman" :
+            alias.Contains("calibri") ? "Calibri" : alias.Contains("cambria") ? "Cambria" :
+            alias.Contains("georgia") ? "Georgia" : alias.Contains("tahoma") ? "Tahoma" :
+            alias.Contains("verdana") ? "Verdana" : alias.Contains("arialnarrow") ? "Arial Narrow" :
             alias.Contains("courier") ? "Courier New" : alias.Contains("consolas") ? "Consolas" : "Arial";
-        var family = alias.Contains("simsun") || alias.Contains("song") ? "SimSun" :
+        var family = alias.Contains("fangsong") || alias.Contains("仿宋") ? "FangSong" :
+            alias.Contains("kaiti") || alias.Contains("楷体") ? "KaiTi" :
+            alias.Contains("simsun") || alias.Contains("song") || alias.Contains("宋体") ? "SimSun" :
             alias.Contains("jheng") || alias.Contains("mingliu") ? "Microsoft JhengHei" :
-            alias.Contains("yahei") || alias.Contains("heiti") || alias.Contains("cjk") ? "Microsoft YaHei" :
-            alias.Contains("simhei") ? "SimHei" : alias.Contains("deng") ? "DengXian" :
+            alias.Contains("yahei") || alias.Contains("heiti") || alias.Contains("cjk") || alias.Contains("微软雅黑") ? "Microsoft YaHei" :
+            alias.Contains("simhei") || alias == "黑体" ? "SimHei" :
+            alias.Contains("deng") || alias.Contains("等线") ? "DengXian" :
             alias.Contains("segoeuisymbol") ?
                 "Segoe UI Symbol" : alias.Contains("segoe") ? "Segoe UI" : latin;
-        if (!Available.Contains(family)) family = Available.FirstOrDefault() ?? "Arial";
-        return new(family, Math.Clamp(Math.Round(size, 2), 1, 512), alias.Contains("bold") || alias.Contains("black"),
+        var special = alias.Contains("arialblack") ? "Arial Black" :
+            alias.StartsWith("impact") ? "Impact" : alias.Contains("trebuchet") ? "Trebuchet MS" :
+            alias.Contains("segoeuilight") ? "Segoe UI Light" :
+            alias.Contains("segoeuisemibold") ? "Segoe UI Semibold" :
+            alias.Contains("calibrilight") ? "Calibri Light" :
+            alias.Contains("yaheilight") || alias.Contains("微软雅黑light") ? "Microsoft YaHei Light" : null;
+        if (special != null && Available.Contains(special)) family = special;
+        if (!Available.Contains(family)) family = Available.Contains("Arial") && family == latin ? "Arial" :
+            Available.FirstOrDefault() ?? "Arial";
+        return new(family, Math.Clamp(Math.Round(size, 2), 1, 512), (alias.Contains("bold") || alias.Contains("black")) &&
+            family is not ("Arial Black" or "Segoe UI Semibold"),
             alias.Contains("italic") || alias.Contains("oblique"), color, Colors.Transparent);
     }
 

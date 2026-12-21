@@ -11,6 +11,13 @@ public static class HandwritingDocumentStateSerializer
     public static string Serialize(HandwritingDocumentState state)
         => JsonSerializer.Serialize(state, Options);
 
+    internal static byte[] SerializeUtf8(HandwritingDocumentState state)
+        => JsonSerializer.SerializeToUtf8Bytes(state, Options);
+
+    internal static HandwritingDocumentState Deserialize(ReadOnlySpan<byte> json)
+        => JsonSerializer.Deserialize<HandwritingDocumentState>(json, Options)
+           ?? throw new JsonException("批注数据为空。");
+
     public static HandwritingDocumentState Deserialize(string json)
         => JsonSerializer.Deserialize<HandwritingDocumentState>(json, Options)
            ?? new HandwritingDocumentState(string.Empty, Array.Empty<HandwritingPageState>());

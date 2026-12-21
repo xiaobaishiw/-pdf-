@@ -21,7 +21,7 @@ internal static class PdfContentEditor
         var pages = ChangedPages(state);
         if (pages.Count == 0) return original;
         using var output = new MemoryStream();
-        using (var pdf = new PdfDocument(new PdfReader(new MemoryStream(original, false)), new PdfWriter(output)))
+        using (var pdf = new PdfDocument(PdfReaders.Open(original), new PdfWriter(output)))
         {
             var fonts = new PdfEditFonts();
             foreach (var number in pages.OrderBy(n => n))
@@ -32,7 +32,7 @@ internal static class PdfContentEditor
             }
         }
         var bytes = output.ToArray();
-        using var check = new PdfDocument(new PdfReader(new MemoryStream(bytes, false)));
+        using var check = new PdfDocument(PdfReaders.Open(bytes));
         foreach (var number in pages)
         {
             token.ThrowIfCancellationRequested();
@@ -54,7 +54,7 @@ internal static class PdfContentEditor
     // return this temporary document to the saving, printing or undo paths.
     internal static byte[] Backdrop(byte[] original, PdfStudioState state, PdfEditBlock target, CancellationToken token)
     {
-        using var input = new PdfDocument(new PdfReader(new MemoryStream(original, false)));
+        using var input = new PdfDocument(PdfReaders.Open(original));
         using var output = new MemoryStream();
         using (var pageCopy = new PdfDocument(new PdfWriter(output)))
         {
@@ -85,7 +85,9 @@ internal static class PdfContentEditor
             if (selected.Replaces.Count > 0 && selected.SourceFingerprint != program.Fingerprint) throw PdfContentProgram.Unsafe();
             shows.UnionWith(selected.Replaces);
             if (state.Boxes.Any(b => b.Id == selected.Id)) owned.Add(selected.Id);
-            changed = changed.Where(b => b.Id != selected.Id).ToArray();
+            if (omit.JoinedIds is { } group)
+                owned.UnionWith(state.Boxes.Where(b=>b.PageNumber==number && group.Contains(b.Id)).Select(b=>b.Id));
+            changed = changed.Where(b => b.Id != selected.Id && omit.JoinedIds?.Contains(b.Id)!=true).ToArray();
         }
         var patches = state.ScanChanges.Where(c => c.Page == number).Concat(omit?.ScanPatches ?? []).ToArray();
         program.Rewrite(page, shows, images, owned, patches, token, omit?.Image?.Operator);

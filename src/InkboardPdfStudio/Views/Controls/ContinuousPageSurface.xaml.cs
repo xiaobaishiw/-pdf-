@@ -146,6 +146,7 @@ public partial class ContinuousPageSurface : UserControl
     {
         if (!ReferenceEquals(e.OldValue, e.NewValue))
         {
+            _registeredPdfWorkspace?.CancelLink(SurfaceRoot);
             ResetPageSelection();
             CancelCursorProbe();
             _lastProbePoint = new Point(double.NaN, double.NaN);
@@ -203,6 +204,7 @@ public partial class ContinuousPageSurface : UserControl
     {
         if (EditorViewModel is { } editor) editor.PropertyChanged -= EditorViewModelOnPropertyChanged;
         DetachPanRenderingCache();
+        _registeredPdfWorkspace?.CancelLink(SurfaceRoot);
         _registeredPdfWorkspace?.UnregisterContinuousPageSurface(this);
         _registeredPdfWorkspace = null;
         ContinuousHandwritingSurface.TipHighlightHost = null;
@@ -220,6 +222,7 @@ public partial class ContinuousPageSurface : UserControl
 
     public void CancelActivePointerEdit()
     {
+        _registeredPdfWorkspace?.CancelLink(SurfaceRoot);
         _pointerRequest++;
         if (_isMouseErasing)
         {
@@ -252,6 +255,8 @@ public partial class ContinuousPageSurface : UserControl
         _isDrawingShape = false;
         _isDrawingLasso = false;
         CancelMousePan();
+        if (_isSelecting && DataContext is ContinuousPageItemViewModel page)
+            EditorViewModel?.CancelTextPreview(page.PageNumber);
         _isSelecting = false;
         _isPlacingComment = false;
         _isStylusPlacingComment = false;
@@ -670,6 +675,8 @@ public partial class ContinuousPageSurface : UserControl
 
     private async void HandlePointerDownAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        _registeredPdfWorkspace?.CancelLink(SurfaceRoot);
+        _registeredPdfWorkspace?.HideLinkHint();
         var request = ++_pointerRequest;
         if (EditorViewModel is null || DataContext is not ContinuousPageItemViewModel page)
         {
@@ -720,6 +727,12 @@ public partial class ContinuousPageSurface : UserControl
         // Image annotation interaction — works regardless of active tool
         var pointerPos = ClampPoint(position);
         var imageHandle = FindImageHandleHit(e.OriginalSource as DependencyObject);
+        if (string.IsNullOrEmpty(imageHandle) &&
+            ScanSelectionDrag.TryBegin(SurfaceRoot, PageImage.Source, EditorViewModel, page.PageNumber, pointerPos, e))
+        {
+            FocusWorkspaceForKeyboard();
+            return;
+        }
         if (EditorViewModel.ShowTextBar) EditorViewModel.ClearTextRange();
         if (!EditorViewModel.IsChoosingOcrArea && EditorViewModel.InputTool == EditorToolKind.Select &&
             !EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText) &&
@@ -736,6 +749,8 @@ public partial class ContinuousPageSurface : UserControl
             FocusWorkspaceForKeyboard();
             EditorViewModel.ClearAnnotationSelections();
             ContinuousHandwritingSurface.ClearInkSelection();
+            if (!EditorViewModel.IsChoosingOcrArea && touchDevice == null)
+                _registeredPdfWorkspace?.PressLink(SurfaceRoot, page.PageNumber, pointerPos, e);
             _isSelecting = true;
             _selectionStart = pointerPos;
             page.SelectionHighlights.Clear();
@@ -882,6 +897,19 @@ public partial class ContinuousPageSurface : UserControl
             return;
         }
 
+        if (touchDevice is null && _registeredPdfWorkspace?.PressLink(SurfaceRoot, page.PageNumber, pointerPos, e) == true)
+        {
+            if (EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText))
+            {
+                _isSelecting = true;
+                _selectionStart = pointerPos;
+                CapturePointer(null);
+            }
+            else BeginMousePan();
+            e.Handled = true;
+            return;
+        }
+
         if (touchDevice is null)
         {
             var hasSelectableText = false;
@@ -940,6 +968,11 @@ public partial class ContinuousPageSurface : UserControl
 
     private void HandlePointerMove(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (touchDevice is null && _registeredPdfWorkspace?.HoldingLink(SurfaceRoot, position) == true)
+        {
+            e.Handled = true;
+            return;
+        }
         if (_isMouseErasing)
         {
             if (touchDevice is not null || SurfaceRoot.IsMouseCaptured)
@@ -1104,7 +1137,9 @@ public partial class ContinuousPageSurface : UserControl
 
         if (_isMousePanning && touchDevice is null && SurfaceRoot.IsMouseCaptured)
         {
+            var target = _registeredPdfWorkspace?.ReleaseLink(SurfaceRoot, position);
             EndMousePan();
+            if (target != null) _registeredPdfWorkspace?.FollowLink(target);
             e.Handled = true;
             return;
         }
@@ -1237,7 +1272,14 @@ public partial class ContinuousPageSurface : UserControl
         }
 
         _isSelecting = false;
+        var link = touchDevice == null ? _registeredPdfWorkspace?.ReleaseLink(SurfaceRoot, position) : null;
         ReleasePointer(touchDevice);
+        if (link != null)
+        {
+            _registeredPdfWorkspace?.FollowLink(link);
+            e.Handled = true;
+            return;
+        }
 
         if (EditorViewModel is null || DataContext is not ContinuousPageItemViewModel page)
         {
@@ -1463,6 +1505,7 @@ public partial class ContinuousPageSurface : UserControl
 
     private void SurfaceRoot_MouseLeave(object sender, MouseEventArgs e)
     {
+        _registeredPdfWorkspace?.HideLinkHint();
         CancelCursorProbe();
         SurfaceRoot.Cursor = EditorViewModel?.InputTool == EditorToolKind.Select ? Cursors.Hand : Cursors.Arrow;
         CommentHoverPreview.Visibility = Visibility.Collapsed;
@@ -1676,8 +1719,20 @@ public partial class ContinuousPageSurface : UserControl
             return;
         }
 
-        if (!EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText))
+        if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift &&
+            ScanSelectionDrag.Hit(EditorViewModel, page.PageNumber, position, SurfaceRoot.RenderSize))
         {
+            CancelCursorProbe();
+            _lastProbePoint = new Point(double.NaN, double.NaN);
+            _registeredPdfWorkspace?.HideLinkHint();
+            SurfaceRoot.Cursor = Cursors.SizeAll;
+            return;
+        }
+
+        if (_registeredPdfWorkspace?.ShowLinkHint(SurfaceRoot, page.PageNumber, position) == true || !EditorViewModel.CanSelectTextOnPage(page.PageNumber,page.HasNativeText))
+        {
+            CancelCursorProbe();
+            _lastProbePoint = new Point(double.NaN, double.NaN);
             SurfaceRoot.Cursor = Cursors.Hand;
             return;
         }

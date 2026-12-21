@@ -30,6 +30,9 @@ public sealed class PenButtonActionSession
     public void End(string? deviceId, string? buttonId)
         => _activeActions.Remove(MakeKey(deviceId, buttonId));
 
+    internal bool IsActive(string? deviceId, string? buttonId)
+        => _activeActions.ContainsKey(MakeKey(deviceId, buttonId));
+
     public void Clear()
         => _activeActions.Clear();
 

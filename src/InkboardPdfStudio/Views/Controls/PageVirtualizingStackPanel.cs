@@ -90,6 +90,9 @@ public sealed class PageVirtualizingStackPanel : VirtualizingPanel
     internal double? GetPageOffset(int pageNumber)
         => pageNumber > 0 && pageNumber < _offsets.Length ? _offsets[pageNumber - 1] : null;
 
+    // Top margin (8 DIPs) and paper stroke (1 DIP) precede page coordinates.
+    internal double? GetPaperOffset(int pageNumber) => GetPageOffset(pageNumber) + 9;
+
     internal int PageAt(double offset)
     {
         if (_offsets.Length <= 1) return 0;

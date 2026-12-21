@@ -7,7 +7,7 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace InkboardPdfStudio.Services.Ocr;
 
-/// <summary>One lazy, CPU-only detector/recognizer shared by all tabs. No downloader or service fallback.</summary>
+/// <summary>One CPU-only OCR engine shared by all tabs. No downloader or service fallback.</summary>
 internal sealed partial class NeuralOcrEngine
 {
     private const int MaxDetSide = 1728;
@@ -16,6 +16,18 @@ internal sealed partial class NeuralOcrEngine
     private readonly string[] _keys;
     private static readonly SemaphoreSlim Worker = new(1, 1);
     private static readonly Lazy<NeuralOcrEngine> Shared = new(() => new NeuralOcrEngine());
+
+    // Called only after an OCR request. Rasterization and initialization
+    // are independent, so the first PDF can prepare its page concurrently.
+    internal static void PrepareForPage()
+    {
+        if(Shared.IsValueCreated)return;
+        _=Task.Run(()=>
+        {
+            try { _=Shared.Value; }
+            catch(Exception) { /* ReadAsync will report the stored loader exception. */ }
+        });
+    }
 
     private NeuralOcrEngine()
     {
@@ -33,6 +45,7 @@ internal sealed partial class NeuralOcrEngine
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         };
         settings.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        _shortRows=new Lazy<InferenceSession>(()=>ShortSession(Path.Combine(folder,"recognize.onnx")));
         _detection = new InferenceSession(Path.Combine(folder, "detect.onnx"), settings);
         try { _recognition = new InferenceSession(Path.Combine(folder, "recognize.onnx"), settings); }
         catch { _detection.Dispose(); throw; }
@@ -91,33 +104,29 @@ internal sealed partial class NeuralOcrEngine
             }
         }
 
-        var lines = new List<TextLine>();
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            token.ThrowIfCancellationRequested();
-            progress?.Report(new(i, candidates.Count, "识别文字"));
-            var box = candidates[i];
-            if (request.Orientation == 180 || request.Orientation == 270)
-                box = Reverse(box);
-            var line = Recognize(image, box, run);
-            // A 90° image already has a vertical major axis. Only the reading
-            // direction is ambiguous. Rotating the crop does not alter the page.
-            if (request.Orientation < 0 && (line is null || line.Confidence < .87 ||
-                Math.Abs(box.Direction.Y) > Math.Abs(box.Direction.X)))
-            {
-                token.ThrowIfCancellationRequested();
-                var reverse = Recognize(image, Reverse(box), run);
-                if (reverse is not null && (line is null || Score(reverse) > Score(line) + .025))
-                    line = reverse;
-            }
-            if (line is not null && line.Confidence >= .48 && line.Atoms.Any(a => !a.IsSpace))
-                lines.Add(line);
-        }
+        var lines=ReadCandidates(image,candidates,request,run,progress,token);
         progress?.Report(new(candidates.Count, candidates.Count, "整理文字"));
         return new(PageTextIndex.Ordered(lines), candidates.Count);
     }
 
-    private static double Score(TextLine line) => line.Confidence * Math.Min(1, .60 + line.Atoms.Count * .1);
+    // Blank bands survive when a line is upside down. Confident spaces
+    // should never be enough to skip the opposite reading direction.
+    internal static (double Confidence, double Score) DirectionEvidence(TextLine? line)
+    {
+        if (line is null || line.Atoms.Count == 0) return (0, 0);
+        int count = 0;
+        double sum = 0;
+        foreach (var atom in line.Atoms)
+        {
+            if (atom.IsSpace) continue;
+            count++;
+            sum += atom.Confidence;
+        }
+        if (count == 0) return (0, 0);
+        double confidence = Math.Min(line.Confidence, sum / count);
+        return (confidence, confidence * Math.Min(1, .60 + count * .1));
+    }
+
     private static TextQuad Reverse(TextQuad q) => new(q.BottomRight, q.BottomLeft, q.TopRight, q.TopLeft);
 
     private static IEnumerable<Rect> Tiles(Rect region)
@@ -135,14 +144,7 @@ internal sealed partial class NeuralOcrEngine
         }
     }
 
-    private static bool IsSameBox(TextQuad a, TextQuad b)
-    {
-        var x = a.Bounds;
-        var y = b.Bounds;
-        var intersection = Rect.Intersect(x, y);
-        return !intersection.IsEmpty && intersection.Width * intersection.Height >
-            .70 * Math.Min(x.Width * x.Height, y.Width * y.Height);
-    }
+    private static bool IsSameBox(TextQuad a, TextQuad b) => a.SharedFraction(b) > .70;
 
     private static IDisposableReadOnlyCollection<OrtValue> Infer(InferenceSession session, RunOptions run,
         float[] input, int height, int width)

@@ -15,5 +15,13 @@ public sealed record HandwritingDocumentState(
     [System.Text.Json.Serialization.JsonIgnore]
     internal Task<byte[]>? EditedContent { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
+    internal Services.Documents.PdfHandwritingPersistenceService.Preparation? PendingWrite { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal Services.Documents.LocalVersionStore.Reservation? VersionWrite { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal Services.Documents.DocumentSaveProgress? Progress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal Services.Documents.PdfPagePlan? RestoredLayout { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     internal IReadOnlyDictionary<string,System.Windows.Media.Imaging.BitmapSource>? PictureAssets { get; init; }
 }

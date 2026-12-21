@@ -48,6 +48,7 @@ public sealed partial class EditorViewModel
             else
             {
                 RecordDraftStep(before);
+                PrepareWhenIdle();
                 return;
             }
         }
@@ -81,6 +82,7 @@ public sealed partial class EditorViewModel
             _editorRedoStack.Clear();
         }
         _editorUndoStack.Push(new(snapshot, snapshot, Draft: new(before, after, now)));
+        if (_viewing == null) _manualPoint = null;
         _draftStepCount++;
         if (_draftStepCount > DraftDepth) CompactDraftHistory();
         RaiseHistoryStateChanged();
@@ -108,11 +110,14 @@ public sealed partial class EditorViewModel
 
     private void RestoreDraft(DraftFrame frame)
     {
+        if (frame.Target is { } target) ShowHistoryPage(target.Page);
         _editAction++;
         _inspection?.Cancel();
         _placeText = null;
         var rewrite = _boxDraft is { } old && frame.Box is { } next &&
-            (old.Text != next.Text || old.Style != next.Style || !old.Formatting.SequenceEqual(next.Formatting));
+            (old.Text != next.Text || old.Style != next.Style || old.LineSpacing != next.LineSpacing || old.FirstBaseline != next.FirstBaseline ||
+             old.TrackingEm != next.TrackingEm || old.Paragraph != next.Paragraph || old.SplitAt != next.SplitAt ||
+             !old.Formatting.SequenceEqual(next.Formatting));
         if (frame.Target == null) ClearDraftNote();
         _editTarget = frame.Target;
         _boxDraft = frame.Box;

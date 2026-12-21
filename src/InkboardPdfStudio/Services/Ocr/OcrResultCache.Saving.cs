@@ -41,19 +41,19 @@ internal sealed partial class OcrResultCache
 
         // Only the verified original-file transaction can advance the revision.
         // A redirected copy, failed save or explicit Clear never opts a file in.
-        internal void Commit(string target)
+        internal void Commit(string target, VersionJournal? versions = null)
         {
             var accepted = revision.Snapshot;
             if (!Matches(target) || ReferenceEquals(accepted, _before) || Volatile.Read(ref cache._cleared) != cleared)
                 return;
-            Stored = StoreAcceptedAsync(accepted);
+            Stored = StoreAcceptedAsync(accepted, versions);
         }
 
-        private async Task<bool> StoreAcceptedAsync(Lazy<byte[]> accepted)
+        private async Task<bool> StoreAcceptedAsync(Lazy<byte[]> accepted, VersionJournal? versions)
         {
             try
             {
-                await cache.StoreAsync(accepted, snapshot, enable: false).ConfigureAwait(false);
+                await cache.StoreAsync(accepted, snapshot, enable:false, versions, _before).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex)

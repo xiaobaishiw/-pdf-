@@ -115,6 +115,8 @@ public static partial class StudioInteractionTests
         }
 
         var folder = Path.GetDirectoryName(vm.DocumentPath)!;
+        await ExerciseReadingAnnotations(layout, vm, Path.Combine(folder, "reading.pdf"));
+        await ExerciseWritingCrops(Path.Combine(folder, "cropped.pdf"));
         var path = Path.Combine(folder, "test.inkboard");
         new WhiteboardDocumentService().Create(path);
         var board = new EditorViewModel(new PdfDocumentService(), new PdfFileDialogService(), new PdfThumbnailService(),

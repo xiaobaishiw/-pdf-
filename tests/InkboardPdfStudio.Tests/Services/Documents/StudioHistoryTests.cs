@@ -97,6 +97,12 @@ public static class StudioHistoryTests
             wide.Width += 110;
             vm.SetDraftPosition(wide);
             vm.UpdateDraft("New title", start.Style with { Bold = true, Italic = true, Size = 30 });
+            var drafts = vm.ReadHistory()!;
+            TestAssert.True(drafts.Steps.Count == 5 && drafts.Position == 4 && drafts.Steps[0].Saved &&
+                drafts.Steps.Skip(1).Select(s => s.Action).SequenceEqual(["修改文字", "移动文本框", "调整文本框大小", "调整文字样式"]));
+            TestAssert.True(vm.GoToHistory(drafts, 1) && vm.DraftBounds == at && vm.BoxDraft!.Text == "New title");
+            TestAssert.True(!vm.GoToHistory(drafts, 2), "A stale popup navigated the history");
+            TestAssert.True(vm.GoToHistory(vm.ReadHistory()!, 4) && vm.DraftBounds == wide && vm.BoxDraft!.Style.Bold);
             TestAssert.True(vm.CanUndo && vm.Undo() && vm.BoxDraft!.Style == start.Style && vm.DraftBounds == wide);
             TestAssert.True(vm.Undo() && vm.DraftBounds == moved);
             TestAssert.True(vm.Undo() && vm.DraftBounds == at && vm.BoxDraft!.Text == "New title");
@@ -114,6 +120,14 @@ public static class StudioHistoryTests
             var to = picture.Bounds;
             to.Offset(60, 10);
             vm.SetDraftPosition(to);
+            TestAssert.True(vm.GoToHistory(vm.ReadHistory()!, 0));
+            Wait();
+            TestAssert.True(vm.Studio.Boxes.Count == 0 && !vm.HasEditTarget && !vm.HasUnsavedChanges);
+            var future = vm.ReadHistory()!;
+            TestAssert.True(future.Steps.Skip(1).All(s => s.Future) && future.Position == 0);
+            TestAssert.True(vm.GoToHistory(future, 2));
+            Wait();
+            TestAssert.True(vm.HasDraftChanges && vm.DraftBounds == to && vm.Studio.Boxes.Single().Text == "New text");
             TestAssert.True(vm.Undo() && vm.DraftBounds == picture.Bounds && !vm.HasDraftChanges && vm.CanRedo);
             TestAssert.True(vm.Undo());
             Wait();
@@ -146,6 +160,14 @@ public static class StudioHistoryTests
             TestAssert.True(!vm.CanRedo && vm.CanUndo);
             TestAssert.True(original.SequenceEqual(File.ReadAllBytes(path)), "Preview wrote to the original PDF");
             vm.SaveDocument();
+            var savedHistory = vm.ReadHistory()!;
+            TestAssert.True(savedHistory.Position == 2 && savedHistory.Steps.Single(s => s.Saved).Current);
+            TestAssert.True(vm.GoToHistory(savedHistory, 0) && vm.HasUnsavedChanges);
+            Wait();
+            TestAssert.True(vm.EditBlocks.Single(b => b.Kind == PdfBlockKind.Picture).Bounds == picture.Bounds);
+            TestAssert.True(vm.GoToHistory(vm.ReadHistory()!, 2));
+            Wait();
+            TestAssert.True(vm.EditBlocks.Single(b => b.Kind == PdfBlockKind.Picture).Bounds == to);
             TestAssert.True(!vm.HasUnsavedChanges && vm.Undo() && vm.HasUnsavedChanges);
             Wait();
             TestAssert.True(vm.Redo() && !vm.HasUnsavedChanges, "Returning to the saved PDF should clear the dirty flag");
@@ -157,7 +179,9 @@ public static class StudioHistoryTests
             Wait();
             TestAssert.True(vm.Studio.Boxes.Count == 0 && !vm.CanUndo && vm.HasUnsavedChanges);
             vm.SaveDocument();
+            var previousDocument = vm.ReadHistory()!;
             vm.OpenDocument(path);
+            TestAssert.True(!vm.GoToHistory(previousDocument, 1) && vm.ReadHistory()!.Steps.Count == 1);
             vm.SelectPage(2);
             var restored = vm.ReadTextPageAsync(2).GetAwaiter().GetResult()!;
             TestAssert.True(restored.Lines.Single().Text == "Original title" && !vm.CanUndo && !vm.CanRedo);
@@ -351,6 +375,13 @@ public static class StudioHistoryTests
             movedMark.Width < moved.Width * .6, $"Word highlight drifted: {originalMark} -> {movedMark}");
         vm.SaveDocument();
         StudioInlineTests.CopySample(path, "title-jpeg-after");
+        var edits = vm.ReadHistory()!;
+        TestAssert.True(edits.Steps.Count == 4 && edits.Steps[1].Action == "校对 OCR 文字" &&
+            edits.Steps[2].Action == "添加高亮" && edits.Steps[3].Action == "替换扫描文字");
+        TestAssert.True(vm.GoToHistory(edits, 0) && Index().Lines.Any(l => l.Text == title.Text) &&
+            vm.Studio.Boxes.Count == 0 && vm.Studio.Marks.Count == 0);
+        TestAssert.True(vm.GoToHistory(vm.ReadHistory()!, 3) && Index().Lines.Count(l => l.Text == corrected.Text) == 1 &&
+            vm.Studio.Marks.Single().Quads(page.Space).Single().Bounds == movedMark && !vm.HasUnsavedChanges);
         TestAssert.True(vm.Undo() && Index().Lines.Any(l => l.HasOcr && l.Text == corrected.Text) && vm.Studio.Boxes.Count == 0);
         TestAssert.True(vm.Studio.Marks.Single().Quads(page.Space).Single().Bounds == originalMark);
         TestAssert.True(vm.Undo() && vm.Studio.Marks.Count == 0);

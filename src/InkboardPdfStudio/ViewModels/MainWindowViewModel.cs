@@ -3,11 +3,14 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Models;
 using InkboardPdfStudio.Services.Documents;
 
 namespace InkboardPdfStudio.ViewModels;
+
+public enum SaveFeedbackState { None, Saving, Saved, NewChanges }
 
 public sealed class MainWindowViewModel : ObservableObject
 {
@@ -19,6 +22,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IPdfDocumentCreationService _pdfDocumentCreationService;
     private object _currentViewModel;
     private DocumentTabViewModel? _activeTab;
+    private EditorViewModel? _savingEditor;
+    private SaveFeedbackState _saveFeedback;
     private bool _commandStatesDirty;
     private bool _isRestoringSession;
     private bool _isDocumentOperationRunning;
@@ -130,6 +135,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
             if (_activeTab is not null)
             {
+                _activeTab.Editor.ShareThicknessPresets(DocumentTabs.Select(tab => tab.Editor));
                 _activeTab.PropertyChanged -= ActiveTabOnPropertyChanged;
                 _activeTab.IsActive = false;
             }
@@ -147,6 +153,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 RefreshCommandStates();
             }
         }
+    }
+
+    public SaveFeedbackState SaveFeedback
+    {
+        get => _saveFeedback;
+        private set => SetProperty(ref _saveFeedback, value);
     }
 
     public bool HasOpenTabs => DocumentTabs.Count > 0;
@@ -196,6 +208,8 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             if (SetProperty(ref _currentViewModel, value))
             {
+                // Never carry a completion notice over to a different tab or the library.
+                SaveFeedback = ReferenceEquals(value, _savingEditor) ? SaveFeedbackState.Saving : SaveFeedbackState.None;
                 RaisePropertyChanged(nameof(WindowTitle));
             }
         }
@@ -227,6 +241,10 @@ public sealed class MainWindowViewModel : ObservableObject
 
         if (sender == ActiveTab)
         {
+            if (e.PropertyName == nameof(DocumentTabViewModel.HasUnsavedChanges) && SaveFeedback == SaveFeedbackState.Saved)
+            {
+                SaveFeedback = SaveFeedbackState.None;
+            }
             RefreshCommandStates();
         }
     }
@@ -261,7 +279,7 @@ public sealed class MainWindowViewModel : ObservableObject
         RaisePropertyChanged(nameof(ThemeToggleToolTip));
     }
 
-    private async Task SaveActiveDocumentAsync()
+    internal async Task SaveActiveDocumentAsync()
     {
         var tab = ActiveTab;
         if (tab?.Editor.HasDocument != true)
@@ -269,9 +287,34 @@ public sealed class MainWindowViewModel : ObservableObject
             return;
         }
 
-        await tab.Editor.SaveDocumentAsync().ConfigureAwait(true);
-        RefreshCommandStates();
-        RaisePropertyChanged(nameof(WindowTitle));
+        var target = tab.Editor.SaveTarget;
+        _savingEditor = tab.Editor;
+        var outcome = SaveFeedbackState.None;
+        try
+        {
+            if (ReferenceEquals(CurrentViewModel, tab.Editor))
+            {
+                SaveFeedback = SaveFeedbackState.Saving;
+                // Give WPF a render pass before capturing edits, without holding the save gate.
+                if (SynchronizationContext.Current is DispatcherSynchronizationContext)
+                {
+                    await Dispatcher.Yield(DispatcherPriority.Loaded);
+                }
+            }
+
+            if (DocumentTabs.Contains(tab) && tab.Editor.SaveTarget == target &&
+                await tab.Editor.SaveDocumentAsync().ConfigureAwait(true))
+            {
+                outcome = tab.HasUnsavedChanges ? SaveFeedbackState.NewChanges : SaveFeedbackState.Saved;
+            }
+        }
+        finally
+        {
+            _savingEditor = null;
+            SaveFeedback = ReferenceEquals(CurrentViewModel, tab.Editor) ? outcome : SaveFeedbackState.None;
+            RefreshCommandStates();
+            RaisePropertyChanged(nameof(WindowTitle));
+        }
     }
 
     private static void HandleSaveFailure(Exception exception)

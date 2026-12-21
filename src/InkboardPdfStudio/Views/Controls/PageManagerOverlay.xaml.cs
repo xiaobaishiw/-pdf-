@@ -155,6 +155,15 @@ public partial class PageManagerOverlay : UserControl
         ClearInsertionIndicator();
     }
 
+    // insertionIndex is the gap in the original list. Removing the source
+    // closes one gap when dragging toward the end of the document.
+    internal static int DropPage(int sourcePage, int insertionIndex, int count)
+    {
+        if (sourcePage < 1 || sourcePage > count || insertionIndex < 0 || insertionIndex > count)
+            return 0;
+        return insertionIndex >= sourcePage ? insertionIndex : insertionIndex + 1;
+    }
+
     private async void ThumbnailGrid_PreviewDrop(object sender, DragEventArgs e)
     {
         ClearInsertionIndicator();
@@ -178,15 +187,13 @@ public partial class PageManagerOverlay : UserControl
             ? GetInsertionIndex(container, mousePos)
             : editor.PageManagerItems.Count;
 
-        var sourceIndex = sourceItem.PageNumber - 1;
-        if (sourceIndex == insertionIndex || sourceIndex + 1 == insertionIndex)
+        var targetPage = DropPage(sourceItem.PageNumber,insertionIndex,editor.PageManagerItems.Count);
+        if (targetPage == 0 || targetPage == sourceItem.PageNumber ||
+            !editor.PageManagerItems.Contains(sourceItem))
         {
             e.Handled = true;
             return;
         }
-
-        var pageCount = editor.PageManagerItems.Count;
-        var targetPage = Math.Min(insertionIndex + 1, pageCount);
 
         try
         {
@@ -194,7 +201,7 @@ public partial class PageManagerOverlay : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Move page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"移动页面失败。{ex.Message}", "页面管理", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         e.Handled = true;
@@ -206,7 +213,8 @@ public partial class PageManagerOverlay : UserControl
             menuItem.Parent is ContextMenu contextMenu &&
             contextMenu.PlacementTarget is Border border)
         {
-            return border.DataContext as PageManagerItemViewModel;
+            if (border.DataContext is PageManagerItemViewModel item && Editor?.PageManagerItems.Contains(item) == true)
+                return item;
         }
 
         return null;
@@ -270,7 +278,7 @@ public partial class PageManagerOverlay : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Paste page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"粘贴页面失败。{ex.Message}", "页面管理", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
@@ -293,7 +301,7 @@ public partial class PageManagerOverlay : UserControl
 
         if (editor.TotalPages <= 1)
         {
-            MessageBox.Show("The document must keep at least one page.", "Page manager", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("文档至少要保留一页。", "页面管理", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -303,7 +311,7 @@ public partial class PageManagerOverlay : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Delete page failed: {ex.Message}", "Page manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"删除页面失败。{ex.Message}", "页面管理", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

@@ -1,5 +1,6 @@
 using System.IO;
 using InkboardPdfStudio.Editor.Core;
+using InkboardPdfStudio.Editor.Ink;
 using InkboardPdfStudio.Infrastructure;
 using InkboardPdfStudio.Services.Ocr;
 
@@ -8,6 +9,7 @@ namespace InkboardPdfStudio.ViewModels;
 public sealed partial class EditorViewModel
 {
     private OcrResultCache? _ocrCache;
+    private CancellationTokenSource? _aligningLabels;
     private string? _ocrCachePath;
     private long _cacheGeneration;
     private bool _rememberOcr;
@@ -32,12 +34,15 @@ public sealed partial class EditorViewModel
     public string OcrCacheHint => _ocrCache == null ? "当前文件不支持本机记录。加密或带签名的文件只在内存中识别。" :
         !_restoreOcr.IsCompleted ? "正在检查本机记录" :
         !CanRememberOcr ? "请先保存当前修改，再开启本机记录。" :
-        RememberOcrResults ? "取消勾选会删除这份文件的本机记录，当前打开的结果仍可使用。" :
-        "仅为当前文件开启。识别和校对结果由当前 Windows 用户加密保存，写入 30 天后失效。";
+        RememberOcrResults ? "取消勾选会删除此文件、保存点和暂存的识别记录。当前打开的结果仍可使用。" :
+        "仅此文件。识别和校对结果由当前 Windows 用户加密保存，30 天后失效。开启本机版本时，保存点和暂存也会保留对应结果。";
 
     private void ResetOcrCache()
     {
         ++_cacheGeneration;
+        _aligningLabels?.Cancel();
+        _aligningLabels?.Dispose();
+        _aligningLabels = null;
         _ocrCache = null;
         _openingOcr = null;
         _ocrCachePath = null;
@@ -71,13 +76,15 @@ public sealed partial class EditorViewModel
                     Notice("本机记录与当前文件不匹配或已损坏。请重新识别并开启本机记录。", 6500);
                 return;
             }
-            if (OcrOrientation == orientation) OcrOrientation = result.Orientation;
+            if (_currentDocument is not { } document) return;
+            _aligningLabels = new();
+            var ready = await AlignCachedLabelsAsync(document, result, _aligningLabels.Token);
+            if (generation != _cacheGeneration || _ocrCache != cache) return;
+            // Keep _openingOcr available to Ctrl+S until *all* pages are ready.
+            // A save during alignment must never replace the cache with a prefix.
+            if (OcrOrientation == orientation) OcrOrientation = ready.Orientation;
+            AddCachedPages(ready);
             RememberOcrResults = true;
-            foreach (var (number, page) in result.Pages)
-            {
-                if (!MatchesInput(page, GetOcrImages(number), page.Orientation)) continue;
-                if (_recognizedPages.TryAdd(number, page)) _mergedText.Remove(number);
-            }
             if (_recognizedPages.Count != 0)
             {
                 NotifyTextSurface();
@@ -99,6 +106,33 @@ public sealed partial class EditorViewModel
         }
     }
 
+    private static async Task<OcrCacheSnapshot> AlignCachedLabelsAsync(Models.PdfDocumentInfo document,
+        OcrCacheSnapshot result, CancellationToken token)
+    {
+        Dictionary<int,RecognizedPage>? adjusted = null;
+        foreach (var (number, page) in result.Pages)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var aligned = await OcrLabelGaps.FromCacheAsync(document, number, page, token).ConfigureAwait(false);
+                if (ReferenceEquals(aligned, page)) continue;
+                adjusted ??= new(result.Pages);
+                adjusted[number] = aligned;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { DebugLog.Write($"OCR label alignment skipped ({ex.GetType().Name})."); }
+        }
+        return adjusted == null ? result : result with { Pages=adjusted };
+    }
+
+    private void AddCachedPages(OcrCacheSnapshot snapshot)
+    {
+        foreach (var (number, page) in snapshot.Pages)
+            if (MatchesInput(page, GetOcrImages(number), page.Orientation) && _recognizedPages.TryAdd(number, page))
+                InvalidateTextIndex(number);
+    }
+
     public Task<bool> SetRememberOcrAsync(bool enabled)
     {
         if (_ocrCache is null || enabled && (!CanRememberOcr || IsOcrBusy || IsPdfEditing))
@@ -112,12 +146,15 @@ public sealed partial class EditorViewModel
         return SaveOcrSnapshot(enable: true);
     }
 
-    private OcrCacheSnapshot CaptureOcrSnapshot()
+    private OcrCacheSnapshot CaptureOcrSnapshot(PdfStudioState? pending = null)
     {
         // Freeze the dictionary on the UI thread. Later corrections replace whole
         // page records and cannot change the snapshot captured for a pending save.
         var pages = _recognizedPages.Where(kv => MatchesInput(kv.Value, GetOcrImages(kv.Key), kv.Value.Orientation))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (pending != null && (!ReferenceEquals(_studio.ImagePlacements, pending.ImagePlacements) ||
+            !ReferenceEquals(_studio.ScanChanges, pending.ScanChanges)))
+            UpdateRecognitionGeometry(_studio, pending, pages, new(_editedScanLines), new(_pictureText));
         return new(OcrOrientation, pages);
     }
 

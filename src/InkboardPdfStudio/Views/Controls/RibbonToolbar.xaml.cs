@@ -24,6 +24,8 @@ public partial class RibbonToolbar : UserControl
         set => SetValue(ShowChromeActionsProperty, value);
     }
 
+    private void ShowEditHistory(object sender, RoutedEventArgs e) => EditHistoryPanel.Show(sender);
+
     private void ToggleEditing(object sender, RoutedEventArgs e) => (DataContext as EditorViewModel)?.TogglePdfEditing();
     private void AddText(object sender, RoutedEventArgs e) => (DataContext as EditorViewModel)?.BeginAddText();
     private void ApplyUnderline(object sender, RoutedEventArgs e) =>

@@ -29,6 +29,11 @@ public static partial class StudioTextTests
         var row = index.Lines[0];
         editor.SelectTextAsync(1, row.Atoms[0].Quad.Center, row.Atoms[3].Quad.Center, index.Space.Size).GetAwaiter().GetResult();
         TestAssert.True(editor.ActiveTextRange?.OnInsertedImage == true);
+        var partial = editor.ActiveTextRange!;
+        TestAssert.True(editor.ExcludeOcrSelection(partial));
+        TestAssert.True(!Read().Lines.SelectMany(l => l.Atoms).Any(partial.Atoms.Contains));
+        TestAssert.True(editor.Undo() && Read().Lines.Any(l => l.Text == row.Text));
+        editor.SelectTextAsync(1, row.Atoms[0].Quad.Center, row.Atoms[3].Quad.Center, index.Space.Size).GetAwaiter().GetResult();
         editor.ApplyTextMark(PdfTextMarkKind.Highlight, Colors.Lime);
         var first = editor.Studio.Marks.Single();
         TestAssert.Equal(item.ImageId, first.PictureId);

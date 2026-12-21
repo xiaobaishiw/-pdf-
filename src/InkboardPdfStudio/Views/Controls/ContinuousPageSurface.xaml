@@ -8,13 +8,13 @@
         <Style x:Key="ContinuousShapeAnnotationCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{Binding FillBrush}" />
             <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
-            <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
+            <Setter Property="BorderThickness" Value="{Binding DisplayBorder}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter Property="Background" Value="{Binding FillBrush}" />
                     <Setter Property="BorderBrush" Value="{Binding StrokeBrush}" />
-                    <Setter Property="BorderThickness" Value="{Binding StrokeThickness}" />
+                    <Setter Property="BorderThickness" Value="{Binding DisplayBorder}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -113,6 +113,7 @@
 
             <controls:PdfMarkSurface Editor="{Binding EditorViewModel, ElementName=Root}" Page="{Binding PageNumber}" Panel.ZIndex="9" />
             <controls:PdfMarkSurface Editor="{Binding EditorViewModel, ElementName=Root}" Page="{Binding PageNumber}" PicturesOnly="True" Panel.ZIndex="17"/>
+            <controls:RecallSurface Editor="{Binding EditorViewModel, ElementName=Root}" Page="{Binding PageNumber}" Panel.ZIndex="22"/>
             <controls:HandwritingLayer x:Name="ContinuousHandwritingSurface"
                                        SelectedTool="{Binding EditorViewModel.SelectedTool, ElementName=Root}"
                                        IsRecognitionModeEnabled="{Binding EditorViewModel.IsRecognitionModeEnabled, ElementName=Root}"

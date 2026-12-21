@@ -24,6 +24,8 @@
             <Button DockPanel.Dock="Right" Click="Previous" ToolTip="上一个 (Shift+Enter)" AutomationProperties.Name="上一个匹配项">
                 <Path Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.6" Data="M0,5 L5,0 10,5"/>
             </Button>
+            <Button DockPanel.Dock="Right" Click="ShowAll" Content="全部结果" ToolTip="在左侧列出所有匹配项 (Ctrl+Shift+F)"
+                    FontSize="12" Foreground="{DynamicResource AppLinkBrush}" AutomationProperties.Name="全部结果"/>
             <TextBlock x:Name="Result" DockPanel.Dock="Right" Margin="10,0,4,0" VerticalAlignment="Center"
                        FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" AutomationProperties.LiveSetting="Polite"/>
             <Grid MinWidth="145">

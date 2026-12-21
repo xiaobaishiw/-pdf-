@@ -351,7 +351,7 @@ public static class HoldToShapeIntegrationTests
         // 单一原生 InkCanvas 是“不让成形污染输入模式”的结构保证。
         TestAssert.Equal(
             1,
-            document.Descendants(ns + "InkCanvas").Count(),
+            document.Descendants().Count(element => element.Name.LocalName is "InkCanvas" or "PenInkCanvas"),
             "There must stay exactly one native InkCanvas; the hold-to-shape preview is a separate non-ink layer.");
 
         var preview = document.Descendants(ns + "Polyline")

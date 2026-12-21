@@ -14,7 +14,7 @@ namespace InkboardPdfStudio.Services.Text;
 /// <summary>Keep imported pictures movable in Inkboard and visible in standard viewers using stamp appearances.</summary>
 internal static class PdfPictureStore
 {
-    private const string Prefix = "Inkboard:Image:";
+    internal const string Prefix = "Inkboard:Image:";
     private static readonly PdfName Preview = new("InkboardImage");
 
     internal static IReadOnlyDictionary<string, BitmapSource> Read(PdfDocument pdf, HandwritingDocumentState state)

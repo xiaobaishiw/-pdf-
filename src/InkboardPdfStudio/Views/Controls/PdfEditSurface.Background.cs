@@ -32,8 +32,9 @@ public sealed partial class PdfEditSurface
         // While the PDF renderer prepares an exact backdrop, use the very
         // same pixel mask as the writer. Never cover a neighbouring rule
         // or a gap between two selected rows with a solid rectangle.
-        foreach (var map in target.ScanPatches.Select(p => p.Restore).OfType<Editor.Ink.ScanRestoration>().Distinct())
+        foreach (var patch in target.ScanPatches.DistinctBy(p => p.Restore))
         {
+            if (patch.Restore is not { } map) continue;
             var pixels = new byte[map.Mask.Length * 4];
             for (int i = 0; i < map.Mask.Length; i++)
             {
@@ -46,6 +47,11 @@ public sealed partial class PdfEditSurface
             }
             var image = BitmapSource.Create(map.Width, map.Height, 96, 96, PixelFormats.Pbgra32, null, pixels, map.Width*4);
             image.Freeze();
+            if (patch.ImageQuarterTurns != 0)
+            {
+                image = new TransformedBitmap(image, new RotateTransform(patch.ImageQuarterTurns * 90));
+                image.Freeze();
+            }
             _scanPreview.Add((map.Area, image));
         }
         using var job = new CancellationTokenSource();

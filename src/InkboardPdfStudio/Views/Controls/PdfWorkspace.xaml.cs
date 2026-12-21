@@ -163,6 +163,7 @@ public partial class PdfWorkspace : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ThemeManager.Shared.ThemeChanged -= OnAppThemeChanged;
+        ClearReviewCue();
         // 只停动画、保留控制器实例：控件重新进入可视树后实例若被置空，滚轮会静默失效。
         _smoothScroll?.Stop();
         _scrollRenderingCacheReleaseTimer?.Stop();
@@ -190,6 +191,7 @@ public partial class PdfWorkspace : UserControl
 
     private void CancelActivePointerEdit()
     {
+        CancelLink(PageStage);
         _pointerRequest++;
         if (_isMouseErasing)
         {
@@ -223,7 +225,7 @@ public partial class PdfWorkspace : UserControl
 
         _isDrawingShape = false;
         _isDrawingLasso = false;
-        _isSelectingText = false;
+        CancelSelectionPreview();
         _isPlacingComment = false;
         _isStylusPlacingComment = false;
         _activeCommentStylusDevice = null;
@@ -234,6 +236,7 @@ public partial class PdfWorkspace : UserControl
         CancelPageNavigation();
         CancelPendingZoom();
         AttachViewModel(e.NewValue as EditorViewModel);
+        ResetPlaces();
         QueueCurrentPageNavigation();
         UpdateInlineCommentSettingsPosition();
         _lassoMutationUndoActive = false;
@@ -258,6 +261,7 @@ public partial class PdfWorkspace : UserControl
         {
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             _viewModel.EditViewportChanging += CaptureEditViewport;
+            _viewModel.ReadingJumpStarting += BeforeReadingJump;
             _viewModel.PointerPositionProvider = _pointerPositionProvider;
             _viewModel.SelectedInkSnapshotProvider = _selectedInkSnapshotProvider;
             _viewModel.PasteInkProvider = _pasteInkProvider;
@@ -273,8 +277,29 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
+        if (e.PropertyName is nameof(EditorViewModel.CurrentPageNumber) or nameof(EditorViewModel.SelectedTool)
+            or nameof(EditorViewModel.IsChoosingOcrArea) or nameof(EditorViewModel.PageDisplayMode)
+            or nameof(EditorViewModel.IsPdfEditing) or nameof(EditorViewModel.PageScale)
+            or nameof(EditorViewModel.IsTemporaryEraserActive) or nameof(EditorViewModel.IsTemporarySelectionActive)
+            or nameof(EditorViewModel.IsTemporaryLassoActive) or nameof(EditorViewModel.DocumentPath))
+        {
+            CancelLink();
+            HideLinkHint();
+        }
+
         switch (e.PropertyName)
         {
+            case nameof(EditorViewModel.DocumentPath):
+            case nameof(EditorViewModel.TotalPages):
+                ResetPlaces();
+                break;
+            case nameof(EditorViewModel.IsPdfEditing):
+            case nameof(EditorViewModel.IsPageOperationInProgress):
+            case nameof(EditorViewModel.IsVersionBusy):
+            case nameof(EditorViewModel.IsCommentEditorOpen):
+                if (!CanTravel) ClearReviewCue();
+                RefreshReadingCommands();
+                break;
             case nameof(EditorViewModel.CurrentPageImage):
                 // 仅位图内容更新：页面布局尺寸没变，不能重算适配比例。
                 // 缩放后异步重新渲染的位图会触发本分支；若此时重算 PageFitScale，
@@ -299,6 +324,7 @@ public partial class PdfWorkspace : UserControl
                     UpdateViewportFitScale();
                 break;
             case nameof(EditorViewModel.PageScale):
+                ClearReviewCue();
                 EndPanRenderingCache();
                 EndContinuousPanRenderingCache();
                 ClearSelectionVisual();
@@ -316,6 +342,9 @@ public partial class PdfWorkspace : UserControl
                 UpdateLassoSelectionHandlesVisual();
                 break;
             case nameof(EditorViewModel.CurrentPageNumber):
+                ClearReviewCue();
+                // Reopening or remapping the same path passes through page zero.
+                if (_viewModel?.CurrentPageNumber == 0) ResetPlaces();
                 ClearSelectionVisual();
                 ClearShapeDraftVisual();
                 ClearLassoDraftVisual();
@@ -335,6 +364,7 @@ public partial class PdfWorkspace : UserControl
             case nameof(EditorViewModel.ContinuousPages):
                 if (e.PropertyName == nameof(EditorViewModel.PageDisplayMode))
                 {
+                    ClearReviewCue();
                     if (HandwritingSurface.HasSelection) HandwritingSurface.ClearInkSelection();
                     if (_viewModel?.HasSelectedAnnotations == true) _viewModel.ClearAnnotationSelections();
                     ClearLassoSelectionHandlesVisual();
@@ -521,6 +551,7 @@ public partial class PdfWorkspace : UserControl
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.EditViewportChanging -= CaptureEditViewport;
+            _viewModel.ReadingJumpStarting -= BeforeReadingJump;
             _restoreEditViewport?.Abort();
             _restoreEditViewport = null;
             _editFocus = null;
@@ -1077,6 +1108,12 @@ public partial class PdfWorkspace : UserControl
         return HandwritingSurface;
     }
 
+    private void CancelSelectionPreview()
+    {
+        if (_isSelectingText && _viewModel is { } editor) editor.CancelTextPreview(editor.CurrentPageNumber);
+        _isSelectingText = false;
+    }
+
     private void ClearSelectionVisual()
     {
         if (!Dispatcher.CheckAccess())
@@ -1085,7 +1122,7 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        _isSelectingText = false;
+        CancelSelectionPreview();
         _selectionStart = default;
         ReleasePagePointerCapture();
     }
@@ -1283,7 +1320,7 @@ public partial class PdfWorkspace : UserControl
     private void CancelPagePointerInteractionForPinch(DependencyObject? source)
     {
         _isPlacingComment = false;
-        _isSelectingText = false;
+        CancelSelectionPreview();
         _isMovingImage = false;
         _isResizingImage = false;
         _isRotatingImage = false;
@@ -1599,7 +1636,7 @@ public partial class PdfWorkspace : UserControl
         PageStack?.UpdateViewport();
         // 缩放期间的偏移/尺寸变化不是用户滚动，绝不允许触发当前页重算——
         // 那会在缩放中途把当前页切走（视图跳到别的页）并清空当前页位图（白闪）。
-        if (_viewModel is null || _isSyncingContinuousCurrentPage ||
+        if (_viewModel is null || _isSyncingContinuousCurrentPage || _placeRequest != null ||
             _isScrollingContinuousIntoView || _isContinuousScrollSyncChangingPage)
         {
             return;
@@ -1611,6 +1648,9 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
+        HideLinkHint();
+        CancelLink();
+        if (ReviewCue.IsVisible) ClearReviewCue();
         // 滚轮平滑动画之外的滚动源（滚动条拖动、触控平移）没有动画开始事件，
         // 在这里补挂渲染缓存；动画进行中由 AnimationStateChanged 负责。
         EnsureScrollRenderingCachesForUserScroll();
@@ -1632,7 +1672,8 @@ public partial class PdfWorkspace : UserControl
             new Action(() =>
             {
                 _continuousSyncOperation = null;
-                if (_viewModel is null || _viewModel.PageDisplayMode != PageDisplayMode.Continuous || _isScrollingContinuousIntoView)
+                if (_viewModel is null || _viewModel.PageDisplayMode != PageDisplayMode.Continuous ||
+                    _placeRequest != null || _isContinuousScrollSyncChangingPage || _isScrollingContinuousIntoView)
                 {
                     return;
                 }
@@ -1866,6 +1907,8 @@ public partial class PdfWorkspace : UserControl
     private async Task HandlePageStagePointerDownAsync(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
         if (_viewModel?.IsPdfEditing==true) return;
+        CancelLink(PageStage);
+        HideLinkHint();
         var request = ++_pointerRequest;
         if (_viewModel is null)
         {
@@ -1911,6 +1954,12 @@ public partial class PdfWorkspace : UserControl
         // Image annotation interaction — works regardless of selected tool
         var clampPos = ClampPoint(position);
         var imageHandle = FindImageHandleHit(e.OriginalSource as DependencyObject);
+        if (string.IsNullOrEmpty(imageHandle) &&
+            ScanSelectionDrag.TryBegin(PageStage, PageImage.Source, _viewModel, _viewModel.CurrentPageNumber, clampPos, e))
+        {
+            FocusWorkspaceForKeyboard();
+            return;
+        }
         if (_viewModel.ShowTextBar) _viewModel.ClearTextRange();
         if (!_viewModel.IsChoosingOcrArea && _viewModel.InputTool == EditorToolKind.Select &&
             !_viewModel.CurrentPageHasSelectableText &&
@@ -1927,6 +1976,8 @@ public partial class PdfWorkspace : UserControl
             FocusWorkspaceForKeyboard();
             _viewModel.ClearAnnotationSelections();
             GetActiveHandwritingLayer()?.ClearInkSelection();
+            if (!_viewModel.IsChoosingOcrArea && touchDevice == null)
+                PressLink(PageStage, _viewModel.CurrentPageNumber, clampPos, e);
             _isSelectingText = true;
             _selectionStart = clampPos;
             BeginPagePointerCapture(touchDevice);
@@ -2062,6 +2113,19 @@ public partial class PdfWorkspace : UserControl
 
         if (_viewModel.InputTool != EditorToolKind.Select)
         {
+            return;
+        }
+
+        if (touchDevice is null && PressLink(PageStage, _viewModel.CurrentPageNumber, clampPos, e) == true)
+        {
+            if (_viewModel.CurrentPageHasSelectableText)
+            {
+                _isSelectingText = true;
+                _selectionStart = clampPos;
+                BeginPagePointerCapture(null);
+            }
+            else BeginMousePan();
+            e.Handled = true;
             return;
         }
 
@@ -2227,17 +2291,12 @@ public partial class PdfWorkspace : UserControl
             return;
         }
 
-        if (!_viewModel.CurrentPageHasSelectableText)
-        {
-            PageStage.Cursor = Cursors.Hand;
-            return;
-        }
-
         _ = UpdateSelectableTextCursorAsync(e.GetPosition(PageStage));
     }
 
     private void PageStage_MouseLeave(object sender, MouseEventArgs e)
     {
+        HideLinkHint();
         ResetSelectableTextCursor();
         CommentHoverPreview.Visibility = Visibility.Collapsed;
     }
@@ -2560,6 +2619,11 @@ public partial class PdfWorkspace : UserControl
 
     private void HandlePageStagePointerMove(Point position, TouchDevice? touchDevice, InputEventArgs e)
     {
+        if (touchDevice is null && HoldingLink(PageStage, position) == true)
+        {
+            e.Handled = true;
+            return;
+        }
         if (_viewModel?.IsPdfEditing==true) return;
         if (_isMouseErasing)
         {
@@ -2704,7 +2768,9 @@ public partial class PdfWorkspace : UserControl
 
         if (_isMousePanning && touchDevice is null && PageStage.IsMouseCaptured)
         {
+            var target = ReleaseLink(PageStage, position);
             EndMousePan();
+            if (target != null) FollowLink(target);
             e.Handled = true;
             return;
         }
@@ -2832,7 +2898,14 @@ public partial class PdfWorkspace : UserControl
         }
 
         _isSelectingText = false;
+        var link = touchDevice == null ? ReleaseLink(PageStage, position) : null;
         ReleasePagePointerCapture();
+        if (link != null)
+        {
+            FollowLink(link);
+            e.Handled = true;
+            return;
+        }
 
         var endPoint = ClampPoint(position);
         HideSelectionDraftVisual();
@@ -2893,9 +2966,27 @@ public partial class PdfWorkspace : UserControl
 
     private async Task UpdateSelectableTextCursorAsync(Point position)
     {
-        if (_viewModel is null || _viewModel.InputTool != EditorToolKind.Select || !_viewModel.CurrentPageHasSelectableText)
+        if (_viewModel is null || _viewModel.InputTool != EditorToolKind.Select)
         {
             ResetSelectableTextCursor();
+            return;
+        }
+
+        if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift &&
+            ScanSelectionDrag.Hit(_viewModel, _viewModel.CurrentPageNumber, position, PageStage.RenderSize))
+        {
+            CancelSelectableTextCursorProbe();
+            _lastTextCursorProbePoint = new Point(double.NaN, double.NaN);
+            HideLinkHint();
+            PageStage.Cursor = Cursors.SizeAll;
+            return;
+        }
+
+        if (ShowLinkHint(PageStage, _viewModel.CurrentPageNumber, position) == true || !_viewModel.CurrentPageHasSelectableText)
+        {
+            CancelSelectableTextCursorProbe();
+            _lastTextCursorProbePoint = new Point(double.NaN, double.NaN);
+            PageStage.Cursor = Cursors.Hand;
             return;
         }
 
@@ -3388,6 +3479,7 @@ public partial class PdfWorkspace : UserControl
             if (_viewModel is not null && int.TryParse(textBox.Text, out var page))
             {
                 page = Math.Clamp(page, 1, _viewModel.TotalPages);
+                if (page != _viewModel.CurrentPageNumber) BeforeReadingJump(this, EventArgs.Empty);
                 _viewModel.SelectPage(page);
             }
 

@@ -51,7 +51,7 @@ public sealed partial class EditorViewModel
         NotifyTextSurface();
     }
 
-    private void CommitStudio(PdfStudioState next)
+    private void CommitStudio(PdfStudioState next, string? action = null)
     {
         if (!HasDocument || !IsPdfDocument || next == _studio) return;
         var previous = _studio;
@@ -62,7 +62,7 @@ public sealed partial class EditorViewModel
             MarkDocumentDirty();
             if (!previous.SamePageContent(_studio)) StudioBoxesChanged(previous);
         }
-        finally { EndHistoryTransaction(); }
+        finally { FinishHistoryTransaction(true, action); }
         MarkStateChanged();
         NotifyTextSurface();
     }
@@ -145,7 +145,7 @@ public sealed partial class EditorViewModel
     private void PicturesChanged(int page, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
     {
         if (!IsPdfDocument) return;
-        _mergedText.Remove(page);
+        InvalidateTextIndex(page);
         if (args.NewItems != null)
             foreach (var image in args.NewItems.OfType<ImageAnnotationViewModel>()) TrackImageAnnotation(image);
         if (args.OldItems != null)

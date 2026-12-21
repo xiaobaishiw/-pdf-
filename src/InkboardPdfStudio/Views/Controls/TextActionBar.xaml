@@ -63,7 +63,7 @@
                 <Button Content="{Binding SelectionEditLabel}" Click="Edit" ToolTip="{Binding SelectionEditHint}"
                         AutomationProperties.Name="编辑文字" Foreground="{DynamicResource AppLinkBrush}" FontWeight="SemiBold"
                         Visibility="{Binding HasTextRange,Converter={StaticResource VisibleWhen}}"/>
-                <Button Content="转为文本框" Click="ConvertInPlace" ToolTip="在原位转换所选文字行。可直接修改或拖动，点“应用”后替换原图中的文字。"
+                <Button Content="转为文本框" Click="ConvertInPlace" ToolTip="可直接拖动选中的字词或完整段落。按住 Shift 沿水平或竖直方向移动，点“应用”确认，按 Esc 取消。"
                         Visibility="{Binding CanCopySelectionToBox,Converter={StaticResource VisibleWhen}}"/>
                 <Button Content="删除" Foreground="{DynamicResource AppDangerBrush}" Click="Remove" ToolTip="删除标记 (Delete)"
                         Visibility="{Binding HasActiveMark,Converter={StaticResource VisibleWhen}}"/>

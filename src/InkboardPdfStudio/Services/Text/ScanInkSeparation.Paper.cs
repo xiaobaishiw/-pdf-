@@ -78,7 +78,7 @@ internal static partial class ScanInkSeparation
             if (pass == 2)
             {
                 var variation = Math.Max(Difference(tl, br), Difference(tr, bl));
-                if (variation > 84) throw Reject("文字所在区域的底色变化过大");
+                if (variation > 84) throw Boundary("文字所在区域的底色变化过大");
                 if (variation < 4) return map with { TL = initial, TR = initial, BL = initial, BR = initial };
             }
             map = map with { TL = tl, TR = tr, BL = bl, BR = br };

@@ -263,11 +263,12 @@ public static class HandwritingLayerTemplateTests
         var ns = document.Root?.Name.Namespace ?? XNamespace.None;
 
         TestAssert.True(
-            document.Descendants(ns + "InkCanvas").Any(),
+            typeof(System.Windows.Controls.InkCanvas).IsAssignableFrom(typeof(InkboardPdfStudio.Views.Controls.PenInkCanvas)) &&
+            document.Descendants().Any(element => element.Name.LocalName == "PenInkCanvas"),
             "The handwriting layer should expose a real InkCanvas for pen tablet input.");
 
         TestAssert.True(
-            document.Descendants(ns + "InkCanvas").Any(canvas =>
+            document.Descendants().Any(canvas => canvas.Name.LocalName == "PenInkCanvas" &&
                 (string?)canvas.Attribute("Background") == "Transparent"),
             "The handwriting layer should stay transparent so the PDF page remains visible.");
     }
@@ -520,7 +521,7 @@ public static class HandwritingLayerTemplateTests
         var source = File.ReadAllText(LayerSourcePath());
 
         TestAssert.True(
-            document.Descendants(ns + "InkCanvas").Count() == 1,
+            document.Descendants().Count(element => element.Name.LocalName is "InkCanvas" or "PenInkCanvas") == 1,
             "The handwriting layer should expose exactly one ink canvas so nothing can ever be painted over the live stroke.");
 
         TestAssert.True(

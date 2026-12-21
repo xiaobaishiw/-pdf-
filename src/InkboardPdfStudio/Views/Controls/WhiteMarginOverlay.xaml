@@ -20,6 +20,8 @@
             <TextBlock Text="扩展页面画布，保留原内容、笔迹和批注的位置。"
                        Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" />
 
+            <TextBlock Text="{Binding PageWriteHint}" Margin="0,4,0,8" TextWrapping="Wrap"
+                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
             <Grid x:Name="ContentGrid" Margin="0,6,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

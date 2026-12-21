@@ -25,6 +25,8 @@ internal static class RibbonGlyph
             "icon-merge.png" => "M5,20 V17 Q5,15 7,14 L10,12 Q12,11 12,9 V3 M19,20 V17 Q19,15 17,14 L14,12 Q12,11 12,9 M7.5,7.5 L12,3 16.5,7.5",
             "icon-delete-page.png" => "M3,6 H21 M9,6 V3 H15 V6 M5.5,6 L6.5,19 Q6.7,21 8.5,21 H15.5 Q17.3,21 17.5,19 L18.5,6 M10,10 V17 M14,10 V17",
             "icon-save.png" => "M5,3 H16 L21,8 V19 Q21,21 19,21 H5 Q3,21 3,19 V5 Q3,3 5,3 Z M7,3 V9 H16 V3 M7,21 V14 H17 V21",
+            "study-notes" => "M5,21 V5 Q5,3 7,3 H17 Q19,3 19,5 V21 L12,16.5 Z M9,8 H15 M9,12 H13",
+            "document-contents" => "M3,5 H5 M9,5 H21 M3,12 H5 M9,12 H18 M3,19 H5 M9,19 H21",
             "page-manager" => "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z",
             "open" => "M3,16 V6 Q3,4 5,4 H10 L13,7 H18 Q20,7 20,9 M5,20 Q3,20 3,18 L6,11 H22 L19,19 Q18,20 17,20 Z",
             "page-add" => "M6,3 H14 L20,9 V19 Q20,21 18,21 H6 Q4,21 4,19 V5 Q4,3 6,3 Z M14,3 V9 H20 M12,11 V17 M9,14 H15",
@@ -40,6 +42,7 @@ internal static class RibbonGlyph
             "limit-left" => "M3,4 V20 M21,12 H7 M12.5,6.5 L7,12 12.5,17.5",
             "limit-right" => "M21,4 V20 M3,12 H17 M11.5,6.5 L17,12 11.5,17.5",
             "protection" => "M7,10 V8 A5,5 0 0 1 17,8 V10 M6,10 H18 Q20,10 20,12 V19 Q20,21 18,21 H6 Q4,21 4,19 V12 Q4,10 6,10 Z M12,14 V17",
+            "history" => "M3,4 V10 H9 M3.2,10 A9,9 0 1 1 4.2,16.5 M12,7.5 V12 L15.5,14.2",
             "undo" => "M8,4 L3,9 8,14 M3,9 H14 Q21,9 21,16 V19",
             "redo" => "M16,4 L21,9 16,14 M21,9 H10 Q3,9 3,16 V19",
             _ => null

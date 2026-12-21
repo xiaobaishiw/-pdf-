@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>InkboardPdfStudio</RootNamespace>
     <AssemblyName>InkboardPdfStudio</AssemblyName>
-    <Version>0.4.2</Version>
+    <Version>0.9.6</Version>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
 

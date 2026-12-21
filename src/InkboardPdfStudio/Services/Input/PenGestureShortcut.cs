@@ -11,7 +11,17 @@ public readonly record struct PenGestureShortcut(Key Key, ModifierKeys Modifiers
     public static readonly PenGestureShortcut DoubleTapDefault = new(Key.F13, ModifierKeys.None);
     public static readonly PenGestureShortcut SqueezeDefault = new(Key.F14, ModifierKeys.None);
 
-    public bool IsValid => Key != Key.None && !IsModifierKey(Key);
+    public bool IsValid => Key is not (Key.None or Key.System or Key.ImeProcessed or Key.DeadCharProcessed)
+        && Enum.IsDefined(Key) && !IsModifierKey(Key)
+        && (Modifiers & ~(ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Windows)) == 0;
+
+    internal static Key MainKey(KeyEventArgs e) => e.Key switch
+    {
+        Key.System => e.SystemKey,
+        Key.ImeProcessed => e.ImeProcessedKey,
+        Key.DeadCharProcessed => e.DeadCharProcessedKey,
+        _ => e.Key
+    };
 
     public bool Matches(Key key, ModifierKeys modifiers)
         => IsValid && Key == key && Modifiers == modifiers;

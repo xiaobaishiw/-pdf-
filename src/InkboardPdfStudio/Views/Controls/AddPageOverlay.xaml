@@ -18,7 +18,9 @@
                         Command="{Binding ClosePopupCommand}" />
             </Grid>
             <TextBlock Text="选择模板后，新页面会插入当前页的后方。"
-                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,16" />
+                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding PageWriteHint}" Margin="0,4,0,8" TextWrapping="Wrap"
+                       FontSize="12" Foreground="{DynamicResource AppMutedTextBrush}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button x:Name="BtnCurrentPage" Click="BtnCurrentPage_Click" Style="{DynamicResource RibbonDialogButton}"
                         AutomationProperties.Name="当前页" ToolTip="复制当前页" Margin="0,0,10,0" Padding="8">

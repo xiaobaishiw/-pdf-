@@ -4,7 +4,7 @@ using System.Windows;
 namespace InkboardPdfStudio.Services.Text;
 
 /// <summary>One immutable source of truth for hit tests, selection paint and clipboard.</summary>
-public sealed class PageTextIndex
+public sealed partial class PageTextIndex
 {
     public PageCoordinates Space { get; }
     public IReadOnlyList<TextLine> Lines { get; }
@@ -26,7 +26,10 @@ public sealed class PageTextIndex
             return Math.Abs(d.X) >= Math.Abs(d.Y) ? (d.X > 0 ? 0 : 2) : (d.Y > 0 ? 1 : 3);
         }
         var dominant = input.GroupBy(Quarter).MaxBy(g => g.Sum(l => l.Atoms.Count))!;
-        if (dominant.Key == 0 || dominant.Count() * 2 < input.Count)
+        // Equally many upright and inverted rows are common on exercises
+        // with answers on the same page. A longer answer must not turn the
+        // order of *all* rows upside down after a handout drops a stray line.
+        if (dominant.Key == 0 || dominant.Count() * 2 <= input.Count)
             return ReadingOrder(input, 0).ToArray();
         Point Rotate(Point p) => dominant.Key switch
         {
@@ -92,8 +95,10 @@ public sealed class PageTextIndex
             {
                 var next = rows[end].Bounds;
                 var overlap = Math.Min(anchor.Bottom, next.Bottom) - Math.Max(anchor.Top, next.Top);
+                // OCR bounds include detector padding, whereas a converted word uses PDF advances.
+                var tolerance = rows[first].Atoms[0].IsImageText != rows[end].Atoms[0].IsImageText ? Math.Min(anchor.Height, next.Height) * .14 : 0;
                 if (overlap < Math.Min(anchor.Height, next.Height) * .63 ||
-                    Math.Min(anchor.Right, next.Right) - Math.Max(anchor.Left, next.Left) > 0) break;
+                    Math.Min(anchor.Right, next.Right) - Math.Max(anchor.Left, next.Left) > tolerance) break;
                 end++;
             }
             if (first + 1 == end) yield return rows[first];
@@ -125,6 +130,20 @@ public sealed class PageTextIndex
                 var q = line.Atoms[j].Quad;
                 var d = Distance(q.Bounds, p);
                 if (d >= best) continue;
+                // Bounding boxes of adjacent oblique glyphs can overlap
+                // even at their centres. Pick the actual quadrilateral.
+                if (Math.Abs(q.Direction.X) > .001 && Math.Abs(q.Direction.Y) > .001 && !q.Contains(p))
+                {
+                    double Edge(Point a, Point b)
+                    {
+                        var v = b - a;
+                        var t = Math.Clamp(Vector.Multiply(p - a, v) / Math.Max(.00001, v.LengthSquared), 0, 1);
+                        return (p - (a + t * v)).LengthSquared;
+                    }
+                    d = Math.Min(Math.Min(Edge(q.TopLeft, q.TopRight), Edge(q.BottomLeft, q.BottomRight)),
+                        Math.Min(Edge(q.TopLeft,q.BottomLeft), Edge(q.TopRight,q.BottomRight)));
+                    if (d >= best) continue;
+                }
                 best = d;
                 var pos = q.Projection(p);
                 closest = new(row, j + (pos > (end ? .18 : .82) ? 1 : 0));
@@ -152,16 +171,99 @@ public sealed class PageTextIndex
             a = Closest(end, false);
             b = Closest(start, true);
         }
-        return Between(page, a, b);
+        return RangeForRows(page, a, b, DragRows(a.Line, b.Line));
+    }
+
+    // A local two-column inset can be surrounded by full-width rows. Global
+    // reading order then interleaves the two columns. Restrict a drag only
+    // when both endpoints align, the paragraph continues at a normal pitch
+    // and the excluded rows have a separate, repeated alignment across a gap.
+    // Search, rectangular selection and explicit cross-column drags keep the
+    // original order and all their glyphs.
+    private IEnumerable<int> DragRows(int first, int last)
+    {
+        var all = Enumerable.Range(first, Math.Max(0, last - first + 1));
+        if (last - first is < 2 or > 128) return all;
+        var head = Lines[first].Bounds;
+        var tail = Lines[last].Bounds;
+        var em = Math.Max(head.Height, tail.Height);
+        if (em <= 0 || Math.Abs(head.Left - tail.Left) > em * 1.8 || tail.Top < head.Top + em * .72 ||
+            Math.Min(head.Width, tail.Width) < em * 2.2) return all;
+        bool Horizontal(int i)
+        {
+            var axis = Lines[i].Atoms[0].Quad.Direction;
+            return axis.X > 0 && Math.Abs(axis.Y) <= axis.X * .1;
+        }
+        bool Aligned(int i)
+        {
+            var box = Lines[i].Bounds;
+            return Horizontal(i) && box.Height >= em * .68 && box.Height <= em * 1.4 &&
+                Math.Abs(box.Left - head.Left) <= em * 1.8 &&
+                Math.Min(head.Right, box.Right) - Math.Max(head.Left, box.Left) >= Math.Min(head.Width, box.Width) * .55;
+        }
+        var column = all.Where(Aligned).ToArray();
+        if (column.Length < 2 || column.Length == last - first + 1 || column[0] != first || column[^1] != last) return all;
+        var bounds = head;
+        for (int i = 1; i < column.Length; i++)
+        {
+            var next = Lines[column[i]].Bounds;
+            var pitch = next.Top - Lines[column[i-1]].Bounds.Top;
+            if (pitch < em * .72 || pitch > em * 2.1) return all;
+            bounds.Union(next);
+        }
+        bool OtherSide(Rect r) => r.Left >= bounds.Right + em * .95 || r.Right <= bounds.Left - em * .95;
+        foreach (var i in all.Except(column))
+        {
+            var extra = Lines[i].Bounds;
+            if (!OtherSide(extra) || !Horizontal(i)) return all;
+            bool paired = false;
+            for (int j = Math.Max(0, i - 8); j <= Math.Min(Lines.Count - 1, i + 8); j++)
+            {
+                var peer = Lines[j].Bounds;
+                var pitch = Math.Abs(peer.Top - extra.Top);
+                if (i != j && OtherSide(peer) && Horizontal(j) && Math.Abs(peer.Left - extra.Left) <= em &&
+                    pitch >= em * .48 && pitch <= em * 2.2)
+                {
+                    paired = true;
+                    break;
+                }
+            }
+            if (!paired) return all;
+        }
+        return column;
     }
 
     internal PageTextRange? Between(int page, TextAnchor a, TextAnchor b) =>
-        MakeRange(page, Enumerable.Range(a.Line, Math.Max(0, b.Line - a.Line + 1)).Select(i =>
+        RangeForRows(page, a, b, Enumerable.Range(a.Line, Math.Max(0, b.Line - a.Line + 1)));
+
+    private PageTextRange? RangeForRows(int page, TextAnchor a, TextAnchor b, IEnumerable<int> rows) =>
+        MakeRange(page, rows.Select(i =>
             (i, Lines[i].Atoms.Skip(i == a.Line ? a.Offset : 0)
                 .Take(i == b.Line ? Math.Max(0, b.Offset - (a.Line == i ? a.Offset : 0)) : int.MaxValue))));
 
     public PageTextRange? Within(int page, Rect area) => MakeRange(page, Lines.Select((l, i) =>
         (i, l.Atoms.Where(a => area.Contains(a.Quad.Center)))));
+
+    internal string MarkedText(IReadOnlyList<TextQuad> quads, CancellationToken token) =>
+        MarkedRange(1, quads, token)?.Text ?? "";
+
+    internal PageTextRange? MarkedRange(int page, IReadOnlyList<TextQuad> quads, CancellationToken token)
+    {
+        // Test the center against each actual quad. An axis-aligned envelope
+        // around a multiline selection can include an entire unrelated column.
+        var rows = new List<(int Row, IEnumerable<TextAtom> Values)>();
+        for (var row = 0; row < Lines.Count; row++)
+        {
+            token.ThrowIfCancellationRequested();
+            var line = Lines[row];
+            if (line.Excluded) continue;
+            var areas = quads.Where(q => q.Bounds.IntersectsWith(line.Bounds)).ToArray();
+            if (areas.Length == 0) continue;
+            var atoms = line.Atoms.Where(a => areas.Any(q => q.Contains(a.Quad.Center, .08))).ToArray();
+            if (atoms.Length != 0) rows.Add((row, atoms));
+        }
+        return MakeRange(page, rows);
+    }
 
     public PageTextRange? WholeLine(int page, int index) =>
         MakeRange(page, [(index, Lines[index].Atoms.AsEnumerable())]);
@@ -187,9 +289,17 @@ public sealed class PageTextIndex
                 var delta = start.Center - prior.Center;
                 var gap = Vector.Multiply(delta, advance) - (prior.Width + start.Width) / 2;
                 var height = Math.Min(prior.Height, start.Height);
-                if (gap >= 0 && Math.Abs(Vector.CrossProduct(delta, advance)) < .36 * height &&
+                var mixed = atoms[^1].IsImageText != part[first].IsImageText;
+                if (gap >= (mixed ? -.14 * height : 0) &&
+                    Math.Abs(Vector.CrossProduct(delta, advance)) < .36 * height &&
                     Vector.Multiply(start.Direction, advance) > .93 * start.Width)
-                    text.Append(gap > 2.6 * height ? '\t' : ' ');
+                {
+                    // A single visual sentence can now alternate between OCR and native glyphs.
+                    // Do not invent spaces or line breaks at a tightly fitted replacement.
+                    static bool Cjk(char c) => c is >= '\u3000' and <= '\u9fff' or >= '\uff01' and <= '\uff60';
+                    var adjacent = Cjk(text[^1]) || Cjk(part[first].Value[0]) ? .29 : .085;
+                    if (!mixed || gap > adjacent * height) text.Append(gap > 2.6 * height ? '\t' : ' ');
+                }
                 else text.AppendLine();
             }
             rows.Add(row);
@@ -252,6 +362,6 @@ public sealed class PageTextIndex
         var overlap = Rect.Intersect(r, s);
         if (overlap.IsEmpty) return false;
         if (a.Quad.Contains(b.Quad.Center) || b.Quad.Contains(a.Quad.Center)) return true;
-        return overlap.Width * overlap.Height > .45 * Math.Min(r.Width * r.Height, s.Width * s.Height);
+        return a.Quad.SharedFraction(b.Quad) > .45;
     }
 }

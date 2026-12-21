@@ -28,9 +28,13 @@ public static class FloatingToolbarTemplateTests
             "src", "InkboardPdfStudio", "Views", "Controls", "FloatingToolbar.xaml")));
 
         TestAssert.True(
-            toolbarSource.Contains("PlacementMode.RelativePoint", StringComparison.Ordinal) &&
+            toolbarSource.Contains("PlacementMode.Custom", StringComparison.Ordinal) &&
+            toolbarSource.Contains("SettingsPopup.CustomPopupPlacementCallback", StringComparison.Ordinal) &&
+            toolbarSource.Contains("PlaceAtTip(local, size, target)", StringComparison.Ordinal) &&
             toolbarSource.Contains("PointFromScreen(anchor)", StringComparison.Ordinal),
-            "The settings popup should support absolute placement at the pen hover point.");
+            "The settings popup should use the screen tip and custom edge-aware placement.");
+        TestAssert.Equal(new System.Windows.Point(38,28),
+            InkboardPdfStudio.Views.Controls.FloatingToolbar.PlaceAtTip(new(162,120),new(112,80),new(200,140)));
 
         TestAssert.True(
             !xaml.Contains("PlacementTarget=\"{Binding ElementName=Chrome}\"", StringComparison.Ordinal),

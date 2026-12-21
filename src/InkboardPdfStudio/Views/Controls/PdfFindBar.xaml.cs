@@ -17,6 +17,9 @@ public partial class PdfFindBar : UserControl
         Unloaded += (_, _) => Close();
     }
 
+    internal event EventHandler? AllRequested;
+    private void ShowAll(object sender, RoutedEventArgs e) => AllRequested?.Invoke(this, EventArgs.Empty);
+
     public void Open(PdfWorkspace host)
     {
         if (DataContext is not EditorViewModel { HasDocument: true, IsPdfDocument: true, IsPdfEditing: false } editor) return;

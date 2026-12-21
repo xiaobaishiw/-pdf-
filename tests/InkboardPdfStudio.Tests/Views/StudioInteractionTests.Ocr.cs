@@ -20,7 +20,7 @@ public static partial class StudioInteractionTests
         var split = Find<RecognitionOptions>(layout).Single(c => c.IsVisible);
         var button = Find<Button>(split).Single();
         var menu = button.ContextMenu!;
-        var direction = menu.Items.OfType<MenuItem>().Single(i => i.HasItems);
+        var direction = menu.Items.OfType<MenuItem>().Single(i => i.Name == "Orientation");
         foreach (var theme in new[] { AppThemeMode.Dark, AppThemeMode.Light, AppThemeMode.Dark })
         {
             ThemeManager.Shared.SetMode(theme);

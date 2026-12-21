@@ -12,7 +12,7 @@ internal static partial class ScanInkSeparation
     // Eight-connected components are classified before any ink is removed.
     // Keep a separate record of neighbouring edges for the glyph fit check.
     private static Strokes Collect(Color[] data, ScanRestoration map, byte[] contrast, Rect expected,
-        double size, bool jpeg, CancellationToken token)
+        double size, bool jpeg, CancellationToken token, List<int>? guarded, bool withStems)
     {
         int w = map.Width, h = map.Height;
         var mask = map.Mask;
@@ -77,7 +77,14 @@ internal static partial class ScanInkSeparation
             }
             bool horizontal = width > size * 1.65 && height < size * .16 && width > height * 7;
             bool vertical = height > size * .87 && width < size * .16 && height > width * 5;
-            if (horizontal || vertical)
+            // A tight OCR quad may put a printed I in the same size range
+            // as a table divider. Only retain it provisionally. Its exact
+            // position, ink and proportions must pass a separate font check.
+            bool stem = vertical && withStems && !touchesRule && top > 0 && bottom < h - 1 &&
+                width >= size * .048 && height <= size * 1.04 && stop >= width * height * .80 &&
+                cy > expected.Top + size * .4 && cy < expected.Top + size * .6 &&
+                cx >= expected.Left && cx <= expected.Right;
+            if (horizontal || vertical && !stem)
             {
                 if (horizontal && Math.Abs(cy - expected.Y - expected.Height * .5) < size * .26 &&
                     width > expected.Width * .55 || vertical && cx > expected.Left + size * .1 &&
@@ -109,9 +116,16 @@ internal static partial class ScanInkSeparation
                     bottom + 1 <= expected.Top + size * .17 || top >= expected.Bottom - size * .13) continue;
                 if (height < size * .16 || width < size * .15 && (cx < expected.Left + size * .03 || cx > expected.Right - size * .03))
                     continue;
-                if (height > size * 1.02 || width > size * 2.5) throw Boundary("文字与图片中的线条相连");
-                if ((top == 0 || bottom == h - 1) && height > size * .27) throw Boundary("字形延伸至相邻行");
-                if ((left == 0 || right == w - 1) && width > size * .15) throw Boundary("字形延伸至相邻列");
+                string? boundary = height > size * 1.02 || width > size * 2.5 ? "文字与图片中的线条相连" :
+                    (top == 0 || bottom == h - 1) && height > size * .27 ? "字形延伸至相邻行" :
+                    (left == 0 || right == w - 1) && width > size * .15 ? "字形延伸至相邻列" : null;
+                if (boundary != null)
+                {
+                    if (guarded == null || guarded.Count + stop > 100000) throw Boundary(boundary);
+                    // Leave the entire connected component protected (mask 3).
+                    // The caller still has to prove a gap and a complete word.
+                    for (var n = 0; n < stop; n++) guarded.Add(queue[n]);
+                }
                 continue;
             }
             // A tick across a diagram connector can touch a number. Do not
@@ -205,7 +219,7 @@ internal static partial class ScanInkSeparation
                 mask[k] = 2;
             }
             total += stop;
-            components.Add(new(left, top, right, bottom, stop, ink));
+            components.Add(new(left, top, right, bottom, stop, ink) { NarrowStem = stem });
         }
 
         if (components.Count == 0 || total < Math.Max(9, expected.Width * size * .009) ||

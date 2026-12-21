@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Windows;
 using System.Windows.Media;
@@ -30,11 +31,14 @@ public static class StudioSeparationTests
             SharedForms();
             SmoothPaper();
             SeparateSmallLabels();
+            DetachedDiagramLabel();
             SubpixelEdges();
             DenseRuledPaper();
             ColouredShadow();
             JpegBlocks();
             TiledScan(folder.FullName);
+            TiledScan(folder.FullName, PdfName.DCTDecode);
+            TiledScan(folder.FullName, PdfName.FlateDecode);
         }
         finally { folder.Delete(true); }
     }
@@ -63,6 +67,7 @@ public static class StudioSeparationTests
                 q 30 140 30 32 re W n BT {face} 14 Tf 43 150 Td (Cutoff) Tj ET Q
                 q 30 60 m 400 60 l 350 117 l 30 117 l h W n BT {face} 14 Tf 43 78 Td (Trapezoid) Tj ET Q
                 q BT {face} 14 Tf 0 1 -1 0 420 45 Tm (Rotated) Tj ET Q
+                q 456 42 25 21 re W n BT {face} 14 Tf 0 1 -1 0 470 45 Tm (ClippedSide) Tj ET Q
                 """);
             page.NewContentStreamAfter().SetData(Encoding.ASCII.GetBytes(code));
         }
@@ -75,7 +80,8 @@ public static class StudioSeparationTests
         TestAssert.True(Find("Whole").TextBox!.Style.Bold);
         TestAssert.True(Find("Cutoff").ReadOnlyReason?.Contains("截断") == true);
         TestAssert.True(Find("Trapezoid").ReadOnlyReason?.Contains("裁剪") == true);
-        TestAssert.True(Find("Rotated").ReadOnlyReason?.Contains("旋转") == true);
+        TestAssert.True(Find("Rotated").Editable && Math.Abs(Find("Rotated").TextBox!.Rotation + 90) < .01);
+        TestAssert.True(!Find("ClippedSide").Editable && Find("ClippedSide").ReadOnlyReason?.Contains("裁剪") == true);
 
         static Dictionary<string, Rect> Positions(byte[] bytes)
         {
@@ -83,13 +89,14 @@ public static class StudioSeparationTests
             return PdfPageAnalysis.Read(d.GetPage(1), default).Lines.ToDictionary(l => l.Text, l => l.Bounds);
         }
         var original = Positions(source);
-        foreach (var name in new[] { "Grid A", "Grid B", "Alpha", "Gamma" })
+        foreach (var name in new[] { "Grid A", "Grid B", "Alpha", "Gamma", "Rotated" })
         {
             var target = Find(name).TextBox!;
-            var replacement = target with { Modified = true, Text = "Edit", Width = 56 };
+            var replacement = target.Reframe(new Rect(0,0,56,Math.Max(target.Height,22))) with { Modified = true, Text = "Edit" };
             var revised = PdfContentEditor.Apply(source, PdfStudioState.Empty with { Boxes = [replacement] });
             var after = Positions(revised);
             TestAssert.True(after.ContainsKey("Edit") && !after.ContainsKey(name));
+            if (name == "Rotated") TestAssert.True(after["Edit"].Height > after["Edit"].Width);
             foreach (var (key, position) in original.Where(p => p.Key != name))
                 TestAssert.True((position.TopLeft - after[key].TopLeft).Length < .02,
                     $"Replacing {name} moved {key} from {position} to {after[key]}");
@@ -471,6 +478,73 @@ public static class StudioSeparationTests
         TestAssert.Equal((byte)0, mark.Map.Mask[38 * w + 71]);
     }
 
+    private static void DetachedDiagramLabel()
+    {
+        const int w = 170, h = 82;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new(0,0,w,h));
+            dc.DrawText(new FormattedText("result", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface("Arial"), 52, Brushes.Black, 1), new(9, 9));
+        }
+        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var rgba = new byte[w*h*4];
+        bitmap.CopyPixels(rgba, w*4, 0);
+        var row = Line("result", new(7, 7, 153, 65));
+        var pixels = Enumerable.Range(0,w*h).Select(i => Color.FromRgb(rgba[i*4+2], rgba[i*4+1], rgba[i*4])).ToArray();
+        // A bent connector enters on the upper margin, passes down the
+        // right edge of the recognized box and leaves below the word.
+        for (var y = 0; y < h; y++)
+        {
+            var x0 = 151 - Math.Max(0, Math.Max(13-y, y-69))*3;
+            for (var x = x0; x < x0 + 5; x++) pixels[y*w+x] = Colors.Navy;
+        }
+        var area = new Rect(0,0,w,h);
+        void Reject(TextLine input, bool verify)
+        {
+            try
+            {
+                ScanInkSeparation.Analyze(pixels, w, h, area, input, false, default, verify);
+                throw new InvalidOperationException("Detached-ink checks accepted an unsafe diagram");
+            }
+            catch (InvalidDataException) { }
+        }
+        Reject(row, false);
+        var match = ScanInkSeparation.Analyze(pixels, w, h, area, row, false, default, verifyMargin: true);
+        TestAssert.True(match.GuardedInk.Count > 0);
+        int ink = 0, outline = 0;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i] == Colors.Navy)
+            {
+                outline++;
+                TestAssert.Equal((byte)0, match.Map.Mask[i]);
+            }
+            else if (pixels[i].G < 120)
+            {
+                ink++;
+                TestAssert.Equal((byte)1, match.Map.Mask[i]);
+            }
+        }
+        var guard = new ScanLineChange(1,"test",3,"image",area,new(0,0,w,h),Colors.White)
+            { GuardedInk = match.GuardedInk };
+        PdfScanTextEditor.CheckGuardedInk([guard], [match.Ink]);
+        try
+        {
+            PdfScanTextEditor.CheckGuardedInk([guard], [new Rect(140,30,14,30)]);
+            throw new InvalidOperationException("Reflow overwrote the protected connector");
+        }
+        catch (InvalidDataException) { }
+        Reject(Line("WWWWWW", row.Bounds), true);
+        Reject(new(row.Atoms.Select(a => a with { Confidence = .90 }).ToArray()), true);
+        for (int y = 36; y < 41; y++)
+            for (int x = 70; x < 153; x++) pixels[y*w+x] = Colors.Navy;
+        Reject(row, true);
+        Console.WriteLine($"SEPARATION diagram {ink} ink and {outline} connector pixels, crossing and confidence checks OK");
+    }
+
     private static byte[] Encode(BitmapSource bitmap)
     {
         using var output = new MemoryStream();
@@ -537,7 +611,32 @@ public static class StudioSeparationTests
         Console.WriteLine("SEPARATION JPEG unselected blocks unchanged, odd dimensions, truncated input and cancellation OK");
     }
 
-    private static void TiledScan(string directory)
+    // Use both normal and text-wrapped PDF filter arrays in the same image.
+    // A successful edit must also preserve the second use of each tile.
+    private static void WrapTile(PdfStream stream, CroppedBitmap tile, byte[] jpeg, PdfName format)
+    {
+        var payload = jpeg;
+        if (PdfName.FlateDecode.Equals(format))
+        {
+            var pixels = new byte[tile.PixelWidth * tile.PixelHeight * 3];
+            new FormatConvertedBitmap(tile, PixelFormats.Rgb24, null, 0).CopyPixels(pixels, 3 * tile.PixelWidth, 0);
+            using var compressed = new MemoryStream();
+            using (var zip = new ZLibStream(compressed, CompressionLevel.Optimal, true)) zip.Write(pixels);
+            payload = compressed.ToArray();
+        }
+        var chain = new PdfArray();
+        if (tile.SourceRect.X == 0)
+        {
+            chain.Add(new PdfName("ASCIIHexDecode"));
+            payload = Encoding.ASCII.GetBytes(Convert.ToHexString(payload) + ">");
+        }
+        chain.Add(format);
+        stream.SetData(payload);
+        stream.SetCompressionLevel(CompressionConstants.NO_COMPRESSION);
+        stream.Put(PdfName.Filter, chain);
+    }
+
+    private static void TiledScan(string directory, PdfName? filter = null)
     {
         const int w = 780, h = 318;
         var visual = new DrawingVisual();
@@ -569,8 +668,10 @@ public static class StudioSeparationTests
                 new Int32Rect(0,87,213,h-87),new Int32Rect(212,87,w-212,h-87)};
             foreach (var crop in tiles)
             {
-                var compressed = Encode(new CroppedBitmap(sourceBitmap, crop));
+                var tile = new CroppedBitmap(sourceBitmap, crop);
+                var compressed = Encode(tile);
                 var resource = new PdfImageXObject(ImageDataFactory.Create(compressed));
+                if (filter != null) WrapTile(resource.GetPdfObject(), tile, compressed, filter);
                 foreach (var target in new[] { page, other })
                 {
                     var name = target.GetResources().AddImage(resource);
@@ -585,6 +686,30 @@ public static class StudioSeparationTests
         }
         var original = File.ReadAllBytes(file);
         var row = Line("READY GO", new Rect(47, 46, end - 44, 70));
+        if (filter == PdfName.DCTDecode)
+        {
+            // A trailing JPEG codec is insufficient to accept an arbitrary
+            // filter chain. Do not decode or edit an unrecognized envelope.
+            using var invalid = new MemoryStream();
+            using (var pdf = new PdfDocument(new PdfReader(new MemoryStream(original)), new PdfWriter(invalid)))
+            {
+                var images = pdf.GetPage(1).GetResources().GetResourceNames(PdfName.XObject);
+                foreach (var name in images)
+                {
+                    var image = (PdfStream)pdf.GetPage(1).GetResources().GetResourceObject(PdfName.XObject, name);
+                    var filters = new PdfArray();
+                    filters.Add(new PdfName("UnknownEnvelope"));
+                    filters.Add(PdfName.DCTDecode);
+                    image.Put(PdfName.Filter, filters);
+                }
+            }
+            try
+            {
+                PdfScanTextEditor.Inspect(invalid.ToArray(), 1, [row], [row], PdfStudioState.Empty, default);
+                throw new InvalidOperationException("Unexpected image filter chain was accepted.");
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("图片编码")) { }
+        }
         var candidate = PdfScanTextEditor.Inspect(original, 1, [row], [row], PdfStudioState.Empty, default);
         TestAssert.Equal(4, candidate.Changes.Count);
         TestAssert.True(candidate.Box.StyleAt(1).Foreground.R > 140 && candidate.Box.StyleAt(7).Foreground.R < 80);
@@ -594,9 +719,10 @@ public static class StudioSeparationTests
             ScanChanges = candidate.Changes,
             Boxes = [candidate.Box with { Modified = true, X = 105, Y = 195 }]
         });
-        StudioInlineTests.CopySample(file, "separation-before");
+        var suffix = filter == null ? "" : "-" + filter.GetValue();
+        StudioInlineTests.CopySample(file, "separation-before" + suffix);
         File.WriteAllBytes(file, output);
-        StudioInlineTests.CopySample(file, "separation-after");
+        StudioInlineTests.CopySample(file, "separation-after" + suffix);
         using var src = Open(original);
         using var dst = Open(output);
         var annotation = dst.GetPage(1).GetAnnotations().Single();
@@ -630,17 +756,17 @@ public static class StudioSeparationTests
                 }
             }
         TestAssert.True(originalDark > 1000 && remaining == 0, $"Before {originalDark}, old strokes left {remaining}");
-        Console.WriteLine("SEPARATION four clipped, shared JPEG tiles with one pixel bleed, ink annotation and mixed text OK");
+        Console.WriteLine($"SEPARATION four shared tiles {filter?.GetValue() ?? "JPEG"}, bleed, annotation and mixed text OK");
     }
 
-    private static async Task<byte[]> Raster(byte[] data, int page)
+    internal static async Task<byte[]> Raster(byte[] data, int page, int width = 780, int height = 318)
     {
-        var settings = new PDFtoImage.RenderOptions { Width = 780, Height = 318, WithAnnotations = false, BackgroundColor = SKColors.White };
+        var settings = new PDFtoImage.RenderOptions { Width = width, Height = height, WithAnnotations = false, BackgroundColor = SKColors.White };
         await foreach (var bitmap in PDFtoImage.Conversion.ToImagesAsync(data, [page - 1], null, settings, default).ConfigureAwait(false))
         {
             using (bitmap)
             {
-                TestAssert.True(bitmap.Width == 780 && bitmap.Height == 318 && bitmap.BytesPerPixel == 4);
+                TestAssert.True(bitmap.Width == width && bitmap.Height == height && bitmap.BytesPerPixel == 4);
                 return bitmap.Bytes;
             }
         }

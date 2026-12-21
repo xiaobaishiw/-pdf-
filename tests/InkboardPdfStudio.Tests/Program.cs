@@ -8,6 +8,20 @@ internal static class Program
     [STAThread]
     public static int Main()
     {
+        // Resolve the pen preference before RemotePenMode takes its startup snapshot.
+        var penPreference = Path.Combine(Path.GetTempPath(), "inkboard-pdf-studio-tests",
+            $"remote-pen-{Environment.ProcessId}-{Guid.NewGuid():N}.json");
+        AppContext.SetData("Inkboard.RemotePenPreferencePath", penPreference);
+        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_PEN_DEFAULT") == "1")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(penPreference)!);
+            File.WriteAllText(penPreference, "true");
+        }
+        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") is "RemotePenEntry" or "RemotePenPackets")
+            InkboardPdfStudio.Services.Input.RemotePenMode.SelectInputStack();
+
+        InkboardPdfStudio.Services.Documents.ContentClipboard.LocalDataStore = new System.Windows.DataObject();
+
         // Keep the suite away from the real user profile: editor view models persist tool
         // settings as soon as anything changes.
         Environment.SetEnvironmentVariable(
@@ -15,12 +29,62 @@ internal static class Program
             Path.Combine(Path.GetTempPath(), "inkboard-pdf-studio-tests", "tool-settings.json"));
         AppContext.SetData("Inkboard.RecentDocumentsPath",Path.Combine(
             Path.GetTempPath(),"inkboard-pdf-studio-tests","recent-documents.json"));
+        AppContext.SetData("Inkboard.VersionsPath", Path.Combine(
+            Path.GetTempPath(), "inkboard-pdf-studio-tests", "local-versions"));
+        AppContext.SetData("Inkboard.ReviewAgainPath", Path.Combine(
+            Path.GetTempPath(), "inkboard-pdf-studio-tests", "review-again"));
         AppContext.SetData("Inkboard.OcrCachePath", Path.Combine(
             Path.GetTempPath(), "inkboard-pdf-studio-tests", "ocr-cache"));
 
-        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") is "StudioInteraction" or "StudioAreaInteraction"
-            or "StudioLassoInteraction" or "StudioReopenInteraction" or "StudioInlineInteraction" or "StudioHistoryInteraction")
+        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") is "StudioInteraction" or "StudioAreaInteraction" or "RemotePenInteraction" or "RemotePenEntry" or "RemotePenPackets"
+            or "StudioLassoInteraction" or "StudioReopenInteraction" or "StudioInlineInteraction" or "StudioHistoryInteraction"
+            or "StudioShadingInteraction"
+            or "StudioProofInteraction" or "StudioProofSpaceInteraction"
+            or "StudioTypesetInteraction"
+            or "StudioObjectInteraction"
+            or "StudioResourceInteraction"
+            or "StudioSpeedInteraction"
+            or "StudioVersionInteraction"
+            or "StudioFindResultsInteraction"
+            or "StudioSearchReference"
+            or "StudioContentsInteraction" or "StudioLinkInteraction"
+            or "StudioNotesInteraction"
+            or "StudioCopyInteraction"
+            or "StudioCopyReference"
+            or "StudioExtractInteraction"
+            or "StudioHandoutInteraction" or "StudioHandoutLinksInteraction" or "StudioRecallInteraction" or "StudioWorkbookInteraction" or "StudioAnswerPaperInteraction" or "StudioDiagramInteraction"
+            or "StudioHandoutReference"
+            or "StudioRoundInteraction"
+            or "StudioLectureInteraction"
+            or "StudioHighlighterInteraction"
+            or "StudioStudyWritingInteraction"
+            or "StudioSearchCopyInteraction"
+            or "StudioSearchCopyReference"
+            or "StudioAgainInteraction"
+            or "StudioAgainCacheInteraction"
+            or "StudioGlyphInteraction"
+            or "StudioReviewInteraction"
+            or "StudioPageInteraction"
+            or "StudioProfileInteraction"
+            or "StudioRotationInteraction"
+            or "StudioReverseInteraction"
+            or "StudioUpsideDownInteraction"
+            or "StudioObliqueInteraction"
+            or "StudioNativeTurnInteraction"
+            or "StudioPageTurnInteraction"
+            or "StudioTypographyInteraction"
+            or "StudioComparisonInteraction"
+            or "StudioComparisonNativeInteraction"
+            or "StudioTurnWordInteraction"
+            or "StudioSlantWordInteraction"
+            or "StudioReferenceInteraction"
+            or "StudioChineseTurnInteraction"
+            or "StudioChineseSlantInteraction"
+            or "StudioParagraphInteraction" or "StudioTimelineInteraction" or "StudioWordInteraction" or "StudioSaveInteraction" or "StudioSaveQueueInteraction" or "StudioSaveBenchmark")
             return Views.StudioInteractionTests.RunInIsolatedApplication();
+
+        if (Environment.GetEnvironmentVariable("INKBOARD_TEST_FILTER") == "RemotePenPathStudy")
+            return Editor.Ink.RemotePenPathStudy.Run();
 
         var tests = new Action[]
         {
@@ -41,6 +105,7 @@ internal static class Program
             Services.Documents.CommercialPdfEngineSmokeTests.Run,
             Services.Documents.PdfThumbnailServiceTests.Run,
             Services.Documents.PdfPageImageServiceTests.Run,
+            Services.Documents.PagePreviewTests.Run,
             Services.Documents.PdfTextSelectionServiceTests.Run,
             Services.Documents.WindowsOfflineOcrServiceTests.Run,
             Services.Documents.StudioTextTests.Run,
@@ -49,19 +114,72 @@ internal static class Program
             Services.Documents.StudioWorkflowTests.Run,
             Services.Documents.StudioAreaSelectionTests.Run,
             Services.Documents.StudioOcrCacheTests.Run,
+            Services.Documents.StudioExclusionTests.Run,
+            Services.Documents.StudioFindResultsTests.Run,
+            Services.Documents.StudioContentsTests.Run,
+            Services.Documents.StudioLinkTests.Run,
+            Services.Documents.StudioHandoutNavigationTests.Run,
+            Services.Documents.StudioReviewItemsTests.Run,
+            Services.Documents.StudioHighlighterTests.Run,
+            Services.Documents.StudioReviewRoundTests.Run,
+            Services.Documents.StudioRecallTests.Run,
+            Services.Documents.StudioRecallWorkbookTests.Run,
+            Services.Documents.StudioAnswerPaperTests.Run,
+            Services.Documents.StudioDiagramTests.Run,
+            Services.Documents.StudioReviewAgainTests.Run,
+            Services.Documents.StudioAgainCacheTests.Run,
+            Services.Documents.StudioReviewBatchTests.Run,
+            Services.Documents.StudioExternalAnnotationTests.Run,
+            Services.Documents.StudioCopyTests.Run,
+            Services.Documents.StudioReviewExportTests.Run,
+            Services.Documents.StudioHandoutTests.Run,
+            Services.Documents.StudioHandoutTextTests.Run,
+            Services.Documents.StudioSearchableCopyTests.Run,
+            Services.Documents.StudioAppendixTests.Run,
+            Services.Documents.StudioInkCompressionTests.Run,
+            Services.Documents.StudioHighlighterAppearanceTests.Run,
             Services.Documents.StudioReopenTests.Run,
             Services.Documents.StudioInlineTests.Run,
             Services.Documents.StudioHistoryTests.Run,
+            Services.Documents.StudioParagraphTests.Run,
             Services.Documents.StudioSeparationTests.Run,
+            Services.Documents.StudioShadingTests.Run,
+            Services.Documents.StudioProofTests.Run,
+            Services.Documents.StudioLabelTests.Run,
+            Services.Documents.StudioTypesetTests.Run,
+            Services.Documents.StudioObjectTests.Run,
+            Services.Documents.StudioResourceTests.Run,
+            Services.Documents.StudioSpeedTests.Run,
+            Services.Documents.StudioVersionTests.Run,
+            Services.Documents.StudioVersionReservationTests.Run,
+            Services.Documents.StudioPageRevisionTests.Run,
+            Services.Documents.StudioLabelGapTests.Run,
+            Services.Documents.StudioArchivedOcrTests.Run,
+            Services.Documents.StudioDraftOcrTests.Run,
+            Services.Documents.StudioPictureColorTests.Run,
+            Services.Documents.StudioProfileTests.Run,
+            Services.Documents.StudioRotationTests.Run,
+            Services.Documents.StudioObliqueTests.Run,
+            Services.Documents.StudioTypographyTests.Run,
+            Services.Documents.StudioComparisonTests.Run,
+            Services.Documents.StudioTurnWordTests.Run,
+            Services.Documents.StudioAdaptiveTests.Run,
+            Services.Documents.StudioFragmentTests.Run,
             Services.Documents.StudioGuideTests.Run,
             Services.Documents.StudioQualityTests.Run,
+            Services.Documents.StudioGlyphSelectionTests.Run,
+            Services.Documents.StudioLetterCutsTests.Run,
+            Services.Documents.StudioUprightTests.Run,
             Services.Documents.StudioHoldoutTests.Run,
             Services.Documents.PdfHandwritingPersistenceServiceTests.Run,
+            Services.Documents.SaveIntegrityTests.Run,
+            Services.Documents.StudioSavePreparationTests.Run,
             Services.Documents.ImageDecodeServiceTests.Run,
             Services.Documents.ContentClipboardTests.Run,
             Services.Documents.WhiteMarginTests.Run,
             Services.Documents.RecentDocumentsServiceTests.Run,
             Services.Input.PenInputDiagnosticsTests.Run,
+            Services.Input.RemotePenTests.Run,
             Services.Input.PenGestureRecognizerTests.Run,
             Services.Input.PenGestureShortcutTests.Run,
             Services.Input.PenButtonInputServiceTests.Run,
